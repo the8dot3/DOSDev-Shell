@@ -13,3 +13,5 @@ typedef struct { unsigned short offset16; unsigned short segment; } __dpmi_raddr
 int __dpmi_allocate_dos_memory(int _paragraphs, int *_ret_selector_or_max);
 int __dpmi_get_real_mode_interrupt_vector(int _vector, __dpmi_raddr *_address);
 int __dpmi_set_real_mode_interrupt_vector(int _vector, __dpmi_raddr *_address);
+int __dpmi_get_and_disable_virtual_interrupt_state(void);
+int __dpmi_get_and_set_virtual_interrupt_state(int _old_state);

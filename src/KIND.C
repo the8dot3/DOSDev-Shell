@@ -116,6 +116,19 @@ const char *kind_enter_text(int kind)
 
 void kind_icon(int r, int c, int kind, int a)
 {
-    put(r, c, kind == K_FOLDER || kind == K_PROJECT || kind == K_DRIVE ? 0x10 : ' ', a);
-    put(r, c + 1, ' ', a);
+    icon_put(r, c, kind, a);
+}
+
+/* Roles of SCREEN.C's themes, chosen for how they look on the column's
+ * background in all of them: bright white for folders and drives, the
+ * theme's yellow for projects, green for programs and batch files, and
+ * the quiet gray of comments for the rest. */
+int kind_attr(int kind)
+{
+    switch (kind) {
+    case K_FOLDER: case K_DRIVE: return attr[A_KEYWORD];
+    case K_PROJECT: return attr[A_TEXT];
+    case K_PROGRAM: case K_BATCH: return attr[A_STRING];
+    default: return attr[A_COMMENT];
+    }
 }

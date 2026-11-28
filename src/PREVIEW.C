@@ -40,7 +40,7 @@ static struct {
     int failed;                        /* the file or folder can't be read */
     int binary;                        /* a source or text file that isn't text */
     Entry *e;                          /* P_FOLDER, P_PROJECT: the entries */
-    int ne;
+    int ne, hidden;                    /* hidden: read with hidden entries */
     unsigned char *ekind;              /* each one's kind, 0xFF until drawn */
     char name[80], output[80], tmpl[80];   /* P_PROJECT: from project.ini */
 } pv;
@@ -67,7 +67,8 @@ static void forget(void)
 static int kept(const char *path, const Entry *e, int lines)
 {
     return pv.valid && !strcmp(pv.path, path) && pv.size == e->size && pv.mtime == e->mtime
-           && pv.attr == e->attr && (pv.what != P_TEXT || pv.all || pv.lines >= lines);
+           && pv.attr == e->attr && (pv.what != P_TEXT || pv.all || pv.lines >= lines)
+           && ((pv.what != P_FOLDER && pv.what != P_PROJECT) || pv.hidden == cfg_hidden);
 }
 
 static char *trim(char *s)
@@ -135,7 +136,8 @@ static void load(const char *path, const Entry *e, int kind, int lines)
     pv.valid = 1;
     if (kind == K_FOLDER || kind == K_PROJECT) {
         pv.what = kind == K_PROJECT ? P_PROJECT : P_FOLDER;
-        if (fs_read(path, &pv.e, &pv.ne, 0))
+        pv.hidden = cfg_hidden;
+        if (fs_read(path, &pv.e, &pv.ne, cfg_hidden))
             pv.failed = 1;
         pv.ekind = xrealloc(NULL, pv.ne);
         memset(pv.ekind, 0xFF, pv.ne);
@@ -198,6 +200,8 @@ static void draw_text(int r, int c, int h, int w)
                 ch = ' ';
             } else if (ch == 0)
                 ch = ' ';
+            else
+                ch = icon_safe(ch);
             for (; k > 0 && x < w; k--)
                 put(r + row, c + x++, ch, a);
         }
@@ -237,7 +241,7 @@ static void draw_facts(int r, int c, int h, int w, const Entry *e)
 static void draw_entries(int r, int c, int h, int w)
 {
     char s[64], n[32];
-    int i, rows = pv.ne > h ? h - 1 : pv.ne, a = attr[A_TEXT];
+    int i, rows = pv.ne > h ? h - 1 : pv.ne, a = attr[A_TEXT], ka;
     if (h <= 0)
         return;
     if (pv.failed) {
@@ -251,8 +255,9 @@ static void draw_entries(int r, int c, int h, int w)
     for (i = 0; i < rows; i++) {
         if (pv.ekind[i] == 0xFF)
             pv.ekind[i] = (unsigned char)kind_of(pv.path, &pv.e[i]);
-        kind_icon(r + i, c, pv.ekind[i], a);
-        text(r + i, c + 2, pv.e[i].name, a, w - 2);
+        ka = kind_attr(pv.ekind[i]);
+        kind_icon(r + i, c, pv.ekind[i], ka);
+        text_safe(r + i, c + 2, pv.e[i].name, ka, w - 2);
     }
     if (rows < pv.ne) {
         commas(pv.ne - rows, n);
@@ -268,7 +273,7 @@ static int draw_field(int r, int c, int w, const char *label, const char *value)
     if (!value[0])
         return 0;
     snprintf(s, sizeof s, "%-10s%s", label, value);
-    text(r, c, s, attr[A_TEXT], w);
+    text_safe(r, c, s, attr[A_TEXT], w);
     return 1;
 }
 

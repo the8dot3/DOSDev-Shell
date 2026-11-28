@@ -1,6 +1,7 @@
 /* DS - starting and stopping, the main loop, and small helpers the other
  * files share. */
 #include <ctype.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -16,6 +17,7 @@ static void out_of_memory(void)
     static int busy;
     if (!busy) {
         busy = 1;
+        plat_shapes_done();
         theme_done();
         plat_done();
     }
@@ -99,6 +101,58 @@ int mouse_press(int row, int col)
 int (*t_command_hook)(int cmd);        /* the tests see each command first; 1 keeps it from being done */
 #endif
 
+void ds_screen(void)
+{
+    scr_init();
+    icons_set(cfg_icons);
+}
+
+/* View's three settings: each takes effect at once and is written to
+ * DS.INI (CONFIG.C) when it changed. */
+static void view_lines(void)
+{
+    int want = SR >= 50 ? 25 : 50, was = cfg_lines;
+    plat_lines(want);
+    ds_screen();
+    cfg_lines = SR >= 50 ? 50 : 25;
+    if (SR != want)
+        ui_message("50 lines", want == 50 ? "This screen can't show 50 lines, so DS stays as it is."
+                                          : "This screen can't go back to 25 lines.");
+    if (cfg_lines != was)
+        config_save();
+}
+
+static void view_icons(void)
+{
+    int was = cfg_icons;
+    cfg_icons = !icons_on;
+    if (!icons_set(cfg_icons) && cfg_icons)
+        ui_message("Icons", "This display can't change the shapes of characters, so DS shows plain ones "
+                   "in front of the names.");
+    if (cfg_icons != was)
+        config_save();
+}
+
+static void view_hidden(void)
+{
+    cfg_hidden = !cfg_hidden;
+    panel_reread();
+    config_save();
+}
+
+#ifdef DS_TEST_CRASH
+/* A test build's crash, to see that the screen is put back: an
+ * instruction the processor doesn't have, as a bug could leave DS
+ * running into. */
+static void crash_now(void)
+{
+#if defined(__i386__) || defined(__x86_64__)
+    __asm__ volatile ("ud2");
+#endif
+    raise(SIGILL);
+}
+#endif
+
 void do_command(int cmd)
 {
 #ifdef DS_TEST
@@ -148,10 +202,12 @@ void do_command(int cmd)
     case C_CUT: panel_pick(1); break;
     case C_PASTE: panel_paste(); break;
     case C_DROP: panel_drop(); break;
-    /* The view (Task 7): */
-    case C_LINES50: break;
-    case C_ICONS: break;
-    case C_HIDDEN: break;
+    case C_LINES50: view_lines(); break;
+    case C_ICONS: view_icons(); break;
+    case C_HIDDEN: view_hidden(); break;
+#ifdef DS_TEST_CRASH
+    case C_CRASH: crash_now(); break;
+#endif
     default: break;
     }
 }
@@ -162,7 +218,11 @@ static const struct { int key, cmd; } shortcuts[] = {
     { DK_ENTER, C_OPEN }, { DK_F4, C_EDIT }, { DK_F9, C_BUILD }, { DK_F7, C_NEWDIR },
     { DK_F6, C_RENAME }, { DK_F8, C_DELETE }, { DK_DEL, C_DELETE }, { KM_ALT | 'X', C_EXIT },
     { ' ', C_MARK }, { KM_CTRL | 'C', C_COPY }, { KM_CTRL | 'X', C_CUT }, { KM_CTRL | 'V', C_PASTE },
-    { KM_CTRL | 'R', C_REREAD }, { DK_F1, C_MANUAL }, { 0, 0 }
+    { KM_CTRL | 'R', C_REREAD }, { DK_F1, C_MANUAL },
+#ifdef DS_TEST_CRASH
+    { KM_ALT | DK_F12, C_CRASH },
+#endif
+    { 0, 0 }
 };
 
 /* ---- the screen and the main loop -------------------------------------------------- */
@@ -263,25 +323,56 @@ void ds_step(void)
     ds_key(plat_key());
 }
 
-/* DS from start to end: take the screen, set DOSDev's colours if it gave
- * some, run until File > Exit (Alt+X), then put both back. Returns the
- * exit status. */
+/* A crash (a bad pointer, a division by zero, abort, an instruction the
+ * processor doesn't have): the shapes, the colours and DOS's screen are
+ * put back, then the signal does what it would have done, so DOS (DJGPP)
+ * still says what happened. Ctrl+C and Ctrl+Break are not crashes: DS
+ * ignores SIGINT (DOS.C), as Ctrl+C is Copy. */
+static const int crash_signals[] = { SIGSEGV, SIGFPE, SIGABRT, SIGILL };
+#define NCRASH ((int)(sizeof crash_signals / sizeof crash_signals[0]))
+
+static void crashed(int sig)
+{
+    static volatile sig_atomic_t busy;
+    signal(sig, SIG_DFL);
+    if (!busy) {
+        busy = 1;
+        plat_shapes_done();
+        theme_done();
+        plat_done();
+    }
+    raise(sig);
+}
+
+/* DS from start to end: read DS.INI, take the screen, set its lines,
+ * DOSDev's colours if it gave some and the icons, run until File > Exit
+ * (Alt+X), then put all of it back. Returns the exit status. */
 int ds_main(int argc, char **argv)
 {
-    (void)argc;
-    (void)argv;
+    void (*was[NCRASH])(int);
+    int i;
+    config_where(argc > 0 && argv[0] ? argv[0] : "");
+    config_load();
     if (plat_init()) {
         fputs("DS needs a text screen of at least 80 columns and 25 rows.\n", stderr);
         return 1;
     }
+    for (i = 0; i < NCRASH; i++)
+        was[i] = signal(crash_signals[i], crashed);
+    if ((plat_rows() == 25 || plat_rows() == 50) && plat_rows() != cfg_lines)
+        plat_lines(cfg_lines);
     scr_init();
     theme_set(0);
+    icons_set(cfg_icons);
     start_folder();
     running = 1;
     while (running)
         ds_step();
+    plat_shapes_done();
     theme_done();
     plat_done();
+    for (i = 0; i < NCRASH; i++)          /* DOS's screen is back: a crash now is an ordinary one */
+        signal(crash_signals[i], was[i] == SIG_ERR ? SIG_DFL : was[i]);
     return 0;
 }
 

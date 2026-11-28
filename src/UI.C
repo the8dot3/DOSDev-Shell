@@ -21,7 +21,11 @@ typedef struct { const char *label; const char *keys; int cmd; } Item;
 #define END { NULL, NULL, -1 }
 
 static const Item m_system[] = {
-    { "~A~bout DS", "", C_ABOUT }, { "~D~OS prompt", "", C_SHELL }, END
+    { "~A~bout DS", "", C_ABOUT }, { "~D~OS prompt", "", C_SHELL },
+#ifdef DS_TEST_CRASH
+    { "~C~rash now (a test build)", "Alt+F12", C_CRASH },
+#endif
+    END
 };
 static const Item m_file[] = {
     { "~O~pen", "Enter", C_OPEN }, { "~E~dit", "F4", C_EDIT }, { "~R~un", "", C_RUN },
@@ -90,22 +94,30 @@ static int menu_for_key(int k)
 
 /* A menu's items as they are now. In Go, the drives, each with its
  * letter (unless an item of Go has that letter already), then Your
- * projects when DS is inside DOSDev. */
+ * projects when DS is inside DOSDev. A drive shows no key: F2 is the
+ * drives list, not one drive. View's settings show On or Off. */
 static int build(int m, Item *out)
 {
     const Item *it = menus[m].items;
     int n = 0, i;
     for (; it->cmd != -1; it++) {
-        if (it->label || it->cmd != C_DRIVE)
-            out[n++] = *it;
-        else {
+        if (it->label || it->cmd != C_DRIVE) {
+            out[n] = *it;
+            if (it->cmd == C_LINES50)
+                out[n].keys = SR >= 50 ? "On" : "Off";
+            else if (it->cmd == C_ICONS)
+                out[n].keys = icons_on ? "On" : "Off";
+            else if (it->cmd == C_HIDDEN)
+                out[n].keys = cfg_hidden ? "On" : "Off";
+            n++;
+        } else {
             char letters[27];
             int nd = fs_drives(letters);
             for (i = 0; i < nd && n < MAXITEMS - 4; i++) {
                 int taken = letters[i] == 'U' || letters[i] == 'G' || letters[i] == 'Y';
                 snprintf(dyn[n], sizeof dyn[n], taken ? "%c:" : "~%c~:", letters[i]);
                 out[n].label = dyn[n];
-                out[n].keys = "F2";
+                out[n].keys = "";
                 out[n].cmd = C_DRIVE + letters[i] - 'A';
                 n++;
             }
@@ -273,10 +285,10 @@ void ui_status(const char *left, const char *right)
         rc = 1;
         rw = SC - 2;
     }
-    text(r, rc, right, attr[A_STATUS], rw);
+    text_safe(r, rc, right, attr[A_STATUS], rw);
     lw = rw ? rc - 2 : SC - 2;         /* a space between the two */
     if (lw > 0)
-        text(r, 1, left, attr[A_STATUS], lw);
+        text_safe(r, 1, left, attr[A_STATUS], lw);
 }
 
 /* Where each item of the key row was drawn, for the mouse. */
@@ -327,17 +339,26 @@ static void frame(int r, int c, int h, int w, const char *title)
     box(r, c, h, w, attr[A_DIALOGFRAME], 1);
     fill(r + 1, c + 1, h - 2, w - 2, ' ', attr[A_DIALOG]);
     snprintf(t, sizeof t, " %.60s ", title);
-    text(r, c + (w - (int)strlen(t)) / 2, t, attr[A_DIALOGFRAME], -1);
+    text_safe(r, c + (w - (int)strlen(t)) / 2, t, attr[A_DIALOGFRAME], -1);
     shadow(r, c, h, w);
 }
 
-/* A button; returns its width. */
+/* A button; returns its width. The lit one (focus), the one Enter takes,
+ * is in the lit button's colours with a marker at each end, \x10 label
+ * \x11; the others are in the list's colours, on another background
+ * (Borland blue: white on green, and black on cyan). DE draws both on
+ * green, which made them hard to tell apart. */
 static int button(int r, int c, const char *label, int focus)
 {
     char t[40];
+    int a = attr[focus ? A_BUTTONSEL : A_LIST], n;
     snprintf(t, sizeof t, " %.30s ", label);
-    hot(r, c, t, attr[focus ? A_BUTTONSEL : A_BUTTON], attr[focus ? A_BUTTONSEL : A_BUTTON]);
-    return hotlen(t);
+    n = hot(r, c, t, a, a);
+    if (focus && n > 2) {
+        put(r, c, 0x10, a);
+        put(r, c + n - 1, 0x11, a);
+    }
+    return n;
 }
 
 /* Words wrapped into lines of at most w characters; '\n' starts a line. */
@@ -393,7 +414,7 @@ static int box_run(const char *title, const char *msgtext, const char *const *bu
         ds_paint();
         frame(r, c, h, w, title);
         for (i = 0; i < n; i++)
-            text(r + 2 + i, c + 3, lines[i], attr[A_DIALOG], w - 6);
+            text_safe(r + 2 + i, c + 3, lines[i], attr[A_DIALOG], w - 6);
         for (i = 0; i < nb; i++) {
             char t[40];
             snprintf(t, sizeof t, " %.30s ", buttons[i]);
@@ -507,7 +528,7 @@ int ui_list(const char *title, const char *const *items, int n, int sel, int r, 
         for (i = 0; i < rows; i++) {
             int a = attr[top + i == sel ? A_LISTSEL : A_DIALOG];
             fill(r + 1 + i, c + 1, 1, w - 2, ' ', a);
-            text(r + 1 + i, c + 2, items[top + i], a, w - 4);
+            text_safe(r + 1 + i, c + 2, items[top + i], a, w - 4);
         }
         show(0, 0, 0);
         k = plat_key();
@@ -556,10 +577,10 @@ int ui_input(const char *title, const char *label, char *buf, int max)
         if (pos >= off + fw) off = pos - fw + 1;
         ds_paint();
         frame(r, c, h, w, title);
-        text(r + 2, c + 3, label, attr[A_DIALOG], w - 6);
+        text_safe(r + 2, c + 3, label, attr[A_DIALOG], w - 6);
         fill(r + 3, c + 3, 1, fw, ' ', attr[A_INPUT]);
         for (i = 0; i < fw && off + i < len; i++)
-            put(r + 3, c + 3 + i, (unsigned char)buf[off + i], attr[fresh && len ? A_SELECT : A_INPUT]);
+            put(r + 3, c + 3 + i, icon_safe((unsigned char)buf[off + i]), attr[fresh && len ? A_SELECT : A_INPUT]);
         button(r + 5, okx, "    OK    ", 1);
         button(r + 5, cax, "  Cancel  ", 0);
         show(r + 3, c + 3 + pos - off, 1);
@@ -659,12 +680,13 @@ static int topic_end(int t)
     return e;
 }
 
-/* The manual's window, over DS, with its keys on the frame's bottom. */
+/* The manual's window, over DS, with its keys on the frame's bottom: on
+ * the desktop, its shadow too, above the status row. */
 static void page(const char *title, const char *keys, int *r, int *c, int *w, int *h)
 {
     char t[80];
     *w = SC - 4 > 76 ? 76 : SC - 4;
-    *h = SR - 2;
+    *h = DESK_ROWS - 1;
     *r = 1;
     *c = (SC - *w) / 2;
     ds_paint();

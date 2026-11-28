@@ -120,7 +120,7 @@ int panel_go(const char *dir)
     Entry *e;
     int n, i;
     tidy(dir, d);
-    if (fs_read(d, &e, &n, 0))
+    if (fs_read(d, &e, &n, cfg_hidden))
         return -1;
     set_list(&mid, d, e, n);
     nfolders = nfiles = 0;
@@ -138,7 +138,7 @@ int panel_go(const char *dir)
         select_name(&left, here);
     } else {
         fs_parent(d, up);
-        if (fs_read(up, &e, &n, 0))
+        if (fs_read(up, &e, &n, cfg_hidden))
             set_list(&left, up, NULL, 0);
         else
             set_list(&left, up, e, n);
@@ -505,25 +505,40 @@ static void title(int r, int c, int w, const char *s)
     put(r, c + 1, ' ', a);
     if (n > max) {
         text(r, c + 2, "...", a, 3);
-        text(r, c + 5, s + n - (max - 3), a, max - 3);
+        text_safe(r, c + 5, s + n - (max - 3), a, max - 3);
         n = max;
     } else
-        text(r, c + 2, s, a, n);
+        text_safe(r, c + 2, s, a, n);
     put(r, c + 2 + n, ' ', a);
 }
 
-/* A scroll bar on a column's right edge, as DE draws one: arrows at the
- * ends, the thumb where the top row is in the list. */
+/* A scroll bar on a column's right edge: arrows at the ends, a clear
+ * track between them, and the thumb where the top row is in the list.
+ * The thumb is a row high but moves by half rows: at a half-way place it
+ * is the lower half of one cell (DCh) over the upper half of the next
+ * (DFh); else a whole block (DBh). These are among the codes whose ninth
+ * dot column repeats the eighth, so the thumb is as wide as its cell. */
+#define CH_BLOCK 0xDB
+#define CH_LOWER 0xDC
+#define CH_UPPER 0xDF
+
 static void scroll_bar(int r, int c, int h, const List *l)
 {
-    int i, pos, rows = h;
-    put(r, c, CH_UP, attr[A_SCROLL]);
-    put(r + h - 1, c, CH_DOWN, attr[A_SCROLL]);
+    int i, rows = h, a = attr[A_SCROLL];
+    long span, pos;
+    put(r, c, CH_UP, a);
+    put(r + h - 1, c, CH_DOWN, a);
     for (i = r + 1; i < r + h - 1; i++)
-        put(i, c, CH_TRACK, attr[A_SCROLL]);
+        put(i, c, ' ', a);
     if (h > 3 && l->n > rows) {
-        pos = (int)((long)(h - 3) * l->top / (l->n - rows));
-        put(r + 1 + pos, c, CH_THUMB, attr[A_SCROLL]);
+        span = 2L * (h - 2) - 2;       /* the half rows the thumb's top can be at */
+        pos = (span * l->top + (l->n - rows) / 2) / (l->n - rows);
+        if (pos % 2 == 0)
+            put(r + 1 + (int)(pos / 2), c, CH_BLOCK, a);
+        else {
+            put(r + 1 + (int)(pos / 2), c, CH_LOWER, a);
+            put(r + 2 + (int)(pos / 2), c, CH_UPPER, a);
+        }
     }
 }
 
@@ -559,11 +574,13 @@ static void column(List *l, int r, int c, int h, int w, int middle, const char *
             a = attr[middle ? A_LISTSEL : A_SELECT];
         else if (l->mark[k])
             a = attr[A_SELECT];
+        else
+            a = kind_attr(list_kind(l, k));
         fill(rr, x, 1, iw, ' ', a);
         if (k == l->cur)
             put(rr, x, CH_MARK, a);
         kind_icon(rr, x + 1, list_kind(l, k), a);
-        text(rr, x + 3, e->name, a, nw);
+        text_safe(rr, x + 3, e->name, a, nw);
         if (middle) {
             char s[24];
             if (!(e->attr & FA_DIR)) {

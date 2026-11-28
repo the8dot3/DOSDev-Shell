@@ -10,7 +10,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <signal.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 #include <utime.h>
@@ -19,7 +22,7 @@
 extern int t_keys[], t_nkeys, t_kpos, t_extra, t_rows, t_cols, t_shift, t_batch;
 extern unsigned short t_screen[], t_snap[];
 extern int t_crow, t_ccol, t_cursor, t_shows, t_snapped;
-extern int t_init_fail, t_inits, t_dones;
+extern int t_init_fail, t_inits, t_dones, t_shapes_ok;
 extern int t_pal_calls, t_pal_set, t_pal_restores;
 extern unsigned char t_pal[48];
 extern long t_ms;
@@ -27,7 +30,7 @@ extern char fs_test_root[DS_PATH], t_dir_fail[DS_PATH];
 extern int t_dir_reads;
 extern int t_file_opens, t_file_reads;
 extern long t_file_bytes;
-typedef struct { char cmd[256], dir[DS_PATH]; int flags; } TRun;
+typedef struct { char cmd[256], dir[DS_PATH]; int flags, shapes_live; } TRun;
 extern TRun t_runs[16];
 extern int t_nruns, t_run_status, t_chdirs;
 extern char t_chdir_last[DS_PATH], t_path[1024];
@@ -148,6 +151,7 @@ static void reset(void)
     t_shows = t_inits = t_dones = 0;
     t_pal_calls = t_pal_set = t_pal_restores = 0;
     t_init_fail = t_batch = t_shift = 0;
+    t_shapes_ok = 0;                   /* Task 7's tests say when the display takes shapes */
     t_dir_fail[0] = 0;
     memset(t_screen, 0, 132 * 60 * sizeof t_screen[0]);
 }
@@ -822,13 +826,13 @@ static void test_big(void)
     t_dir_reads = 0;
     start_in("D/BIG", "<Alt-X>");
     reads = t_dir_reads;
-    CHECK(!strcmp(sel_name(), "F0000.TXT") && char_at(2, 46) == CH_UP && char_at(21, 46) == CH_DOWN && char_at(3, 46) == CH_THUMB,
+    CHECK(!strcmp(sel_name(), "F0000.TXT") && char_at(2, 46) == CH_UP && char_at(21, 46) == CH_DOWN && char_at(3, 46) == 0xDB,
           "it opens at the top, the scroll bar's thumb at the top");
     CHECK(screen_has(23, "0 folders, 5000 files"), "...and counts its files");
     reset();
     start_in("D/BIG", "<End><Alt-X>");
     CHECK(!strcmp(sel_name(), "F4999.TXT") && sel_row() == 21, "End selects the last name, on the last row");
-    CHECK(char_at(20, 46) == CH_THUMB && char_at(3, 46) == CH_TRACK, "...and the thumb is at the bottom");
+    CHECK(char_at(20, 46) == 0xDB && char_at(3, 46) == ' ', "...and the thumb is at the bottom");
     reset();
     start_in("D/BIG", "<PgDn><Alt-X>");
     CHECK(!strcmp(sel_name(), "F0020.TXT") && sel_row() == 21, "PgDn moves a page of rows");
@@ -1451,9 +1455,6 @@ static void test_menus(void)
     reset();
     start_in("D/PROJ", "<F10><Left><Enter><Snap><Esc><Alt-X>");
     CHECK(snap_has(" About DS ") && snap_has(" DOS prompt "), "the system menu: About DS and DOS prompt");
-    reset();
-    start_in("D/PROJ", "<Alt-V>5<Alt-V>i<Alt-V>h<Alt-X>");
-    CHECK(t_extra == 0 && screen_has(1, " D:\\PROJ "), "a View item whose work comes later does nothing, and shows nothing");
 }
 
 static void test_commands(void)
@@ -3065,6 +3066,441 @@ static void test_work_files(void)
     CHECK(there("D/OPS/A/New one") && !strcmp(sel_name(), "New one"), "F7 makes a folder, and selects it");
 }
 
+/* ---- Task 7: icons, 50 lines and settings -------------------------------------- */
+
+extern int t_shapes_ok, t_shape_calls, t_shape_n, t_shape_height, t_shape_dones, t_shapes_live;
+extern unsigned char t_shape_codes[64], t_shape_dots[64 * 16];
+extern int t_lines_ok, t_lines_calls, t_report_fd;
+
+static void look_reset(void)
+{
+    reset();
+    t_shapes_ok = 1;
+    t_shape_calls = t_shape_n = t_shape_height = t_shape_dones = t_shapes_live = 0;
+    t_lines_ok = 1;
+    t_lines_calls = 0;
+    t_report_fd = -1;
+    t_rows = 25;
+}
+
+/* Run DS as if DS.EXE were at argv0 (DS.INI is looked for beside it). */
+static int start_as(const char *argv0, const char *rel, const char *script)
+{
+    char name[DS_PATH], *argv[2];
+    int st;
+    snprintf(name, sizeof name, "%s", argv0);
+    argv[0] = name;
+    argv[1] = NULL;
+    if (chdir(at(rel))) {
+        perror(at(rel));
+        exit(2);
+    }
+    keys(script);
+    st = ds_main(1, argv);
+    t_nkeys = t_kpos = t_extra = 0;
+    return st;
+}
+
+/* Every kind, and a name holding an icon's code (K_FOLDER's left half).
+ *   D/LOOK/  PRJ/ (a project), SUB/, A.C, B.TXT, C.EXE, D.BAT, E.BIN,
+ *            \xC6F.TXT (its text holds the code too) */
+#define ODD_NAME "\xC6" "F.TXT"
+static void make_look(void)
+{
+    mkdir(at("D/LOOK"), 0755);
+    mkdir(at("D/LOOK/PRJ"), 0755);
+    mkdir(at("D/LOOK/SUB"), 0755);
+    make_text("D/LOOK/PRJ/project.ini", "[project]\nname = Look\n", 0, 0);
+    make_text("D/LOOK/SUB/IN.C", "int y;\n", 0, 0);
+    make_text("D/LOOK/A.C", "int a;\n", 0, 0);
+    make_text("D/LOOK/B.TXT", "Bee\n", 0, 0);
+    make_file("D/LOOK/C.EXE", 10, 0);
+    make_text("D/LOOK/D.BAT", "@ECHO OFF\r\n", 0, 0);
+    make_file("D/LOOK/E.BIN", 3, 0);
+    make_text("D/LOOK/" ODD_NAME, "x\xC6y\n", 0, 0);
+}
+
+static int is_icon_code(int ch)
+{
+    int i;
+    for (i = 0; i < t_shape_n && i < 64; i++)
+        if (t_shape_codes[i] == ch)
+            return i + 1;
+    return 0;
+}
+
+/* The screen kept by <Snap>: does an icon's code appear anywhere but as
+ * part of an icon, at the columns the lists and the preview draw icons in
+ * (middle 18, left 2, preview PV_COL)? A left half is followed by its own
+ * right half, and a right half follows its own left half, unless a menu
+ * or a box covers the other one. Returns the number of whole icons seen,
+ * or -1 at a stray code. */
+static int scan_snap(void)
+{
+    int r, c, icons = 0;
+    for (r = 0; r < t_rows; r++)
+        for (c = 0; c < t_cols; c++) {
+            int ch = t_snap[r * t_cols + c] & 0xFF, k = is_icon_code(ch), next, prev;
+            if (!k)
+                continue;
+            k--;
+            next = c + 1 < t_cols ? t_snap[r * t_cols + c + 1] & 0xFF : 0;
+            prev = c > 0 ? t_snap[r * t_cols + c - 1] & 0xFF : 0;
+            if (k % 2 == 0 && (c == 2 || c == 18 || c == PV_COL)
+                && (next == t_shape_codes[k + 1] || !is_icon_code(next))) {
+                icons += next == t_shape_codes[k + 1];
+                continue;
+            }
+            if (k % 2 == 1 && (c == 3 || c == 19 || c == PV_COL + 1)
+                && (prev == t_shape_codes[k - 1] || !is_icon_code(prev)))
+                continue;
+            printf("  (an icon's code %02X at row %d, column %d)\n", ch, r, c);
+            return -1;
+        }
+    return icons;
+}
+
+static void test_icons(void)
+{
+    int r, i, ok, fd[2];
+    char got[64];
+    long n;
+    puts("Icons");
+    make_look();
+    look_reset();
+    CHECK(pipe(fd) == 0, "(a pipe for what is put back)");
+    t_report_fd = fd[1];
+    start_in("D/LOOK", "<Alt-X>");
+    t_report_fd = -1;
+    close(fd[1]);
+    n = read(fd[0], got, sizeof got - 1);
+    close(fd[0]);
+    got[n > 0 ? n : 0] = 0;
+    CHECK(t_shape_calls == 1 && t_shape_n == 2 * K_COUNT && t_shape_height == 16,
+          "at the start DS gives 2 x K_COUNT characters shapes of 16 rows");
+    ok = 1;
+    for (i = 0; i < 2 * K_COUNT; i++) {
+        if (i % 2 == 0 && (t_shape_codes[i] < 0xC0 || t_shape_codes[i] > 0xDF))
+            ok = 0;                    /* a left half must be one whose ninth column joins */
+        for (r = 0; r < i; r++)
+            if (t_shape_codes[r] == t_shape_codes[i])
+                ok = 0;
+    }
+    CHECK(ok, "...all different, each left half one of C0h-DFh");
+    ok = 1;
+    for (i = 0; i < 2 * K_COUNT; i += 2)
+        for (r = 0; r < 16; r++)
+            if (t_shape_dots[(i + 1) * 16 + r] & 1)
+                ok = 0;                /* the right half's last column: the gap before the name */
+    CHECK(ok, "...and each right half leaves its last column blank");
+    CHECK(n >= 2 && !strcmp(got + n - 2, "SD"), "leaving DS puts the shapes back, then the screen");
+    CHECK(!t_shapes_live, "...so none of DS's shapes are left");
+    r = mid_row("SUB");
+    CHECK(r > 0 && char_at(r, 18) == t_shape_codes[2 * K_FOLDER] && char_at(r, 19) == t_shape_codes[2 * K_FOLDER + 1],
+          "a folder's row shows the folder's icon");
+    r = mid_row("C.EXE");
+    CHECK(r > 0 && char_at(r, 18) == t_shape_codes[2 * K_PROGRAM], "...a program's, the program's");
+    r = mid_row(".F.TXT");
+    CHECK(r > 0 && char_at(r, 18) == t_shape_codes[2 * K_TEXT], "a name holding an icon's code shows it as \".\"");
+
+    /* the codes nowhere else, in every part of DS that draws */
+    {
+        static const struct { const char *rel, *script, *what; } states[] = {
+            { "D/LOOK", "<Snap><Alt-X>", "the columns" },
+            { "D/LOOK", "<End><Snap><Alt-X>", "the preview of a file holding an icon's code" },
+            { "D/LOOK", "P<Snap><Alt-X>", "the preview of a project" },
+            { "D/LOOK", "S<Snap><Alt-X>", "the preview of a folder" },
+            { "D", "LOOK<Snap><Alt-X>", "the drives, and a folder with that name in it" },
+            { "D/LOOK", "<End><F8><Snap><Esc><Alt-X>", "the question to delete it" },
+            { "D/LOOK", "<End><F6><Snap><Esc><Alt-X>", "renaming it" },
+            { "D/LOOK", "<Alt-F><Snap><Esc><Alt-X>", "a menu" },
+            { "D/LOOK", "<F2><Snap><Esc><Alt-X>", "the drives list" },
+            { "D/LOOK", "<F1><Snap><Esc><Alt-X>", "the manual" },
+            { "D/LOOK", "<F1><Enter><Snap><Esc><Esc><Alt-X>", "a topic of the manual" },
+        };
+        int bad = 0, seen = 0;
+        for (i = 0; i < (int)(sizeof states / sizeof states[0]); i++) {
+            int k;
+            look_reset();
+            start_in(states[i].rel, states[i].script);
+            k = scan_snap();
+            if (k < 0) {
+                printf("  (in %s)\n", states[i].what);
+                bad = 1;
+            } else
+                seen += k;
+        }
+        CHECK(!bad && seen > 30, "an icon's codes are drawn only as icons: columns, previews, menus, questions, the manual");
+    }
+    look_reset();
+    start_in("D/LOOK", "<End><Snap><Alt-X>");
+    use_snap();
+    CHECK(!strcmp(pv_row(2), "x.y"), "...a file's text holding one shows \".\"");
+    look_reset();
+    start_in("D/LOOK", "<End><F8><Snap><Esc><Alt-X>");
+    CHECK(snap_has("Delete .F.TXT?"), "...and so does a question naming it");
+    look_reset();
+    start_in("D", "<Snap><Alt-X>");
+    CHECK(char_at(3, 2) == t_shape_codes[2 * K_DRIVE] && !strcmp(cells(3, LEFT_NAME, 11), "D:"), "at a root, the drives have the drive icon");
+
+    /* no shapes */
+    look_reset();
+    t_shapes_ok = 0;
+    CHECK(start_as("DS.EXE", "D/LOOK", "<Down><Up><Alt-X>") == 0 && !icons_on && t_shape_calls == 1,
+          "a display that can't take shapes: DS works");
+    r = mid_row("SUB");
+    CHECK(r > 0 && char_at(r, 18) == 0x10 && char_at(r, 19) == ' ' && char_at(mid_row("A.C"), 18) == ' ',
+          "...a folder's row starts with the plain mark, a file's with spaces");
+    CHECK(mid_row(ODD_NAME) > 0, "...and a name is shown as it is");
+}
+
+static void hook_count_shapes(const char *cmd)
+{
+    (void)cmd;
+    t_lines_calls = t_shape_calls;     /* (borrowed: the calls before the program) */
+}
+
+static void test_icons_run(void)
+{
+    int before, r;
+    puts("Icons around a program, and a crash");
+    run_reset();
+    look_reset();
+    t_run_hook = hook_count_shapes;
+    start_in("D/RUNS", "main.e\n<Alt-X>");
+    before = t_lines_calls;
+    CHECK(t_nruns == 1 && !t_runs[0].shapes_live, "a program is run with the display's own shapes");
+    CHECK(t_shape_calls == before + 1, "...and DS gives its shapes again after it");
+    run_reset();
+    look_reset();
+    start_in("D/RUNS", "main.e\n<Snap><Alt-X>");
+    use_snap();
+    r = mid_row("MAIN.EXE");
+    CHECK(r > 0 && char_at(r, 18) == t_shape_codes[2 * K_PROGRAM], "...so the icons are back on the screen");
+    t_run_hook = NULL;
+
+#ifdef DS_TEST_CRASH
+    {
+        int fd[2], st = 0;
+        char got[64];
+        long n;
+        pid_t pid;
+        look_reset();
+        if (pipe(fd)) {
+            CHECK(0, "(a pipe for the crash)");
+            return;
+        }
+        fflush(stdout);
+        pid = fork();
+        if (pid == 0) {
+            struct rlimit no = { 0, 0 };
+            setrlimit(RLIMIT_CORE, &no);   /* no core file in the tree */
+            close(fd[0]);
+            t_report_fd = fd[1];
+            if (!freopen("/dev/null", "w", stderr))
+                _exit(3);
+            start_in("D/PROJ", "<Alt-F12>");
+            _exit(0);                  /* the crash key didn't crash */
+        }
+        close(fd[1]);
+        n = read(fd[0], got, sizeof got - 1);
+        close(fd[0]);
+        got[n > 0 ? n : 0] = 0;
+        waitpid(pid, &st, 0);
+        CHECK(WIFSIGNALED(st) && WTERMSIG(st) == SIGILL, "the test build's crash key (Alt+F12) crashes DS, which ends by its signal");
+        CHECK(n >= 2 && strstr(got, "SD"), "...after putting the shapes back, then the screen");
+        look_reset();
+        start_in("D/PROJ", "<F10><Left><Enter><Snap><Esc><Alt-X>");
+        CHECK(snap_has("Crash now"), "...and the system menu has Crash now, in that build only");
+    }
+#endif
+}
+
+static void test_lines(void)
+{
+    int rows25 = 0, rows50 = 0, r;
+    puts("50 lines");
+    look_reset();
+    start_in("D/BIG", "<Snap><Alt-V>5<Alt-X>");
+    for (r = 0; r < 25; r++)
+        rows25 += (t_snap[r * 80 + MID_NAME] & 0xFF) == 'F' && (t_snap[r * 80 + MID_NAME + 5] & 0xFF) == '.';
+    for (r = 0; r < SR; r++)
+        rows50 += char_at(r, MID_NAME) == 'F' && char_at(r, MID_NAME + 5) == '.';
+    CHECK(SR == 50 && t_rows == 50, "View > 50 lines: the screen has 50");
+    CHECK(rows50 - rows25 == 25 && rows25 == 20, "...and the list 25 more rows (45, not 20)");
+    CHECK(t_shape_height == 8 && t_shape_calls == 2, "...and the icons are given again, 8 rows high");
+    CHECK(screen_has(49, "F1 Help") && screen_has(48, "0 folders, 5000 files"), "...the status and key rows at the bottom");
+    look_reset();
+    start_in("D/BIG", "<Alt-V>5<Alt-V><Snap><Esc><Alt-V>5<Alt-X>");
+    use_snap();
+    r = screen_find("50 lines");
+    CHECK(r > 0 && screen_has(r, " On ") && screen_has(screen_find(" Hidden files"), " Off "),
+          "View shows 50 lines as On, Hidden files as Off");
+    CHECK(SR == 25 && t_shape_height == 16 && t_shape_calls == 3, "...and choosing it again goes back to 25, icons 16 rows high");
+    look_reset();
+    t_lines_ok = 0;
+    start_in("D/BIG", "<Alt-V>5<Snap><Enter><Alt-X>");
+    CHECK(SR == 25 && snap_has("can't show 50 lines"), "a screen that can't: DS says so and stays at 25");
+    look_reset();
+}
+
+static void test_scroll_halves(void)
+{
+    int r, thumb = 0;
+    puts("The scroll bar's thumb in half rows");
+    look_reset();
+    start_in("D/BIG", "<Alt-X>");
+    CHECK(char_at(3, 46) == 0xDB && char_at(4, 46) == ' ', "at the top: a whole block on the track's first row");
+    look_reset();
+    start_in("D/BIG", "<PgDn><PgDn><PgDn><PgDn><PgDn><PgDn><PgDn><PgDn><Alt-X>");
+    CHECK(char_at(3, 46) == 0xDC && char_at(4, 46) == 0xDF, "a little lower: half blocks, the lower half of one row and the upper of the next");
+    look_reset();
+    start_in("D/BIG", "<End><Alt-X>");
+    for (r = 3; r < 21; r++)
+        thumb += char_at(r, 46) != ' ';
+    CHECK(char_at(20, 46) == 0xDB && thumb == 1, "at the end: a whole block on the last row, the rest of the track clear");
+}
+
+/* DS.INI, in C:\CFG, beside a DS.EXE there. */
+static void write_ini(const char *text)
+{
+    make_text("C/CFG/DS.INI", text, 0, 0);
+}
+
+static char *read_ini(void)
+{
+    static char s[2000];
+    FILE *f = fopen(at("C/CFG/DS.INI"), "rb");
+    size_t n = 0;
+    s[0] = 0;
+    if (f) {
+        n = fread(s, 1, sizeof s - 1, f);
+        fclose(f);
+    }
+    s[n] = 0;
+    return s;
+}
+
+static void test_settings(void)
+{
+    char *s;
+    int st;
+    puts("Settings: DS.INI");
+    mkdir(at("C/CFG"), 0755);
+    unlink(at("C/CFG/DS.INI"));
+    look_reset();
+    st = start_as("C:\\CFG\\DS.EXE", "D/PROJ", "<Alt-X>");
+    CHECK(st == 0 && t_shape_calls == 1 && SR == 25 && mid_row(".hidden") < 0,
+          "no DS.INI: 25 lines, icons, no hidden files");
+    CHECK(!there("C/CFG/DS.INI"), "...and DS writes none when nothing changed");
+
+    write_ini("# my settings\r\nicons = yes\r\ncolour = red\r\n[later]\r\n");
+    look_reset();
+    start_as("C:\\CFG\\DS.EXE", "D/PROJ", "<Alt-V>i<Alt-X>");
+    s = read_ini();
+    CHECK(strstr(s, "icons = no\r\n") && !icons_on, "View > Icons turns them off, and DS.INI says icons = no");
+    CHECK(strstr(s, "# my settings\r\n") == s && strstr(s, "colour = red\r\n") && strstr(s, "[later]\r\n"),
+          "...keeping the lines DS doesn't know, in their places");
+    CHECK(strstr(s, "lines = 25\r\n") && strstr(s, "hidden = no\r\n"), "...and adding the other settings");
+    CHECK(!there("C/CFG/DS$INI.TMP"), "...with no temporary file left");
+    look_reset();
+    start_as("C:\\CFG\\DS.EXE", "D/PROJ", "<Alt-X>");
+    CHECK(t_shape_calls == 0 && !icons_on && char_at(mid_row("EMPTY"), 18) == 0x10,
+          "the next start gives no shapes: the plain characters");
+    look_reset();
+    start_as("C:\\CFG\\DS.EXE", "D/PROJ", "<Alt-V>i<Alt-X>");
+    CHECK(strstr(read_ini(), "icons = yes\r\n") && icons_on, "...and View > Icons turns them on again");
+
+    write_ini("hidden = yes\n");
+    look_reset();
+    start_as("C:\\CFG\\DS.EXE", "D/PROJ", "<Alt-X>");
+    CHECK(mid_row(".hidden") > 0 && screen_has(23, "4 folders, 8 files"), "hidden = yes: hidden files are shown, and counted");
+    look_reset();
+    start_as("C:\\CFG\\DS.EXE", "D", "PROJ<Snap><Alt-X>");
+    CHECK(snap_has(".hidden"), "...in a folder's preview too");
+    look_reset();
+    start_as("C:\\CFG\\DS.EXE", "D/PROJ", "<Alt-V>h<Alt-X>");
+    CHECK(mid_row(".hidden") < 0 && strstr(read_ini(), "hidden = no\r\n"), "View > Hidden files hides them again, and says so in DS.INI");
+    look_reset();
+    start_as("C:\\CFG\\DS.EXE", "D", "PROJ<Snap><Alt-X>");
+    CHECK(!snap_has(".hidden"), "...in the preview too");
+
+    write_ini("lines = 50\n");
+    look_reset();
+    start_as("C:\\CFG\\DS.EXE", "D/PROJ", "<Alt-X>");
+    CHECK(SR == 50 && t_shape_height == 8 && t_shape_calls == 1, "lines = 50: DS starts at 50 lines, its icons 8 rows high");
+    look_reset();
+    start_as("C:\\CFG\\DS.EXE", "D/PROJ", "<Alt-V>5<Alt-X>");
+    CHECK(SR == 25 && strstr(read_ini(), "lines = 25\r\n"), "...and View > 50 lines goes back to 25 and says so");
+
+    write_ini("lines = 7\nicons = maybe\nhidden = what\n");
+    look_reset();
+    start_as("C:\\CFG\\DS.EXE", "D/PROJ", "<Alt-X>");
+    CHECK(SR == 25 && t_shape_calls == 1 && mid_row(".hidden") < 0, "values DS doesn't know: the defaults");
+
+    look_reset();
+    st = start_as("C:\\NOPE\\DS.EXE", "D/PROJ", "<Alt-V>i<Alt-V>h<Snap><Alt-X>");
+    CHECK(st == 0 && !icons_on && mid_row(".hidden") > 0 && !snap_has("DS.INI") && !there("C/NOPE"),
+          "a DS.INI that can't be written: the settings change all the same, and nothing is said");
+    unlink(at("C/CFG/DS.INI"));
+    rmdir(at("C/CFG"));
+    look_reset();
+}
+
+static void test_look(void)
+{
+    int r, a, b, t, ok;
+    puts("How it looks");
+    look_reset();
+    start_in("D/LOOK", "B<Alt-X>");
+    r = mid_row("SUB");
+    CHECK(attr_at(r, MID_NAME) == attr[A_KEYWORD] && attr_at(r, 18) == attr[A_KEYWORD], "a folder's name, and its icon, in the folders' colour");
+    CHECK(attr_at(mid_row("PRJ"), MID_NAME) == attr[A_TEXT], "...a project's in the projects'");
+    CHECK(attr_at(mid_row("C.EXE"), MID_NAME) == attr[A_STRING] && attr_at(mid_row("D.BAT"), MID_NAME) == attr[A_STRING],
+          "...programs and batch files in their own");
+    CHECK(attr_at(mid_row("A.C"), MID_NAME) == attr[A_COMMENT] && attr_at(mid_row("E.BIN"), MID_NAME) == attr[A_COMMENT],
+          "...other files in a calmer one");
+    ok = 1;
+    for (t = 1; t < NTHEMES; t++) {
+        theme_set(t);
+        if (kind_attr(K_FOLDER) == kind_attr(K_OTHER) || kind_attr(K_PROJECT) == kind_attr(K_OTHER)
+            || (kind_attr(K_OTHER) & 0xF0) != (attr[A_TEXT] & 0xF0) || (kind_attr(K_FOLDER) & 0xF0) != (attr[A_TEXT] & 0xF0))
+            ok = 0;
+    }
+    theme_done();
+    CHECK(ok, "...in every theme: on the column's background, folders apart from files");
+
+    /* the lit button */
+    reset();
+    scr_init();
+    theme_set(0);
+    keys("");
+    ui_ask_def("Delete", "Delete MAIN.C?", "~D~elete|Cancel", 1);
+    use_snap();
+    r = screen_find("Cancel");
+    a = r > 0 ? col_of(r, "Delete") : -1;
+    b = r > 0 ? col_of(r, "Cancel") : -1;
+    CHECK(r > 0 && char_at(r, b - 2) == 0x10 && char_at(r, b + 7) == 0x11, "the lit button is marked at both ends");
+    CHECK(a > 0 && char_at(r, a - 2) == ' ' && (attr_at(r, a) & 0xF0) != (attr_at(r, b) & 0xF0),
+          "...and the other is not, on another colour");
+    t_nkeys = t_kpos = t_extra = 0;
+
+    /* the manual inside the desktop */
+    look_reset();
+    start_in("D/PROJ", "<F1><Snap><Esc><Alt-X>");
+    use_snap();
+    CHECK(attr_at(23, 40) == attr[A_STATUS] && screen_has(24, "F1 Help") && attr_at(22, 79) != attr[A_STATUS],
+          "the manual's window and its shadow stay above the status row");
+    CHECK(char_at(21, 2) == CH_BLL, "...its bottom edge on the desktop's last row but one");
+
+    /* the Go menu's drives */
+    look_reset();
+    start_in("D/PROJ", "<Alt-G><Snap><Esc><Alt-X>");
+    use_snap();
+    r = screen_find(" C: ");
+    CHECK(r > 0 && !screen_has(r, "F2") && !screen_has(screen_find(" D: "), "F2"), "Go's drives show no key");
+}
+
 int main(int argc, char **argv)
 {
     setvbuf(stdout, NULL, _IOLBF, 0);  /* what passed is seen even if a test stops the run */
@@ -3120,6 +3556,12 @@ int main(int argc, char **argv)
     test_work_files();
     test_work_kept();
     clear_ops();
+    test_icons();
+    test_icons_run();
+    test_lines();
+    test_scroll_halves();
+    test_settings();
+    test_look();
     printf("\n%d passed, %d failed\n", passes, fails);
     return fails != 0;
 }

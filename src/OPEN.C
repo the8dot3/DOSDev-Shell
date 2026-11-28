@@ -45,8 +45,9 @@ static void run_in(const char *in, const char *cmd, int flags)
         panel_reread();
         return;
     }
+    plat_shapes_done();                /* the program gets the display's own shapes */
     st = plat_run(cmd, flags);
-    scr_init();                        /* the program may have left another size */
+    ds_screen();                       /* the program may have left another size, and DOS's shapes */
     panel_reread();
     if (st == -1) {
         snprintf(s, sizeof s, "%.200s couldn't be run.", cmd);

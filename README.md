@@ -27,8 +27,15 @@ File > Exit (Alt+X) ends DS and leaves DOS in the folder DS showed.
 
 F10, or Alt with a menu's letter, opens the menus: the system menu (About
 DS, a DOS prompt), File, Edit, Go (up, the drives, a folder by name),
-View and Help. Each item shows its key. The View settings do nothing
-yet; they come later in 0.1.
+View and Help. Each item shows its key. View turns on 50 lines (on a
+VGA), the icons and hidden files; DS keeps these in `DS.INI`, beside
+`DS.EXE`.
+
+In front of each name is an icon of its kind, drawn by giving a few
+characters new shapes, so the screen stays in text mode. Where the
+display can't change shapes, plain characters are shown instead. The
+shapes, the number of lines and the colours are put back when DS ends,
+before it runs a program, and if it crashes.
 
 Space marks entries. Ctrl+C or Ctrl+X picks up the marked ones (or the
 selected one) to copy or move, and Ctrl+V puts them down in the folder

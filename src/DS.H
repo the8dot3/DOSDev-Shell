@@ -61,6 +61,19 @@ long plat_ms(void);            /* a clock, in milliseconds (DOS: 55 ms steps) */
 /* Give the 16 text colours these R, G, B values (8-bit, colour 0 first);
  * NULL puts back the colours DS found. */
 void plat_palette(const unsigned char rgb[48]);
+/* Character shapes: give n characters (their codes in codes) new shapes,
+ * height bytes each (16, or 8 on a screen of 50 lines), one byte a row,
+ * the leftmost dot in the top bit, character i's rows from dots[i *
+ * height]. The shapes they had are kept the first time, to be put back.
+ * 0, or -1 if the display can't (no VGA, or another height). */
+int  plat_shapes(const unsigned char *codes, const unsigned char *dots, int n, int height);
+/* The kept shapes back; nothing if there are none. Safe to call twice.
+ * A change of lines (plat_lines) or of mode puts the display's own shapes
+ * back too, so after one the shapes must be given again. */
+void plat_shapes_done(void);
+/* 25 or 50 lines: returns how many the screen now has (as before, if it
+ * can't). Then plat_rows says so too, and DS reads the size again. */
+int  plat_lines(int lines);
 
 /* ---- folders and drives: FS.C, and the platform's part of it -------------- */
 /* A path is DOS's: "D:\WIREFRAM\MAIN.C", a drive's root "D:\". On the
@@ -224,12 +237,12 @@ int  is_word_char(int lang, int c);
 #define DESK_ROWS   (SR - 3)
 
 /* ---- commands: what the menus, and the keys beside their items, do ---------- */
-/* C_DRIVE + 0 is A:, C_DRIVE + 2 is C: ... Some are done in later tasks;
- * until then do_command does nothing for them. */
+/* C_DRIVE + 0 is A:, C_DRIVE + 2 is C: ... */
 enum {
     C_NONE, C_OPEN, C_EDIT, C_RUN, C_BUILD, C_NEWDIR, C_RENAME, C_DELETE, C_EXIT,
     C_MARK, C_MARKALL, C_COPY, C_CUT, C_PASTE, C_DROP, C_UP, C_PROJECTS, C_GOTO,
     C_LINES50, C_ICONS, C_HIDDEN, C_REREAD, C_MANUAL, C_KEYS, C_ABOUT, C_SHELL,
+    C_CRASH,                       /* only in a build with DS_TEST_CRASH: see MAIN.C */
     C_DRIVE
 };
 void do_command(int cmd);                           /* MAIN.C */
@@ -343,6 +356,32 @@ const char *kind_enter_text(int kind);                     /* "Enter opens it in
  * for an entry of this kind. Plain characters: \x10 and a space for a
  * folder, a project or a drive; two spaces for the rest. */
 void        kind_icon(int r, int c, int kind, int a);
+/* The colour an entry's name is drawn in, when it isn't lit: folders and
+ * projects stand out, programs have a tint of their own, other files are
+ * calmer. */
+int         kind_attr(int kind);
+
+/* ---- icons: ICONS.C ---------------------------------------------------------- */
+/* Each kind's icon is two characters whose shapes DS draws (plat_shapes).
+ * When the display can't, or the icons are turned off, the plain
+ * characters of kind_icon are drawn instead. */
+extern int icons_on;                        /* the icons are on the screen */
+int  icons_set(int on);                     /* returns icons_on */
+void icon_put(int r, int c, int kind, int a);
+/* While the icons are shown, a character that is one of their codes, in
+ * a name or a file, is drawn as '.', so it never looks like an icon. */
+int  icon_safe(int ch);
+int  text_safe(int r, int c, const char *s, int a, int w);   /* text() with icon_safe */
+
+/* ---- settings: CONFIG.C -------------------------------------------------------- */
+/* DS.INI, in the folder DS.EXE is in: "lines = 25" (or 50), "icons = yes"
+ * (or no), "hidden = no" (or yes). Other lines are kept as they are. No
+ * file, or one that can't be read, means these defaults; one that can't
+ * be written is no error: the settings last until DS ends. */
+extern int cfg_lines, cfg_icons, cfg_hidden;
+void config_where(const char *argv0);       /* DS.EXE's path; no folder in it: no DS.INI */
+void config_load(void);
+void config_save(void);
 
 /* ---- the three columns: PANEL.C ---------------------------------------------- */
 /* The left column is the folder above (at a drive's root: the drives),
@@ -413,5 +452,8 @@ int  ds_main(int argc, char **argv);   /* all of DS; main() calls it */
 void ds_paint(void);               /* draw everything into scr */
 void ds_key(int k);                /* act on one key (or mouse event) */
 void ds_step(void);                /* the main loop, once: draw (unless keys wait), then a key */
+/* The screen's size read again and the icons given again: after a
+ * program has run, or the lines changed. */
+void ds_screen(void);
 
 #endif

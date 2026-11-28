@@ -54,7 +54,59 @@ int plat_init(void)
     return t_init_fail;
 }
 
-void plat_done(void) { t_dones++; }
+/* Character shapes and lines. t_shapes_ok says whether the display can
+ * take shapes (it can't, unless a test says so). Each call is counted;
+ * the last shapes given are kept, and t_shapes_live says whether they are
+ * on the screen now. A change of lines puts the display's own shapes back,
+ * as on a VGA. t_report_fd, when a test sets it, hears "S" for each
+ * plat_shapes_done and "D" for plat_done: a test that crashes DS in a
+ * child process reads what was put back. */
+int t_shapes_ok, t_shape_calls, t_shape_n, t_shape_height, t_shape_dones, t_shapes_live;
+unsigned char t_shape_codes[64], t_shape_dots[64 * 16];
+int t_lines_ok = 1, t_lines_calls;
+int t_report_fd = -1;
+
+static void report(const char *s)
+{
+    if (t_report_fd >= 0 && write(t_report_fd, s, 1) != 1)
+        t_report_fd = -1;
+}
+
+int plat_shapes(const unsigned char *codes, const unsigned char *dots, int n, int height)
+{
+    t_shape_calls++;
+    t_shape_n = n;
+    t_shape_height = height;
+    if (!t_shapes_ok || n < 1 || n > 64 || (height != 16 && height != 8))
+        return -1;
+    memcpy(t_shape_codes, codes, n);
+    memcpy(t_shape_dots, dots, (size_t)n * height);
+    t_shapes_live = 1;
+    return 0;
+}
+
+void plat_shapes_done(void)
+{
+    t_shape_dones++;
+    t_shapes_live = 0;
+    report("S");
+}
+
+int plat_lines(int lines)
+{
+    t_lines_calls++;
+    if (t_lines_ok && (lines == 25 || lines == 50) && lines != t_rows) {
+        t_rows = lines;
+        t_shapes_live = 0;
+    }
+    return t_rows;
+}
+
+void plat_done(void)
+{
+    t_dones++;
+    report("D");
+}
 int plat_rows(void) { return t_rows; }
 int plat_cols(void) { return t_cols; }
 int plat_shift(void) { return t_shift; }
@@ -288,7 +340,7 @@ int plat_long_names(const char *path)
  * folder the last plat_chdir went to, for the tests to read. A test can
  * have something happen while it "runs" (t_run_hook: delete a file, change
  * the screen's size), and can say what it returns. */
-typedef struct { char cmd[256], dir[DS_PATH]; int flags; } TRun;
+typedef struct { char cmd[256], dir[DS_PATH]; int flags, shapes_live; } TRun;
 TRun t_runs[16];
 int t_nruns, t_run_status, t_chdirs;
 char t_chdir_last[DS_PATH];
@@ -301,10 +353,12 @@ int plat_run(const char *cmd, int flags)
         snprintf(t_runs[t_nruns].cmd, sizeof t_runs[t_nruns].cmd, "%s", cmd);
         snprintf(t_runs[t_nruns].dir, sizeof t_runs[t_nruns].dir, "%s", t_chdir_last);
         t_runs[t_nruns].flags = flags;
+        t_runs[t_nruns].shapes_live = t_shapes_live;   /* DS should have put the shapes back */
     }
     t_nruns++;
     if (t_run_hook)
         t_run_hook(cmd);
+    t_shapes_live = 0;                 /* as on DOS: a program leaves the display's own shapes */
     return t_run_status;
 }
 

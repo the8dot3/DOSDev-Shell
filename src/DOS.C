@@ -1,6 +1,7 @@
-/* DS - the DOS side, for DJGPP: the text screen, the keyboard, the mouse
- * and the colours, through the PC BIOS (interrupts 10h and 16h) and the
- * mouse driver (33h). Everything else in DS is plain C.
+/* DS - the DOS side, for DJGPP: the text screen, the keyboard, the mouse,
+ * the colours, the character shapes and the number of lines, through the
+ * PC BIOS (interrupts 10h and 16h), the VGA's registers and the mouse
+ * driver (33h). Everything else in DS is plain C.
  *
  * This file began as DE's DOS.C (the DOSDev Editor's); see SHARED.md.
  *
@@ -49,6 +50,9 @@ static int rows, cols, srow, scol, shape = -1, has_mouse, buttons, mrow = -1, mc
 static int has_wheel, wheel_left;      /* a wheel the driver reports, and steps not yet given */
 static int crow = -1, ccol = -1;
 static int mode;                       /* the BIOS video mode DS found, and keeps */
+static int vga;                        /* 8 a colour VGA, 7 a mono one (INT 10h AX=1A00h), else 0 */
+static int want_lines;                 /* the lines DS set (plat_lines), 0 if it never did */
+static int dac_reset;                  /* DS set a mode, which put the BIOS's colours in the DAC */
 
 /* The BIOS data area, at segment 40h. */
 #define BIOS_SHIFT    0x417            /* Shift, Ctrl, Alt ... */
@@ -56,6 +60,7 @@ static int mode;                       /* the BIOS video mode DS found, and keep
 #define BIOS_KBD_TAIL 0x41C            /* ... and where the next one goes */
 #define BIOS_TICKS    0x46C            /* timer ticks, 18.2 a second */
 #define BIOS_MODE     0x449            /* the video mode */
+#define BIOS_POINTS   0x485            /* the character height, in rows of dots */
 
 static void bios(int vec, __dpmi_regs *r)
 {
@@ -137,7 +142,8 @@ static void dac_set(int reg, int red, int green, int blue)
     bios(0x10, &r);
 }
 
-/* DS's colours on the screen (on), or the ones it found (off). */
+/* DS's colours on the screen (on), or the ones it found (off): also after
+ * DS set a mode, which gives the DAC the BIOS's colours. */
 static void pal_show(int on)
 {
     int i;
@@ -147,10 +153,10 @@ static void pal_show(int on)
         for (i = 0; i < 16; i++)
             dac_set(pal_dac[i], pal_want[3 * i] >> 2, pal_want[3 * i + 1] >> 2, pal_want[3 * i + 2] >> 2);
         pal_shown = 1;
-    } else if (pal_shown) {
+    } else if (!on && (pal_shown || dac_reset) && pal_known) {
         for (i = 0; i < 16; i++)
             dac_set(pal_dac[i], pal_found[3 * i], pal_found[3 * i + 1], pal_found[3 * i + 2]);
-        pal_shown = 0;
+        pal_shown = dac_reset = 0;
     }
 }
 
@@ -187,6 +193,149 @@ static void put_user_screen(void)
     ScreenSetCursor(srow, scol);
 }
 
+/* ---- character shapes ------------------------------------------------------------ */
+/* On a VGA, the text font is in plane 2 of the video memory: 32 bytes for
+ * each of the 256 characters, of which the first height are its rows.
+ * DS reads the shapes there (to put them back exactly) by mapping plane 2
+ * at A0000h for a moment; it gives the new ones through the BIOS (INT 10h
+ * AX=1100h: load a user font, without changing the screen's layout). A
+ * mode set, or the BIOS's 8x8 font for 50 lines, loads the BIOS's own
+ * shapes, so after one nothing of DS's is left to put back. */
+#define MAXSHAPES 32
+static unsigned char sh_codes[MAXSHAPES], sh_orig[MAXSHAPES * 16];
+static int sh_n, sh_height, sh_live;   /* sh_live: DS's shapes are in the font now */
+
+static int text_mode(void)
+{
+    int m = _farpeekb(_dos_ds, BIOS_MODE) & 0x7F;
+    return m == 2 || m == 3 || m == 7;
+}
+
+/* Plane 2 at A0000h (on), or the text memory back as it was (off); with
+ * interrupts held off between the two, so nothing writes to the text
+ * memory while it isn't there. The values are the VGA's for text modes. */
+static int plane2(int on, int ints)
+{
+    if (on) {
+        ints = __dpmi_get_and_disable_virtual_interrupt_state();
+        outportw(0x3C4, 0x0100);       /* sequencer: hold (synchronous reset) */
+        outportw(0x3C4, 0x0402);       /* write plane 2 only */
+        outportw(0x3C4, 0x0704);       /* sequential, not odd/even */
+        outportw(0x3C4, 0x0300);       /* run again */
+        outportw(0x3CE, 0x0204);       /* graphics controller: read plane 2 */
+        outportw(0x3CE, 0x0005);       /* not odd/even */
+        outportw(0x3CE, 0x0406);       /* the planes at A0000h */
+        return ints;
+    }
+    outportw(0x3C4, 0x0100);
+    outportw(0x3C4, 0x0302);           /* planes 0 and 1: characters and colours */
+    outportw(0x3C4, 0x0304);           /* odd/even */
+    outportw(0x3C4, 0x0300);
+    outportw(0x3CE, 0x0004);
+    outportw(0x3CE, 0x1005);
+    outportw(0x3CE, vga == 7 ? 0x0A06 : 0x0E06);   /* text memory at B0000h or B8000h */
+    __dpmi_get_and_set_virtual_interrupt_state(ints);
+    return ints;
+}
+
+/* Is the first font (block 0) the one shown? Another (a 512-character
+ * font) is left alone. */
+static int font_block_0(void)
+{
+    outportb(0x3C4, 0x03);             /* sequencer: character map select */
+    return (inportb(0x3C5) & 0x3F) == 0;
+}
+
+static void font_get(const unsigned char *codes, int n, int height, unsigned char *out)
+{
+    int i, ints = plane2(1, 0);
+    for (i = 0; i < n; i++)
+        dosmemget(0xA0000UL + codes[i] * 32UL, height, out + i * height);
+    plane2(0, ints);
+}
+
+static void font_put(int code, const unsigned char *rows_of_dots, int height)
+{
+    __dpmi_regs r;
+    dosmemput(rows_of_dots, height, __tb);
+    memset(&r, 0, sizeof r);
+    r.x.ax = 0x1100;
+    r.h.bh = (unsigned char)height;
+    r.h.bl = 0;                        /* font block 0 */
+    r.x.cx = 1;
+    r.x.dx = (unsigned short)code;
+    r.x.es = (unsigned short)(__tb >> 4);
+    r.x.bp = (unsigned short)(__tb & 15);
+    bios(0x10, &r);
+}
+
+int plat_shapes(const unsigned char *codes, const unsigned char *dots, int n, int height)
+{
+    int i;
+    if (!vga || n < 1 || n > MAXSHAPES || (height != 8 && height != 16) || !text_mode()
+        || _farpeekw(_dos_ds, BIOS_POINTS) != height || !font_block_0())
+        return -1;
+    if (sh_live && (n != sh_n || height != sh_height || memcmp(codes, sh_codes, n)))
+        plat_shapes_done();
+    if (has_mouse)
+        mouse_call(2, NULL, NULL, NULL);
+    if (!sh_live) {                    /* what they were, before DS's first change */
+        font_get(codes, n, height, sh_orig);
+        memcpy(sh_codes, codes, n);
+        sh_n = n;
+        sh_height = height;
+    }
+    for (i = 0; i < n; i++)
+        font_put(codes[i], dots + i * height, height);
+    sh_live = 1;
+    if (has_mouse)
+        mouse_call(1, NULL, NULL, NULL);
+    return 0;
+}
+
+void plat_shapes_done(void)
+{
+    int i;
+    if (!sh_live)
+        return;
+    sh_live = 0;
+    if (_farpeekw(_dos_ds, BIOS_POINTS) != sh_height)
+        return;                        /* another font since: the BIOS's own shapes */
+    for (i = 0; i < sh_n; i++)
+        font_put(sh_codes[i], sh_orig + i * sh_height, sh_height);
+}
+
+/* A VGA? INT 10h AX=1A00h answers AL=1Ah, and the display in BL. */
+static int find_vga(void)
+{
+    __dpmi_regs r;
+    memset(&r, 0, sizeof r);
+    r.x.ax = 0x1A00;
+    bios(0x10, &r);
+    return r.h.al == 0x1A && (r.h.bl == 7 || r.h.bl == 8) ? r.h.bl : 0;
+}
+
+/* The text mode DS found, again, at 25 lines or (with the BIOS's 8x8
+ * font) 50. Setting a mode puts the BIOS's colours in the DAC, so the
+ * colours DOS had are learnt first, to be put back. */
+static void set_lines(int lines)
+{
+    __dpmi_regs r;
+    if (!pal_known)
+        pal_learn();
+    memset(&r, 0, sizeof r);
+    r.h.al = (unsigned char)(mode & 0x7F);   /* AH = 0: set the mode */
+    bios(0x10, &r);
+    if (lines > 25) {
+        memset(&r, 0, sizeof r);
+        r.x.ax = 0x1112;               /* the 8x8 font, 50 rows on a VGA */
+        r.h.bl = 0;
+        bios(0x10, &r);
+    }
+    sh_live = 0;
+    dac_reset = 1;
+}
+
 /* DS's screen, from nothing, when DS starts. */
 static void take_screen(void)
 {
@@ -208,6 +357,16 @@ static void take_screen(void)
          * don't answer, and the wheel is never reported. */
         int bx = 0, cx = 0, dx = 0;
         has_wheel = (mouse_call(0x11, &bx, &cx, &dx) & 0xFFFF) == 0x574D && (cx & 1);
+        /* In text mode the driver counts 8 to a cell, across and down,
+         * whatever the font's height, so a row is y / 8 at 50 lines too;
+         * but a driver may keep 25 lines' range (0-199) after a change of
+         * font, so the range is set to the screen's. */
+        cx = 0;
+        dx = cols * 8 - 1;
+        mouse_call(7, NULL, &cx, &dx);
+        cx = 0;
+        dx = rows * 8 - 1;
+        mouse_call(8, NULL, &cx, &dx);
         mouse_call(1, NULL, NULL, NULL);
     }
     buttons = 0;
@@ -265,6 +424,7 @@ int plat_init(void)
     if (ScreenRows() < 25 || ScreenCols() < 80)
         return 1;
     mode = _farpeekb(_dos_ds, BIOS_MODE);
+    vga = find_vga();
     keep_user_screen();
     crit_install();
     __djgpp_set_ctrl_c(0);             /* Ctrl+C is a key (Copy), and Ctrl+Break */
@@ -273,11 +433,30 @@ int plat_init(void)
     return 0;
 }
 
-/* Give the screen back to DOS, as it was. */
+int plat_lines(int lines)
+{
+    if (!vga || (mode & 0x7F) != 3 || (lines != 25 && lines != 50) || !text_mode())
+        return rows;
+    if (lines != ScreenRows()) {
+        if (has_mouse)
+            mouse_call(2, NULL, NULL, NULL);
+        set_lines(lines);
+        take_screen();
+    }
+    want_lines = lines;
+    return rows;
+}
+
+/* Give the screen back to DOS, as it was: the shapes, the number of lines
+ * (which DS changes only in its own mode, 3), the colours, the cursor,
+ * and what DOS showed. */
 static void give_screen(void)
 {
     if (has_mouse)
         mouse_call(2, NULL, NULL, NULL);
+    plat_shapes_done();
+    if (want_lines && ScreenRows() != user_rows && (mode & 0x7F) == 3)
+        set_lines(user_rows > 25 ? 50 : 25);
     blink(1);
     pal_show(0);
     cursor_shape(0x0607);
@@ -514,26 +693,32 @@ static void wait_key(void)
 }
 
 /* Leave DS's screen to a program: the screen as DOS had it, with DOS's
- * colours, cursor and blinking, no mouse pointer, and DOS's own
- * critical-error handler. (Character shapes and the number of lines go
- * back here too, once DS changes them.) */
+ * character shapes, number of lines, colours, cursor and blinking, no
+ * mouse pointer, and DOS's own critical-error handler. */
 static void leave_screen(void)
 {
     crit_remove();
     give_screen();
 }
 
-/* Back from a program: DS's text mode if the program changed it, the
- * screen's size read again, DS's colours, mouse and handler. take_screen
- * forgets what was shown, so the next show writes every cell. */
+/* Back from a program: DS's text mode if the program changed it, DS's
+ * number of lines, the screen's size read again, DS's colours, mouse and
+ * handler. take_screen forgets what was shown, so the next show writes
+ * every cell. DS gives its character shapes again itself (ds_screen). */
 static void come_back(void)
 {
     if (_farpeekb(_dos_ds, BIOS_MODE) != mode) {
         __dpmi_regs r;
+        if (!pal_known)
+            pal_learn();
         memset(&r, 0, sizeof r);
         r.h.al = (unsigned char)mode;  /* AH = 0: set the mode */
         bios(0x10, &r);
+        sh_live = 0;
+        dac_reset = 1;
     }
+    if (want_lines && vga && (mode & 0x7F) == 3 && ScreenRows() != want_lines)
+        set_lines(want_lines);
     take_screen();
     crit_install();
 }

@@ -7,5 +7,8 @@ void ScreenRetrieve(void *_virtual_screen);
 void ScreenSetCursor(int _row, int _col);
 void ScreenGetCursor(int *_row, int *_col);
 void ScreenClear(void);
+unsigned char inportb(unsigned short _port);
+void outportb(unsigned short _port, unsigned char _data);
+void outportw(unsigned short _port, unsigned short _data);
 /* (DJGPP declares this one in <sys/stat.h>.) */
 void _fixpath(const char *_in, char *_out);
