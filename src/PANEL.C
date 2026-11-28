@@ -850,8 +850,8 @@ static void addl(char *s, size_t size, const char *line)
  * there are many). Never a copy where none was made. */
 static void move_report(int st, const OpsResult *res, const unsigned char *state)
 {
-    char s[3 * DS_PATH + 600] = "", names[200] = "";
-    int i, left = 0, fit = 1;
+    char s[4 * DS_PATH + 800] = "", names[200] = "", t[2 * DS_PATH + 80];
+    int i, left = 0, fit = 1, nparts = 0;
     if (st < 0)
         snprintf(s, sizeof s, "Stopped at %s: %s", res->failed[0] ? res->failed : mid.dir, res->why);
     else if (st > 0)
@@ -860,21 +860,35 @@ static void move_report(int st, const OpsResult *res, const unsigned char *state
         addf(s, sizeof s, "%d %s moved.%s", res->moved, was(res->moved), "");
     else
         addl(s, sizeof s, "Nothing was moved.");
-    if (res->copied)
-        addf(s, sizeof s, "%d %s copied whole, and %s in", res->copied, was(res->copied), res->copied == 1 ? "is" : "are");
     if (res->copied) {
-        size_t len = strlen(s);
+        size_t len;
+        addf(s, sizeof s, "%d %s copied whole, and %s in", res->copied, was(res->copied), res->copied == 1 ? "is" : "are");
+        len = strlen(s);
         snprintf(s + len, sizeof s - len, " %s.", mid.dir);
     }
-    if (res->part)
-        addf(s, sizeof s, "%d %s copied only in part, into %s.", res->part, was(res->part), mid.dir);
+    for (i = 0; i < ncarry; i++)       /* a copy that may not be whole, by name */
+        if (state[i] == OS_PART && ++nparts <= 3) {
+            snprintf(t, sizeof t, "The copy of %s in %s may not be complete.", base_name(carry[i]), mid.dir);
+            addl(s, sizeof s, t);
+        }
+    if (nparts > 3)
+        addf(s, sizeof s, "%d more copies may not be complete.%s%s", nparts - 3, "", "");
     if (res->notcopied)
         addf(s, sizeof s, "%d %s not copied, because you skipped %s.", res->notcopied, was(res->notcopied),
              res->notcopied == 1 ? "it" : "them");
     if (res->unreached)
         addf(s, sizeof s, "%d %s not reached.%s", res->unreached, was(res->unreached), "");
     if (res->rmpart)
-        addf(s, sizeof s, "%d original %s only partly removed; its copy is whole, in %s.", res->rmpart, was(res->rmpart), mid.dir);
+        addf(s, sizeof s, "%d original %s only partly removed; what was removed is in %s.", res->rmpart, was(res->rmpart),
+             mid.dir);
+    for (i = 0; i < ncarry; i++)
+        if (state[i] == OS_TMP) {
+            snprintf(t, sizeof t, "%s is now %s, in the same folder.", base_name(carry[i]), base_name(res->tmp_name));
+            addl(s, sizeof s, t);
+        }
+    if (res->gone)
+        addf(s, sizeof s, "%d %s no longer where %s, and DS can't find a copy of it.", res->gone, res->gone == 1 ? "is" : "are",
+             res->gone == 1 ? "it was" : "they were");
     for (i = 0; i < ncarry; i++)
         if (state[i] == OS_COPIED || state[i] == OS_PART || state[i] == OS_NOTCOPIED || state[i] == OS_UNREACHED) {
             const char *nm = base_name(carry[i]);
@@ -887,7 +901,9 @@ static void move_report(int st, const OpsResult *res, const unsigned char *state
     if (left && fit && left <= 4) {
         addl(s, sizeof s, left == 1 ? "This original is where it was:" : "These originals are where they were:");
         addl(s, sizeof s, names);
-    } else if (left)
+    } else if (left == 1)
+        addl(s, sizeof s, "1 original is where it was.");
+    else if (left)
         addf(s, sizeof s, "%d originals are where they were.%s%s", left, "", "");
     ui_message(st == 0 ? "Not all moved" : "Stopped", s);
 }
@@ -931,13 +947,23 @@ void panel_paste(void)
     state = xrealloc(NULL, ncarry);
     st = ops_run_states(OP_MOVE, (const char *const *)carry, ncarry, mid.dir, &asker, &res, state);
     panel_reread();
-    if (res.moved + res.here < ncarry)
+    if (st < 0 && !res.failed[0])
+        report(st, &res, total);       /* refused before anything was touched */
+    else if (res.moved + res.here < ncarry)
         move_report(st, &res, state);  /* something stays: it is still carried */
     else if (st == 0)
         carry_free();                  /* all moved: nothing is carried now */
     else
         report(st, &res, total);
     free(state);
+    for (i = j = 0; i < ncarry; i++)   /* what moved is no longer carried */
+        if (!fs_stat(carry[i], &e))
+            carry[j++] = carry[i];
+        else
+            free(carry[i]);
+    ncarry = j;
+    if (!ncarry)
+        carry_free();
 }
 
 void panel_delete(void)

@@ -1961,8 +1961,10 @@ static int q_spoil(const char *path)
     if (++n_progress == 2) {
         if (spoil == 1)
             unlink(at("C/OPSC/ONE.TXT"));
-        else
+        else if (spoil == 2)
             make_text("C/OPSC/ONE.TXT", "he", 0, 0);
+        else
+            chmod(at("D/OPS/A/ONE.TXT"), 0444);    /* the original turns read-only */
     }
     return 0;
 }
@@ -2363,6 +2365,89 @@ static void test_ops_move(void)
               "...one that fails inside a folder: that original only partly removed, the other two kept");
     }
 
+    /* Round 3: what is reported comes from the disk. */
+    {
+        unsigned char sv[3];
+        make_ops();
+        answers(ANS_STOP, ANS_STOP, ANS_STOP, ANS_STOP);
+        spoil = 1;                     /* ONE's copy is gone before the originals are removed */
+        st = ops_run_states(OP_MOVE, v, 2, "C:\\OPSC", &spoiler, &res, sv);
+        CHECK(st == -1 && sv[0] == OS_PART && res.copied == 1 && res.part == 1 && res.moved == 0
+              && holds("D/OPS/A/ONE.TXT", "hello") && !there("C/OPSC/ONE.TXT"),
+              "a copy DS finds gone at removal is not called whole (part), and its original stays");
+
+        make_ops();
+        make_text("C/OPSC/ONE.TXT", "old", 0, 0);
+        answers(ANS_YES, ANS_YES, ANS_STOP, ANS_STOP);
+        fs_test_remove_fail_at = 1;    /* the file replaced can't be removed after */
+        st = ops_run_states(OP_MOVE, v, 1, "C:\\OPSC", &asker, &res, sv);
+        fs_test_remove_fail_at = 0;
+        CHECK(st == -1 && sv[0] == OS_COPIED && res.copied == 1 && res.unreached == 0 && holds("C/OPSC/ONE.TXT", "hello")
+              && holds("C/OPSC/DS$TMP.001", "old") && holds("D/OPS/A/ONE.TXT", "hello")
+              && !strcmp(res.why, "The file it replaced couldn't be removed; it is now DS$TMP.001."),
+              "a move that replaced a file there and couldn't remove the old one: copied whole, the old one named");
+
+        make_ops();
+        answers(ANS_STOP, ANS_STOP, ANS_YES, ANS_YES);
+        spoil = 3;                     /* ONE turns read-only after the questions */
+        st = ops_run_states(OP_MOVE, v, 2, "C:\\OPSC", &spoiler, &res, sv);
+        CHECK(n_original == 0 && holds("D/OPS/A/ONE.TXT", "hello") && sv[0] == OS_COPIED && sv[1] == OS_MOVED && !there("D/OPS/A/TWO.TXT"),
+              "an original that turned read-only after the questions is kept, not removed unasked");
+
+        make_ops();
+        make_text("D/OPS/A/T/ONE.TXT", "inner", 0, 0);
+        chmod(at("D/OPS/A/T/ONE.TXT"), 0444);
+        {
+            const char *w[2];
+            w[0] = "D:\\OPS\\A\\ONE.TXT";
+            w[1] = "D:\\OPS\\A\\T\\ONE.TXT";
+            answers(ANS_YES, ANS_YES, ANS_SKIP, ANS_SKIP);
+            st = ops_run_states(OP_MOVE, w, 2, "D:\\OPS\\B", &asker, &res, sv);
+            CHECK(n_original == 1 && !strcmp(asked_path, "D:\\OPS\\A\\T\\ONE.TXT") && holds("D/OPS/A/T/ONE.TXT", "inner")
+                  && holds("D/OPS/B/ONE.TXT", "hello") && sv[0] == OS_MOVED && sv[1] == OS_NOTCOPIED,
+                  "a rename that turns into a copy (its name taken by another of them) asks about the original first");
+        }
+
+        make_ops();
+        mkdir(at("D/OUTSIDE"), 0755);
+        make_text("D/OUTSIDE/KEEP.TXT", "keep", 0, 0);
+        chmod(at("D/OUTSIDE/KEEP.TXT"), 0444);
+        if (symlink(at("D/OUTSIDE"), at("D/OPS/A/T/LINK")) == 0) {
+            answers(ANS_STOP, ANS_STOP, ANS_STOP, ANS_STOP);
+            st = run1(OP_MOVE, "D:\\OPS\\A\\T", "C:\\OPSC", &res);
+            CHECK(n_original == 0 && holds("D/OUTSIDE/KEEP.TXT", "keep") && there("D/OPS/A/T"),
+                  "the questions about originals don't go through a link");
+        } else
+            CHECK(0, "couldn't make the link");
+        {
+            char cmd[600];
+            snprintf(cmd, sizeof cmd, "chmod -R u+w '%s'; rm -rf '%s'", at("D/OUTSIDE"), at("D/OUTSIDE"));
+            if (system(cmd))
+                fprintf(stderr, "test: couldn't clear D/OUTSIDE\n");
+        }
+
+        make_ops();
+        mkdir(at("D/OPS/A/E"), 0755);
+        mkdir(at("D/OPS/A/E/SUB"), 0755);
+        make_text("D/OPS/A/E/X.TXT", "x", 0, 0);
+        answers(ANS_STOP, ANS_STOP, ANS_STOP, ANS_STOP);
+        fs_test_remove_fail_at = 1;    /* SUB (empty) goes, then X.TXT can't */
+        st = ops_run_states(OP_MOVE, (const char *[]){ "D:\\OPS\\A\\E" }, 1, "C:\\OPSC", &asker, &res, sv);
+        fs_test_remove_fail_at = 0;
+        CHECK(st == -1 && sv[0] == OS_RMPART && !there("D/OPS/A/E/SUB") && holds("D/OPS/A/E/X.TXT", "x"),
+              "an original that lost only an empty folder before a failure is partly removed, not where it was");
+
+        make_ops();
+        answers(ANS_STOP, ANS_STOP, ANS_STOP, ANS_STOP);
+        fs_test_remove_fail_at = 1;
+        fs_test_rename_fail_at = 3;    /* #1 the copy into place, #2 the original aside, #3 it back */
+        fs_test_rename_fails = 1;
+        st = ops_run_states(OP_MOVE, v, 1, "C:\\OPSC", &asker, &res, sv);
+        fs_test_rename_fail_at = fs_test_rename_fails = fs_test_remove_fail_at = 0;
+        CHECK(st == -1 && sv[0] == OS_TMP && res.tmp == 1 && !strcmp(res.tmp_name, "D:\\OPS\\A\\DS$TMP.000")
+              && holds("D/OPS/A/DS$TMP.000", "hello") && res.rmpart == 0, "an original left under a temporary name is said to be that");
+    }
+
     /* a same-drive move that has to copy checks the room too */
     make_ops();
     make_text("D/OPS/B/ONE.TXT", "old", 0, 0);
@@ -2740,9 +2825,92 @@ static int hook_vanish_two(int cmd)
     return 0;
 }
 
+static void spoil_copy(void)
+{
+    unlink(at("C/OPSC/ONE.TXT"));
+}
+
 static void test_work_kept(void)
 {
+    char longname[260], rel[300];
     puts("File work: what a move kept, and what is gone");
+    /* a replace whose old file can't be removed, in a move */
+    make_ops();
+    make_text("C/OPSC/ONE.TXT", "old", 0, 0);
+    reset();
+    fs_test_remove_fail_at = 1;
+    start_in("D/OPS/A", "<Down><Ctrl-X><Alt-G>gC:\\OPSC\n<Ctrl-V>r<Snap>\n<Alt-X>");
+    fs_test_remove_fail_at = 0;
+    CHECK(snap_has("it is now DS$TMP.001.") && snap_has("Nothing was moved.") && snap_has("1 was copied whole, and is in C:\\OPSC.")
+          && snap_has("This original is where it was:") && !snap_has("not reached"),
+          "a move that replaced a file and couldn't remove the old one says the copy is there, and names the old one");
+    CHECK(holds("C/OPSC/ONE.TXT", "hello") && holds("C/OPSC/DS$TMP.001", "old") && holds("D/OPS/A/ONE.TXT", "hello"), "...as the files are");
+    panel_drop();
+
+    /* a move refused before anything is touched: the plain reason only */
+    make_ops();
+    reset();
+    start_in("D/OPS/A", "<Ctrl-X><Right><Ctrl-V><Snap>\n<Alt-X>");
+    CHECK(snap_has("A folder can't be put inside itself.") && !snap_has("Nothing was moved") && there("D/OPS/A/T/U")
+          && !there("D/OPS/A/T/T"), "a move refused before it starts gives only the reason");
+    panel_drop();
+
+    /* a copy DS finds gone when it comes to remove the original */
+    make_ops();
+    reset();
+    ops_test_before_removal = spoil_copy;
+    start_in("D/OPS/A", "<Down><Space><Space><Ctrl-X><Alt-G>gC:\\OPSC\n<Ctrl-V><Snap>\n<Alt-X>");
+    ops_test_before_removal = NULL;
+    CHECK(snap_has("Its copy isn't there") && snap_has("The copy of ONE.TXT in C:\\OPSC may not be")
+          && snap_has("1 was copied whole, and is in C:\\OPSC.") && !snap_has("2 were copied whole"),
+          "a copy DS found gone is named as perhaps not complete, never \"copied whole\"");
+    CHECK(holds("D/OPS/A/ONE.TXT", "hello") && holds("D/OPS/A/TWO.TXT", "second") && !there("C/OPSC/ONE.TXT")
+          && holds("C/OPSC/TWO.TXT", "second"), "...as the files are");
+    panel_drop();
+
+    /* an original left under a temporary name */
+    make_ops();
+    reset();
+    fs_test_remove_fail_at = 1;
+    fs_test_rename_fail_at = 3;
+    fs_test_rename_fails = 1;
+    start_in("D/OPS/A", "<Down><Ctrl-X><Alt-G>gC:\\OPSC\n<Ctrl-V><Snap>\n<Alt-X>");
+    fs_test_rename_fail_at = fs_test_rename_fails = fs_test_remove_fail_at = 0;
+    CHECK(snap_has("ONE.TXT is now DS$TMP.000, in the same folder.") && !snap_has("partly removed")
+          && holds("D/OPS/A/DS$TMP.000", "hello") && holds("C/OPSC/ONE.TXT", "hello"), "an original left under a temporary name is named");
+    panel_drop();
+
+    /* many names, or one too long to list: counted, singular or plural */
+    make_ops();
+    memset(longname, 'L', 210);
+    strcpy(longname + 210, ".TXT");
+    snprintf(rel, sizeof rel, "D/OPS/A/%s", longname);
+    make_text(rel, "long", 0, 0);
+    chmod(at(rel), 0444);
+    reset();
+    start_in("D/OPS/A", "LL<Ctrl-X><Alt-G>gC:\\OPSC\n<Ctrl-V>\n<Snap>\n<Alt-X>");
+    CHECK(snap_has("1 original is where it was.") && !snap_has("1 originals"), "one original whose name is too long to list: \"1 original\"");
+    panel_drop();
+    make_ops();
+    make_text("D/OPS/A/F1.TXT", "1", 0, 0);
+    make_text("D/OPS/A/F2.TXT", "2", 0, 0);
+    make_text("D/OPS/A/F3.TXT", "3", 0, 0);
+    chmod(at("D/OPS/A/TWO.TXT"), 0444);
+    reset();
+    start_in("D/OPS/A", "<Alt-E>a<Ctrl-X><Alt-G>gC:\\OPSC\n<Ctrl-V>\n<Snap>\n<Alt-X>");
+    CHECK(snap_has("6 originals are where they were.") && there("D/OPS/A/F1.TXT") && !there("C/OPSC/F1.TXT"),
+          "...and many: \"6 originals are where they were.\"");
+    panel_drop();
+
+    /* after a move that moved some: what moved is no longer carried */
+    make_ops();
+    reset();
+    t_batch = 1;
+    start_in("D/OPS/A", "<Down><Space><Space><Ctrl-X><Alt-G>gD:\\OPS\\B\n<Ctrl-V><Esc><Right>\n<Esc>\n\n<Alt-X>");
+    t_batch = 0;
+    CHECK(panel_carrying(NULL) == 1 && there("D/OPS/B/ONE.TXT"), "after a move that moved one of two, one is carried");
+    panel_drop();
+
     /* a skip on a name already there, across drives */
     make_ops();
     make_text("C/OPSC/ONE.TXT", "there", 0, 0);
@@ -2804,7 +2972,7 @@ static void test_work_kept(void)
     start_in("D/OPS/A", "<Alt-E>a<Ctrl-X><Alt-G>gC:\\OPSC\n<Ctrl-V><Snap>\n<Alt-X>");
     fs_test_remove_fail_at = 0;
     CHECK(snap_has("Stopped at D:\\OPS\\A\\T\\") && snap_has("Nothing was moved.") && snap_has("2 were copied whole, and are in")
-          && snap_has("1 original was only partly removed; its copy is") && snap_has("whole, in C:\\OPSC.") && snap_has("ONE.TXT, TWO.TXT"),
+          && snap_has("1 original was only partly removed; what was") && snap_has("removed is in C:\\OPSC.") && snap_has("ONE.TXT, TWO.TXT"),
           "a removal that fails half way gives the exact numbers");
     CHECK(holds("C/OPSC/T/U/V/deep.txt", "deep") && holds("C/OPSC/ONE.TXT", "hello") && holds("C/OPSC/TWO.TXT", "second")
           && there("D/OPS/A/T") && holds("D/OPS/A/ONE.TXT", "hello") && holds("D/OPS/A/TWO.TXT", "second"), "...as the files are");

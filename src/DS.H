@@ -293,21 +293,27 @@ typedef struct {
     int  (*original)(const char *path, int attr);
 } OpsAsk;
 /* files: files copied, moved or deleted; folders: made or removed;
- * skipped: files and folders skipped. A move also counts each of the
- * things it was given by what became of it; the counts add up to n:
- *   moved      in its new place, the original gone
- *   copied     copied whole, the original kept where it was
- *   part       copied in part (something in it skipped, or a failure),
- *              the original kept
- *   notcopied  nothing of it copied, because it was skipped
- *   unreached  not started: stopped, or failed, before it
+ * skipped: files and folders skipped. After a move, each of the things it
+ * was given is counted by what DS finds on the disk then (and by what DS
+ * itself finished writing); the counts add up to n:
+ *   moved      the original gone, and DS's copy (or the renamed one) there
+ *   copied     every file copied by DS, the copy there now and never
+ *              found wanting, the original untouched where it was
+ *   part       DS wrote some of it, but the copy may not be complete; the
+ *              original untouched where it was
+ *   notcopied  nothing written, because something was skipped
+ *   unreached  nothing written, nothing touched
  *   here       already in that folder: nothing to do
- *   rmpart     copied whole, but its original only partly removed
+ *   rmpart     the original is there, but DS removed part of it (each
+ *              part removed was first checked to be at the destination)
+ *   tmp        the original is whole, but under the name in tmp_name
+ *   gone       the original isn't there, and DS can't find its copy
  * ops_run_states also gives each one's OS_ state, in state (n bytes). */
-enum { OS_UNREACHED, OS_MOVED, OS_COPIED, OS_PART, OS_NOTCOPIED, OS_HERE, OS_RMPART };
+enum { OS_UNREACHED, OS_MOVED, OS_COPIED, OS_PART, OS_NOTCOPIED, OS_HERE, OS_RMPART, OS_TMP, OS_GONE };
 typedef struct {
     int files, folders, skipped;
-    int moved, copied, part, notcopied, unreached, here, rmpart;
+    int moved, copied, part, notcopied, unreached, here, rmpart, tmp, gone;
+    char tmp_name[DS_PATH];            /* a file left under a temporary name, or empty */
     char failed[DS_PATH]; char why[80];
 } OpsResult;
 int  ops_count(const char *path, int *files, int *folders);  /* the path itself and all inside it; 0, or -1 */
@@ -321,6 +327,7 @@ int  ops_short_name(const char *name);                       /* an 8.3 name, for
 extern char ops_why[80];                                     /* why ops_rename or ops_mkdir failed */
 #ifdef DS_TEST
 extern long ops_test_fail_after_bytes;                       /* >= 0: a copy fails after writing this much */
+extern void (*ops_test_before_removal)(void);                /* a move has copied all; its originals go next */
 #endif
 
 /* ---- what a file is: KIND.C ------------------------------------------------- */
