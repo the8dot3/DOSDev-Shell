@@ -16,7 +16,7 @@ STRIP  = i586-pc-msdosdjgpp-strip
 CFLAGS = -Wall -O2 -g
 OUT    = build
 DE     =
-SRC    = $(addprefix src/,MAIN.C UI.C FS.C PANEL.C KIND.C PREVIEW.C OPEN.C OPS.C ICONS.C CONFIG.C SYNTAX.C SCREEN.C DOS.C)
+SRC    = $(addprefix src/,MAIN.C UI.C FS.C PANEL.C WORK.C KIND.C PREVIEW.C OPEN.C OPS.C ICONS.C CONFIG.C SYNTAX.C SCREEN.C DOS.C)
 # The version is DS.H's; the packages' files carry DS.LSM's date.
 VERSION := $(shell sed -n 's/^.define DS_VERSION "\(.*\)"/\1/p' src/DS.H)
 DATE    := $(shell tr -d '\r' < DS.LSM | awk '$$1 == "Entered-date:" { print $$2; exit }')

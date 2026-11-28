@@ -132,6 +132,27 @@ same, byte for byte. To see what is in one before adding it:
     CHANGELOG.md  what each version has
     TESTING.md    the checks to do by hand, in DOSDev
 
+The source, file by file:
+
+| File | What it does |
+| --- | --- |
+| `src/DS.H` | The declarations every file shares |
+| `src/DE.H` | One line, `#include "DS.H"`, so DE's two files below compile unchanged |
+| `src/SCREEN.C`, `src/SYNTAX.C` | DE's screen and colours, and its syntax colours, kept identical |
+| `src/DOS.C` | The DOS side: screen, keys, mouse, colours, running programs, character shapes, 50 lines |
+| `src/MAIN.C` | Starting, the main loop, the commands, small helpers |
+| `src/FS.C` | Folders, drives and files, on top of the platform |
+| `src/PANEL.C` | The three columns: reading, drawing, moving, typing to find, the mouse |
+| `src/WORK.C` | File work's questions and reports: marking, carrying, putting down, delete, rename, new folder |
+| `src/OPS.C` | File work itself: copy, move, delete, rename, new folder (no screen code) |
+| `src/KIND.C` | What a file is, from its name, and what Enter does with it |
+| `src/PREVIEW.C` | The right column's preview |
+| `src/OPEN.C` | Opening things: DE, running a program, building the project |
+| `src/UI.C` | The menus, the status and key rows, the boxes, the manual |
+| `src/ICONS.C` | The icons' pictures, and the characters that show them |
+| `src/CONFIG.C` | `DS.INI`: lines, icons, hidden files |
+| `src/MANUAL.H` | `DS.TXT` as C strings, made by `make` |
+
 ## Where the code came from
 
 DS starts from the parts of DE, the DOSDev Editor, that are not the editor:

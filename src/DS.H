@@ -418,10 +418,16 @@ int  panel_visit(const char *path);
  * first press selected that row. */
 int  panel_mouse(void);
 extern int panel_gen;                       /* goes up each time a folder is read into the lists */
-/* File work on the shown folder. Marks belong to it and go when DS
- * leaves it. What is carried (picked up with Ctrl+C or Ctrl+X) is a list
- * of whole paths, and stays while DS goes elsewhere, until it is put
- * down (a move) or dropped. */
+void panel_select(List *l, const char *name);   /* the entry called name (any case) selected, if l has one */
+void panel_move(int i);                     /* mid's selection to entry i, or the nearest there is */
+
+/* ---- file work on the shown folder: WORK.C ----------------------------------- */
+/* The part of file work that asks and reports; OPS.C does the work.
+ * Marks belong to the shown folder and go when DS leaves it. What is
+ * carried (picked up with Ctrl+C or Ctrl+X) is a list of whole paths,
+ * and stays while DS goes elsewhere, until it is put down (a move) or
+ * dropped. */
+int  panel_marked(void);                    /* how many of mid's entries are marked */
 void panel_mark(void);                      /* Space: mark or unmark, and move down */
 void panel_mark_all(void);                  /* all marked; if they were already, none */
 void panel_pick(int move);                  /* Ctrl+C (0) or Ctrl+X (1) */
@@ -430,7 +436,7 @@ void panel_paste(void);                     /* Ctrl+V: into the shown folder */
 void panel_rename(void);                    /* F6 */
 void panel_newdir(void);                    /* F7 */
 void panel_delete(void);                    /* F8, Del */
-int  panel_carrying(int *move);             /* how many things are carried */
+int  panel_carrying(int *move);             /* how many things are carried; *move 1 if to move them */
 
 /* ---- the right column's inside: PREVIEW.C ------------------------------------ */
 /* Draws a preview of the selected entry into rows r to r + h - 1,
