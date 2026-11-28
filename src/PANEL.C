@@ -809,7 +809,8 @@ void panel_paste(void)
 {
     OpsResult res;
     Entry e;
-    int i, j, st, total;
+    char s[DS_PATH + 200];
+    int i, j, st, total, had = ncarry;
     if (!ncarry) {
         ui_message("Nothing carried", "Nothing is being carried. Select or mark what you want, press Ctrl+C to "
                    "copy it or Ctrl+X to move it, go to where it should go, and press Ctrl+V.");
@@ -826,13 +827,37 @@ void panel_paste(void)
         ui_message("Put down", "What you picked up isn't there any more.");
         return;
     }
+    if (ncarry < had) {
+        snprintf(s, sizeof s, "%d of what you picked up %s there any more. The rest is put down now.", had - ncarry,
+                 had - ncarry == 1 ? "isn't" : "aren't");
+        ui_message("Put down", s);
+    }
     verb = carry_move ? "Moving" : "Copying";
     total = files_in(carry, ncarry);
     st = ops_run(carry_move ? OP_MOVE : OP_COPY, (const char *const *)carry, ncarry, mid.dir, &asker, &res);
-    if (st == 0 && carry_move)
-        carry_free();                  /* moved: nothing is carried now. A copy can be put down again. */
+    if (!carry_move || !res.kept) {
+        if (st == 0 && carry_move)
+            carry_free();              /* moved: nothing is carried now. A copy can be put down again. */
+        panel_reread();
+        report(st, &res, total);
+        return;
+    }
+    /* A move that copied but kept originals: they stay carried, and the
+     * user is told where each half is. */
     panel_reread();
-    report(st, &res, total);
+    if (st == 0 && res.kept >= ncarry)
+        snprintf(s, sizeof s, "Nothing was moved, because %d %s skipped.\nThe copies are in %s, and the originals are "
+                 "where they were.", res.skipped, res.skipped == 1 ? "was" : "were", mid.dir);
+    else if (st == 0)
+        snprintf(s, sizeof s, "%d of %d %s not moved, because %d %s skipped.\nTheir copies are in %s, and their "
+                 "originals are where they were.", res.kept, ncarry, res.kept == 1 ? "was" : "were", res.skipped,
+                 res.skipped == 1 ? "was" : "were", mid.dir);
+    else if (st > 0)
+        snprintf(s, sizeof s, "Stopped, as you asked.\n%d copied; no original was removed.", res.files);
+    else
+        snprintf(s, sizeof s, "Stopped at %s: %s %d of the originals %s still where %s.", res.failed[0] ? res.failed : mid.dir,
+                 res.why, res.kept, res.kept == 1 ? "is" : "are", res.kept == 1 ? "it was" : "they were");
+    ui_message(st == 0 ? "Not moved" : "Stopped", s);
 }
 
 void panel_delete(void)
@@ -844,8 +869,13 @@ void panel_delete(void)
         return;
     for (i = 0; i < n; i++) {
         Entry e;
-        if (fs_stat(v[i], &e))
-            continue;
+        if (fs_stat(v[i], &e)) {
+            snprintf(s, sizeof s, "%s isn't there any more.", base_name(v[i]));
+            paths_free(v, n);
+            panel_reread();
+            ui_message("Delete", s);
+            return;
+        }
         if ((e.attr & FA_DIR) && !(e.attr & FA_LINK)) {
             folders++;
             if (!ops_count(v[i], &f, &d)) {

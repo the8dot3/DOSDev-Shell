@@ -258,6 +258,19 @@ int plat_set_attr(const char *path, int a)
     return chmod(p, (a & FA_RDONLY) ? (st.st_mode & 07555) : (st.st_mode | 0200));
 }
 
+/* The host's own full name for the folder, through realpath: links and
+ * "..", followed. */
+int t_true_name_off;                   /* as a drive whose true names DOS can't give */
+
+int plat_true_name(const char *path, char *out)
+{
+    char p[DS_PATH + 64], r[4096];
+    if (t_true_name_off || host_path(path, p, sizeof p) || !realpath(p, r) || strlen(r) >= DS_PATH)
+        return -1;
+    memcpy(out, r, strlen(r) + 1);
+    return 0;
+}
+
 long long plat_free(const char *path)
 {
     (void)path;

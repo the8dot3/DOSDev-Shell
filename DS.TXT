@@ -165,16 +165,24 @@ the folder where they should go, Ctrl+V puts them down there.
     quick. To another drive, everything is copied first; the originals
     are deleted only when all of it was copied, with nothing skipped,
     and each one only once its copy is there at the same size.
+  - If a move skipped something, or you stopped it, no original is
+    deleted. DS says so, and where the copies are; what you picked up
+    is still carried, so you can deal with it and put it down again.
   - Putting a copy down in the folder it came from makes "Copy of
     MAIN.C" (on a drive without long names, MAIN~1.C). Putting a move
     down there does nothing.
   - A folder can't be put inside itself, or inside a folder in it.
   - Before it starts, DS checks that there is room on the drive, where
     DOS can say how much there is.
+  - A copy is read-only, hidden or a system file if its original is.
 
 Each file is written under a name of its own, DS$TMP.000 or the like,
 and given its real name only when it is whole. If anything goes wrong,
 that file is removed and the original is as it was.
+
+A DS$TMP file you find left in a folder is from a copy that was
+interrupted, by a crash or a power cut, or one DS couldn't name (DS
+then said so, with the name). It is safe to look at, and to delete.
 
 F6 renames the selected entry. F7 makes a new folder, and selects it. A
 name can't hold any of \ / : * ? " < > | or a comma. On a drive without
@@ -197,7 +205,8 @@ alone, or Esc, never loses a file.
                              each file. A file can't replace a folder,
                              nor a folder a file.
   "NAME is read-only."       Or hidden, or a system file: asked again
-                             before it is deleted or written over.
+                             before it is deleted or written over, and
+                             before a move deletes it as the original.
   "Stop here?"               Esc, while DS works, asks this between
                              files. What is done so far stays done.
 

@@ -468,9 +468,8 @@ int ui_progress(const char *doing, const char *path)
     ui_status(s, "Esc stops");
     show(0, 0, 0);
     while (plat_pending())
-        if (plat_key() == DK_ESC
-            && ui_ask_def("Stop", "Stop here? What is done so far stays done.", "~S~top|~G~o on", 0) != 1)
-            return 1;
+        if (plat_key() == DK_ESC)      /* one question, then on to the next file */
+            return ui_ask_def("Stop", "Stop here? What is done so far stays done.", "~S~top|~G~o on", 0) != 1;
     return 0;
 }
 

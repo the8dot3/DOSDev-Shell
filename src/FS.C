@@ -188,6 +188,23 @@ void *fs_open(const char *path, const char *mode)
 /* rename() on DJGPP, as on Linux, removes a file that has the new name
  * already. DS never wants that: whatever is there is kept, and this
  * fails. */
+#ifdef DS_TEST
+/* The tests make a rename, remove or rmdir fail, to see what DS does
+ * then: the Nth call from when the number was set (1 the next one); for
+ * renames, so many in a row. */
+int fs_test_rename_fail_at, fs_test_rename_fails, fs_test_remove_fail_at, fs_test_rmdir_fail_at;
+
+static int test_fail(int *at)
+{
+    if (*at <= 0)
+        return 0;
+    if (--*at)
+        return 0;
+    errno = EACCES;
+    return 1;
+}
+#endif
+
 int fs_rename(const char *from, const char *to)
 {
     char h1[DS_PATH + 64], h2[DS_PATH + 64];
@@ -198,6 +215,14 @@ int fs_rename(const char *from, const char *to)
         errno = EEXIST;
         return -1;
     }
+#ifdef DS_TEST
+    if (fs_test_rename_fail_at > 0 && --fs_test_rename_fail_at == 0) {
+        if (--fs_test_rename_fails > 0)
+            fs_test_rename_fail_at = 1;   /* and the next one too */
+        errno = EACCES;
+        return -1;
+    }
+#endif
     return rename(HOST(from, h1), HOST(to, h2));
 }
 
@@ -205,6 +230,10 @@ int fs_remove(const char *path)
 {
     char h[DS_PATH + 64];
     (void)h;
+#ifdef DS_TEST
+    if (test_fail(&fs_test_remove_fail_at))
+        return -1;
+#endif
     return remove(HOST(path, h));
 }
 
@@ -219,6 +248,10 @@ int fs_rmdir(const char *path)
 {
     char h[DS_PATH + 64];
     (void)h;
+#ifdef DS_TEST
+    if (test_fail(&fs_test_rmdir_fail_at))
+        return -1;
+#endif
     return rmdir(HOST(path, h));
 }
 
@@ -260,4 +293,12 @@ int fs_same_drive(const char *a, const char *b)
 int fs_long_names(const char *path)
 {
     return plat_long_names(path);
+}
+
+int fs_true_name(const char *path, char *out)
+{
+    if (!plat_true_name(path, out))
+        return 0;
+    snprintf(out, DS_PATH, "%s", path);
+    return -1;
 }

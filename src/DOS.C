@@ -790,3 +790,15 @@ int plat_long_names(const char *path)
 {
     return _use_lfn(path) != 0;
 }
+
+/* The drive's own name for a path: _truename_sfn follows SUBST and JOIN
+ * and gives the short names, so "D:\MY PROJECTS" and "D:\MYPROJ~1" are
+ * one. Only a path that exists has one. */
+int plat_true_name(const char *path, char *out)
+{
+    char buf[FILENAME_MAX + 1];
+    if (!_truename_sfn(path, buf) || strlen(buf) >= DS_PATH)
+        return -1;
+    memcpy(out, buf, strlen(buf) + 1);
+    return 0;
+}

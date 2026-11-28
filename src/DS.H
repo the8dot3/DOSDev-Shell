@@ -97,6 +97,15 @@ int  fs_set_attr(const char *path, int attr);
 long long fs_free(const char *path);                   /* -1: unknown */
 int  fs_same_drive(const char *a, const char *b);
 int  fs_long_names(const char *path);
+/* The path as the drive itself names it, so two spellings of one folder
+ * ("D:\MYPROJ~1", "D:\My projects", one reached through a link) compare
+ * equal: 0, or -1 (out is then path as it is). */
+int  fs_true_name(const char *path, char *out);
+int  plat_true_name(const char *path, char *out);    /* the platform's part: DS_PATH long */
+#ifdef DS_TEST
+extern int fs_test_rename_fail_at, fs_test_rename_fails;  /* the Nth fs_rename from now (1 is the next) fails, and so many after it */
+extern int fs_test_remove_fail_at, fs_test_rmdir_fail_at;  /* the Nth fs_remove, fs_rmdir from now fails */
+#endif
 /* The platform: every entry of a folder but . and .., one call of each
  * for each; each returns 1 to stop early. 0, or -1 if the folder can't be
  * read. On DOS it never asks "Abort, Retry, Fail": a drive that isn't
@@ -275,10 +284,14 @@ enum { OP_COPY, OP_MOVE, OP_DELETE };
 enum { ANS_YES, ANS_SKIP, ANS_STOP, ANS_ALL };
 typedef struct {
     int  (*exists)(const char *path);           /* already there: ANS_YES replaces, ANS_SKIP, ANS_STOP, ANS_ALL */
-    int  (*special)(const char *path, int attr);/* read-only, hidden or system, about to be replaced or deleted */
+    int  (*special)(const char *path, int attr);/* read-only, hidden or system, about to be replaced or
+                                                 * deleted (a move's original too) */
     int  (*progress)(const char *path);         /* before each file: 1 stops here */
 } OpsAsk;
-typedef struct { int files, folders, skipped; char failed[DS_PATH]; char why[80]; } OpsResult;
+/* kept: a move copied this many of the things it was given but left
+ * their originals where they were (something was skipped, or it was
+ * stopped, or an original was read-only and the answer was to skip). */
+typedef struct { int files, folders, skipped, kept; char failed[DS_PATH]; char why[80]; } OpsResult;
 int  ops_count(const char *path, int *files, int *folders);  /* the path itself and all inside it; 0, or -1 */
 int  ops_run(int op, const char *const *paths, int n, const char *dest, const OpsAsk *ask, OpsResult *res);
 int  ops_rename(const char *path, const char *new_name);     /* 0, or -1 and ops_why */
@@ -330,7 +343,7 @@ int  panel_visit(const char *path);
 /* A mouse event over the columns: 0 if it wasn't for them, 1 if they used
  * it, 2 if it asks to open the selection (a double press), as Enter. */
 int  panel_mouse(void);
-extern int panel_gen;
+extern int panel_gen;                       /* goes up each time a folder is read into the lists */
 /* File work on the shown folder. Marks belong to it and go when DS
  * leaves it. What is carried (picked up with Ctrl+C or Ctrl+X) is a list
  * of whole paths, and stays while DS goes elsewhere, until it is put
@@ -343,7 +356,7 @@ void panel_paste(void);                     /* Ctrl+V: into the shown folder */
 void panel_rename(void);                    /* F6 */
 void panel_newdir(void);                    /* F7 */
 void panel_delete(void);                    /* F8, Del */
-int  panel_carrying(int *move);             /* how many things are carried */                       /* goes up each time a folder is read into the lists */
+int  panel_carrying(int *move);             /* how many things are carried */
 
 /* ---- the right column's inside: PREVIEW.C ------------------------------------ */
 /* Draws a preview of the selected entry into rows r to r + h - 1,

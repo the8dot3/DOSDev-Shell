@@ -74,15 +74,34 @@ static int same(const char *a, const char *b)
     return eq_nocase(a, b);
 }
 
-/* Is path inside the folder dir (at any depth)? */
-static int inside(const char *path, const char *dir)
+/* Is path inside the folder dir (at any depth), as written? */
+static int inside_text(const char *path, const char *dir)
 {
     size_t n = strlen(dir);
     char head[DS_PATH];
     if (strlen(path) <= n)
         return 0;
     snprintf(head, sizeof head, "%.*s", (int)n, path);
-    return same(head, dir) && (path[n] == '\\' || (n && dir[n - 1] == '\\'));
+    return same(head, dir) && (path[n] == '\\' || path[n] == '/' || (n && (dir[n - 1] == '\\' || dir[n - 1] == '/')));
+}
+
+/* The same two questions on the names the drive itself gives, so that
+ * two spellings of one folder (a short name for a long one, "..", a
+ * link) are seen to be one. */
+static int same_place(const char *a, const char *b)
+{
+    char ta[DS_PATH], tb[DS_PATH];
+    if (same(a, b))
+        return 1;
+    return !fs_true_name(a, ta) && !fs_true_name(b, tb) && same(ta, tb);
+}
+
+static int inside(const char *path, const char *dir)
+{
+    char tp[DS_PATH], td[DS_PATH];
+    if (inside_text(path, dir))
+        return 1;
+    return !fs_true_name(path, tp) && !fs_true_name(dir, td) && inside_text(tp, td);
 }
 
 /* dir and name as one path, as fs_join makes it: 0, or -1 if it would be
@@ -293,6 +312,8 @@ static int copy_file(Run *r, const char *src, const Entry *se, const char *dir, 
             return fail(r, to, why);
         }
     }
+    if (se->attr & FA_SPECIAL)
+        fs_set_attr(to, se->attr);     /* read-only, hidden, system: as the original */
     if (there && fs_remove(old))
         return fail(r, old, "The file it replaced couldn't be removed; it is still there.");
     r->res->files++;
@@ -310,7 +331,7 @@ static int copy_dir(Run *r, const char *src, const char *dir, const char *name)
     int n, i, st = GO;
     if (join(dir, name, to))
         return fail(r, src, TOO_LONG);
-    if (same(src, to) || inside(to, src))
+    if (same(src, to) || same_place(dir, src) || inside(dir, src))
         return fail(r, src, "A folder can't be put inside itself.");
     if (fs_stat(to, &te)) {
         if (fs_mkdir(to))
@@ -395,15 +416,18 @@ static int delete_item(Run *r, const char *path, const Entry *e)
         int n, i, st = GO, skipped = r->res->skipped;
         if (fs_read(path, &in, &n, 1))
             return fail(r, path, "The folder can't be read.");
+        if (attr & FA_RDONLY)
+            fs_set_attr(path, attr & ~FA_RDONLY);
         for (i = 0; i < n && st == GO; i++) {
             char p[DS_PATH];
             st = join(path, in[i].name, p) ? fail(r, path, TOO_LONG) : delete_item(r, p, &in[i]);
         }
         free(in);
-        if (st != GO || r->res->skipped != skipped)
+        if (st != GO || r->res->skipped != skipped) {
+            if (attr & FA_RDONLY)
+                fs_set_attr(path, attr);
             return st;                 /* what was kept keeps its folder */
-        if (attr & FA_RDONLY)
-            fs_set_attr(path, attr & ~FA_RDONLY);
+        }
         if (fs_rmdir(path)) {
             int er = errno;
             if (attr & FA_RDONLY)
@@ -427,18 +451,43 @@ static int delete_item(Run *r, const char *path, const Entry *e)
 
 /* ---- moving ------------------------------------------------------------------------------------- */
 
+/* A file renamed to tmp is put back as path; if it can't be, why names
+ * the temporary file, so the user can find it. */
+static int put_back(Run *r, const char *tmp, const char *path, const char *why)
+{
+    char w[80];
+    if (!fs_rename(tmp, path))
+        return fail(r, path, why);
+    snprintf(w, sizeof w, "It couldn't be named again; it is now %s, in the same folder.", base_name(tmp));
+    return fail(r, path, w);
+}
+
 /* After a copy that skipped nothing: the original src goes, but a file
- * only once its copy to is there at the same size. The original is first
- * renamed: if the copy went with it, the two were one file (a drive that
- * is another's folder), and it is put back. A folder goes once empty. */
+ * only once its copy to is there at the same size, and one that is
+ * read-only, hidden or system only once the user says so. The original
+ * is first renamed: if the copy went with it, the two were one file (a
+ * drive that is another's folder), and it is put back. A folder goes once
+ * empty; one that keeps something keeps its place. */
 static int remove_moved(Run *r, const char *src, const Entry *se, const char *to)
 {
     Entry te;
+    int attr = se->attr & FA_SPECIAL, a;
     if (is_dir(se)) {
         Entry *e;
-        int n, i, st = GO;
+        int n, i, st = GO, skipped = r->res->skipped;
+        if (attr) {
+            a = ask(r->ask->special, NULL, src, attr, &r->special_all);
+            if (a == ANS_SKIP) {
+                r->res->skipped++;
+                return GO;
+            }
+            if (a == ANS_STOP)
+                return STOPPED;
+        }
         if (fs_read(src, &e, &n, 1))
             return fail(r, src, "The folder can't be read.");
+        if (attr & FA_RDONLY)
+            fs_set_attr(src, attr & ~FA_RDONLY);
         for (i = 0; i < n && st == GO; i++) {
             char p[DS_PATH], q[DS_PATH];
             if (join(src, e[i].name, p) || join(to, e[i].name, q))
@@ -447,32 +496,40 @@ static int remove_moved(Run *r, const char *src, const Entry *se, const char *to
                 st = remove_moved(r, p, &e[i], q);
         }
         free(e);
-        if (st != GO)
-            return st;
-        if (se->attr & FA_RDONLY)
-            fs_set_attr(src, se->attr & ~FA_RDONLY);
-        return fs_rmdir(src) ? fail_errno(r, src, errno) : GO;
+        if (st == GO && r->res->skipped == skipped && fs_rmdir(src))
+            st = fail_errno(r, src, errno);
+        else if (st == GO && r->res->skipped == skipped)
+            return GO;
+        if (attr & FA_RDONLY)
+            fs_set_attr(src, attr);    /* kept: as it was */
+        return st;
     }
     if ((se->attr & FA_LINK) && (se->attr & FA_DIR))
         return fail(r, src, "A link to a folder isn't moved.");
     if (same(src, to) || fs_stat(to, &te) || is_dir(&te) || te.size != se->size)
         return fail(r, src, "Its copy isn't there as it should be, so it was kept.");
+    if (attr) {
+        a = ask(r->ask->special, NULL, src, attr, &r->special_all);
+        if (a == ANS_SKIP) {
+            r->res->skipped++;
+            return GO;
+        }
+        if (a == ANS_STOP)
+            return STOPPED;
+    }
     {
         char dir[DS_PATH], tmp[DS_PATH];
         fs_parent(src, dir);
         if (temp_name(dir, tmp) || fs_rename(src, tmp))
             return fail(r, src, "It couldn't be removed after it was copied; both are kept.");
-        if (fs_stat(to, &te)) {
-            fs_rename(tmp, src);
-            return fail(r, src, "It and its copy are the same file, so it was kept.");
-        }
-        if (se->attr & FA_RDONLY)
-            fs_set_attr(tmp, se->attr & ~FA_RDONLY);
+        if (fs_stat(to, &te))
+            return put_back(r, tmp, src, "It and its copy are the same file, so it was kept.");
+        if (attr & FA_RDONLY)
+            fs_set_attr(tmp, attr & ~FA_RDONLY);
         if (fs_remove(tmp)) {
-            fs_rename(tmp, src);
-            if (se->attr & FA_RDONLY)
-                fs_set_attr(src, se->attr);
-            return fail(r, src, "It couldn't be removed after it was copied; both are kept.");
+            if (attr & FA_RDONLY)
+                fs_set_attr(tmp, attr);
+            return put_back(r, tmp, src, "It couldn't be removed after it was copied; both are kept.");
         }
     }
     return GO;
@@ -526,7 +583,7 @@ int ops_run(int op, const char *const *paths, int n, const char *dest, const Ops
             goto done;
         }
         for (i = 0; i < n; i++)
-            if (same(paths[i], dest) || (is_dir(&se[i]) && inside(dest, paths[i]))) {
+            if (same_place(paths[i], dest) || (is_dir(&se[i]) && inside(dest, paths[i]))) {
                 st = refuse(&r, "A folder can't be put inside itself.");
                 goto done;
             }
@@ -534,7 +591,7 @@ int ops_run(int op, const char *const *paths, int n, const char *dest, const Ops
             char parent[DS_PATH];
             int f = 0, d = 0;
             fs_parent(paths[i], parent);
-            if (op == OP_MOVE && (same(parent, dest) || fs_same_drive(paths[i], dest)))
+            if (op == OP_MOVE && (same_place(parent, dest) || fs_same_drive(paths[i], dest)))
                 continue;              /* a rename takes no room */
             count(paths[i], &se[i], &f, &d, &bytes);
         }
@@ -552,7 +609,7 @@ int ops_run(int op, const char *const *paths, int n, const char *dest, const Ops
         fs_parent(paths[i], parent);
         if (op == OP_DELETE) {
             st = delete_item(&r, paths[i], &se[i]);
-        } else if (same(parent, dest)) {
+        } else if (same_place(parent, dest)) {
             if (op == OP_MOVE)
                 continue;              /* it is there already */
             if (copy_name(dest, name, cname))
@@ -583,6 +640,17 @@ int ops_run(int op, const char *const *paths, int n, const char *dest, const Ops
                     continue;
                 }
             }
+            if (fs_same_drive(paths[i], dest)) {
+                /* a copy after all (the name is taken, or DOS wouldn't
+                 * rename it there): it needs the room a copy needs */
+                int f = 0, d = 0;
+                long long b = 0, room = fs_free(dest);
+                count(paths[i], &se[i], &f, &d, &b);
+                if (b > 0 && room >= 0 && room < b) {
+                    st = fail(&r, paths[i], "There isn't enough room on that drive.");
+                    break;
+                }
+            }
             copied[i] = 1;
             st = copy_item(&r, paths[i], &se[i], dest, name);
         }
@@ -593,6 +661,13 @@ int ops_run(int op, const char *const *paths, int n, const char *dest, const Ops
                 char to[DS_PATH];
                 st = join(dest, base_name(paths[i]), to) ? fail(&r, paths[i], TOO_LONG) : remove_moved(&r, paths[i], &se[i], to);
             }
+    if (op == OP_MOVE)                 /* copied (or skipped), but the original is still where it was */
+        for (i = 0; i < n; i++) {
+            char to[DS_PATH];
+            Entry te;
+            if (copied[i] && !fs_stat(paths[i], &de) && !join(dest, base_name(paths[i]), to) && !fs_stat(to, &te))
+                res->kept++;
+        }
 done:
     free(se);
     free(copied);
@@ -661,7 +736,9 @@ int ops_rename(const char *path, const char *new_name)
         }
         if (fs_rename(tmp, to)) {
             snprintf(ops_why, sizeof ops_why, "%s", errno_text(errno));
-            fs_rename(tmp, path);
+            if (fs_rename(tmp, path))
+                snprintf(ops_why, sizeof ops_why, "It couldn't be named again; it is now %s, in the same folder.",
+                         base_name(tmp));
             return -1;
         }
         return 0;
