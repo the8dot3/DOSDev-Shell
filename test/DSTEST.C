@@ -1029,7 +1029,8 @@ static void test_preview_text(void)
     CHECK(!strcmp(pv_row(5), "int main(void)") && attr_at(5, PV_COL) == attr[A_TYPE] && attr_at(5, PV_COL + 4) == attr[A_TEXT],
           "...and after the comment ends, a type in the type colour");
     CHECK(!strcmp(pv_row(7), "    return 0;") && attr_at(7, PV_COL + 4) == attr[A_KEYWORD], "...a tab is 4 spaces");
-    CHECK(char_at(3, 78) == ' ' && char_at(3, 79) == CH_V, "...and a long line stops before the frame");
+    CHECK(char_at(3, 78) == ' ' && attr_at(3, 79) == attr[A_SCROLL],
+          "...and a long line stops before the column's edge (here its scroll bar: MAIN.C is longer than the column)");
 
     reset();
     start_in("D/TEXTS", "t<Esc><Alt-X>");
@@ -1590,7 +1591,7 @@ static void test_command_work(void)
 
     reset();
     start_in("D/PROJ", "<F10><Left><Enter>a<Snap>\n<Alt-X>");
-    CHECK(snap_has(" About DS ") && snap_has("DOSDev Shell 0.1") && snap_has("GNU General Public License"),
+    CHECK(snap_has(" About DS ") && snap_has("DOSDev Shell 0.2") && snap_has("GNU General Public License"),
           "About DS: its name, version and licence");
     run_reset();
     unsetenv("COMSPEC");
@@ -1827,6 +1828,368 @@ static void test_mouse(void)
     mouse_ev(M_PRESS, 5, 22);              /* the list's third row: E: */
     start_in("D/PROJ", "<Alt-X>");
     CHECK(col_of(1, " E:\\ ") == 17, "a press on a drive in the F2 list goes to it");
+}
+
+/* ---- DS 0.2: scrolling the preview ---------------------------------------------- */
+/* A folder made for these tests, and removed after them:
+ *   D/SCROLL/MANY/     E00.TXT ... E49.TXT
+ *   D/SCROLL/PRJ/      a project ("Scroll test"): P00.TXT ... P39.TXT, project.ini
+ *   D/SCROLL/BIG.TXT   2,000 lines of 41 bytes, so longer than 64 KB
+ *   D/SCROLL/LONG.C    100 lines; lines 30 to 33 are one comment
+ *   D/SCROLL/SHORT.TXT 3 lines
+ *   D/SCROLL/TOOL.EXE  a program: its facts only
+ * In the middle column: MANY on row 2, PRJ 3, BIG.TXT 4, LONG.C 5,
+ * SHORT.TXT 6, TOOL.EXE 7. The preview's scroll bar is column 79: its
+ * arrows on rows 2 and 21, its track between. */
+static void make_scroll(void)
+{
+    char name[64], s[64];
+    FILE *f;
+    int i;
+    mkdir(at("D/SCROLL"), 0755);
+    mkdir(at("D/SCROLL/MANY"), 0755);
+    mkdir(at("D/SCROLL/PRJ"), 0755);
+    for (i = 0; i < 50; i++) {
+        snprintf(name, sizeof name, "D/SCROLL/MANY/E%02d.TXT", i);
+        make_file(name, 0, 0);
+    }
+    for (i = 0; i < 40; i++) {
+        snprintf(name, sizeof name, "D/SCROLL/PRJ/P%02d.TXT", i);
+        make_file(name, 0, 0);
+    }
+    make_text("D/SCROLL/PRJ/project.ini", "[project]\nname = Scroll test\n", 0, 0);
+    f = fopen(at("D/SCROLL/BIG.TXT"), "wb");
+    for (i = 1; f && i <= 2000; i++)
+        fprintf(f, "line %04d %-30s\n", i, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx");
+    if (f)
+        fclose(f);
+    f = fopen(at("D/SCROLL/LONG.C"), "wb");
+    for (i = 1; f && i <= 100; i++) {
+        if (i == 1) fputs("/* LONG.C */\n", f);
+        else if (i == 30) fputs("/* a comment\n", f);
+        else if (i == 31) fputs(" still the comment\n", f);
+        else if (i == 32) fputs(" and still\n", f);
+        else if (i == 33) fputs(" */ int after;\n", f);
+        else {
+            snprintf(s, sizeof s, "int v%03d;\n", i);
+            fputs(s, f);
+        }
+    }
+    if (f)
+        fclose(f);
+    make_text("D/SCROLL/SHORT.TXT", "one\ntwo\nthree\n", 0, 0);
+    make_file("D/SCROLL/TOOL.EXE", 1000, 0);
+}
+
+#define PV_BAR 79
+
+/* The frames' colours on row 1: is the middle column's the active one
+ * (and the right one's not), or the right one's? */
+static int list_active(void)
+{
+    return attr_at(1, 16) != attr[A_FRAME] && attr_at(1, 46) == attr_at(1, 16) && attr_at(1, 47) == attr[A_FRAME]
+           && attr_at(1, 0) == attr[A_FRAME];
+}
+
+static int preview_active(void)
+{
+    return attr_at(1, 47) != attr[A_FRAME] && attr_at(12, 47) == attr_at(1, 47) && attr_at(1, 16) == attr[A_FRAME]
+           && attr_at(1, 46) == attr[A_FRAME] && attr_at(1, 0) == attr[A_FRAME];
+}
+
+static void test_preview_scroll(void)
+{
+    char script[400];
+    int i, reads, thumb, r;
+    long bytes;
+    puts("Scrolling the preview");
+    make_scroll();
+
+    reset();
+    start_in("D/SCROLL", "lo<Alt-X>");
+    CHECK(!strcmp(sel_name(), "LONG.C") && !strcmp(pv_row(2), "/* LONG.C */") && !strcmp(pv_row(21), "int v020;"),
+          "a long source file: its first lines, as many as fit");
+    CHECK(list_active(), "the file list has the focus: its frame is in the active colour, the others not");
+    CHECK(char_at(2, PV_BAR) == CH_UP && char_at(21, PV_BAR) == CH_DOWN && char_at(3, PV_BAR) == 0xDB
+          && attr_at(3, PV_BAR) == attr[A_SCROLL], "...and the preview has a scroll bar, its thumb at the top");
+    CHECK(screen_has(24, "Tab Preview"), "...and the key row offers Tab");
+
+    reset();
+    start_in("D/SCROLL", "lo<Tab><Alt-X>");
+    CHECK(preview_active() && !strcmp(sel_name(), "LONG.C"), "Tab gives the preview the focus: its frame is the active one");
+    CHECK(screen_has(24, "Tab List") && !screen_has(24, "Tab Preview"), "...and the key row says Tab goes back");
+    reset();
+    start_in("D/SCROLL", "lo<Tab><Down><Alt-X>");
+    CHECK(!strcmp(pv_row(2), "int v002;") && !strcmp(pv_row(21), "int v021;") && !strcmp(sel_name(), "LONG.C"),
+          "Down scrolls the preview a line; the selection stays");
+    reset();
+    start_in("D/SCROLL", "lo<Tab><Down><Down><Up><Alt-X>");
+    CHECK(!strcmp(pv_row(2), "int v002;"), "...Up scrolls back");
+    reset();
+    start_in("D/SCROLL", "lo<Tab><Up><Alt-X>");
+    CHECK(!strcmp(pv_row(2), "/* LONG.C */"), "...not past the top");
+    reset();
+    start_in("D/SCROLL", "lo<Tab><PgDn><Alt-X>");
+    CHECK(!strcmp(pv_row(2), "int v020;"), "PgDn scrolls a screen, less one line");
+    reset();
+    start_in("D/SCROLL", "lo<Tab><PgDn><PgDn><PgUp><Alt-X>");
+    CHECK(!strcmp(pv_row(2), "int v020;"), "...PgUp back");
+    reset();
+    start_in("D/SCROLL", "lo<Tab><End><Alt-X>");
+    CHECK(!strcmp(pv_row(2), "int v081;") && !strcmp(pv_row(21), "int v100;"), "End shows the last lines");
+    for (r = 3, thumb = 0; r < 21; r++)
+        thumb += char_at(r, PV_BAR) != ' ';
+    CHECK(char_at(20, PV_BAR) == 0xDB && thumb == 1, "...the thumb at the end of the track");
+    reset();
+    start_in("D/SCROLL", "lo<Tab><End><Down><Alt-X>");
+    CHECK(!strcmp(pv_row(21), "int v100;"), "...and Down there does nothing");
+    reset();
+    start_in("D/SCROLL", "lo<Tab><End><Home><Alt-X>");
+    CHECK(!strcmp(pv_row(2), "/* LONG.C */") && attr_at(2, PV_COL) == attr[A_COMMENT], "Home goes back to the first line");
+
+    /* the colours when scrolled: line 31 is inside a comment that starts on line 30 */
+    reset();
+    strcpy(script, "lo<Tab>");
+    for (i = 0; i < 30; i++)
+        strcat(script, "<Down>");
+    strcat(script, "<Alt-X>");
+    start_in("D/SCROLL", script);
+    CHECK(!strcmp(pv_row(2), " still the comment") && attr_at(2, PV_COL + 1) == attr[A_COMMENT],
+          "scrolled into a comment, its lines are still in the comment colour");
+    CHECK(!strcmp(pv_row(4), " */ int after;") && attr_at(4, PV_COL + 1) == attr[A_COMMENT]
+          && attr_at(4, PV_COL + 4) == attr[A_TYPE], "...and after it ends, the code is coloured as code");
+    reset();
+    start_in("D/SCROLL", "lo<Tab><End><Home><PgDn><Alt-X>");
+    CHECK(!strcmp(pv_row(12), "/* a comment") && attr_at(13, PV_COL + 1) == attr[A_COMMENT]
+          && attr_at(2, PV_COL) == attr[A_TYPE], "...after End and Home too");
+
+    /* the focus goes back */
+    reset();
+    start_in("D/SCROLL", "lo<Tab><Down><Tab><Down><Alt-X>");
+    CHECK(list_active() && !strcmp(sel_name(), "SHORT.TXT"), "Tab again gives the focus back to the list");
+    reset();
+    start_in("D/SCROLL", "lo<Tab><Left><Down><Alt-X>");
+    CHECK(list_active() && !strcmp(sel_name(), "SHORT.TXT") && screen_has(1, " D:\\SCROLL "), "...so does Left, without going up");
+    reset();
+    start_in("D/SCROLL", "lo<Tab><Esc><Down><Alt-X>");
+    CHECK(list_active() && !strcmp(sel_name(), "SHORT.TXT"), "...and Esc");
+    reset();
+    start_in("D/SCROLL", "lo<Tab><Down><Down><Tab><Down><Up><Alt-X>");
+    CHECK(!strcmp(sel_name(), "LONG.C") && !strcmp(pv_row(2), "/* LONG.C */"), "selecting another file and back: the preview is at its top again");
+
+    /* other keys while the preview has the focus */
+    reset();
+    start_in("D/SCROLL", "lo<Tab>sh<Alt-X>");
+    CHECK(!strcmp(sel_name(), "LONG.C") && !screen_has(23, "Find:") && preview_active(), "letters don't start a find");
+    reset();
+    start_in("D/SCROLL", "lo<Tab><Space><Bksp><Right><Alt-X>");
+    CHECK(!strcmp(sel_name(), "LONG.C") && !screen_has(23, "marked") && screen_has(1, " D:\\SCROLL ") && preview_active(),
+          "...nor do Space, Backspace and Right do anything");
+    run_reset();
+    start_in("D/SCROLL", "lo<Tab>\n<Alt-X>");
+    CHECK(t_nruns == 1 && ran(0, "DE LONG.C", 0, "D:\\SCROLL"), "Enter opens the selected file, as from the list");
+    run_reset();
+    start_in("D/SCROLL", "lo<Tab><Down><Down><F4><Alt-X>");
+    CHECK(t_nruns == 1 && ran(0, "DE LONG.C", 0, "D:\\SCROLL"), "...and F4");
+    CHECK(preview_active() && !strcmp(pv_row(2), "int v003;"), "...and after DE, the preview keeps the focus and its place");
+    reset();
+    ncmds = 0;
+    t_command_hook = record_command;
+    start_in("D/SCROLL", "lo<Tab><F1><Alt-X>");
+    t_command_hook = NULL;
+    CHECK(ncmds >= 1 && cmds[0] == C_MANUAL, "...and F1 the manual");
+    reset();
+    start_in("D/SCROLL", "lo<Tab><Alt-F><Snap><Esc><Alt-X>");
+    CHECK(snap_has("Build project"), "...and Alt+F the File menu");
+
+    /* what doesn't scroll */
+    reset();
+    start_in("D/SCROLL", "to<Tab><Alt-X>");
+    CHECK(!strcmp(sel_name(), "TOOL.EXE") && list_active() && col_of(23, "Program") == 1 && !screen_has(24, "Tab"),
+          "a program's facts don't scroll: Tab does nothing, and the key row has no Tab");
+    CHECK(char_at(3, PV_BAR) == CH_V, "...and its preview has no scroll bar");
+    reset();
+    start_in("D/SCROLL", "to<Tab><Up><Alt-X>");
+    CHECK(!strcmp(sel_name(), "SHORT.TXT"), "...so Up still moves the selection");
+    reset();
+    start_in("D/SCROLL", "sh<Tab><Alt-X>");
+    CHECK(list_active() && !screen_has(24, "Tab") && char_at(3, PV_BAR) == CH_V, "a text that fits doesn't scroll either");
+
+    /* a folder and a project */
+    reset();
+    start_in("D/SCROLL", "<Alt-X>");
+    CHECK(!strcmp(sel_name(), "MANY") && !strcmp(pv_row(20), "  E18.TXT") && !strcmp(pv_row(21), "and 31 more")
+          && screen_has(24, "Tab Preview"), "a big folder's preview: as many as fit, how many more, and Tab offered");
+    reset();
+    start_in("D/SCROLL", "<Tab><PgDn><Alt-X>");
+    CHECK(!strcmp(pv_row(2), "  E19.TXT") && !strcmp(pv_row(20), "  E37.TXT") && !strcmp(pv_row(21), "and 12 more"),
+          "...scrolled a screen: the next entries, and how many are left");
+    reset();
+    start_in("D/SCROLL", "<Tab><End><Alt-X>");
+    CHECK(!strcmp(pv_row(2), "  E30.TXT") && !strcmp(pv_row(21), "  E49.TXT"), "...at the end, the last entry on the last row");
+    reset();
+    start_in("D/SCROLL", "pr<Alt-X>");
+    CHECK(!strcmp(sel_name(), "PRJ") && !strcmp(pv_row(2), "DOSDev project") && !strcmp(pv_row(3), "Name      Scroll test")
+          && !strcmp(pv_row(5), "  P00.TXT"), "a project's preview: its facts, then its entries");
+    reset();
+    start_in("D/SCROLL", "pr<Tab><Down><Down><Down><Alt-X>");
+    CHECK(!strcmp(pv_row(2), "  P00.TXT") && pv_find("DOSDev project") < 0, "...the facts scroll away with the list");
+    reset();
+    start_in("D/SCROLL", "pr<Tab><End><Alt-X>");
+    CHECK(!strcmp(pv_row(20), "  P39.TXT") && !strcmp(pv_row(21), "  project.ini"), "...to its last entry");
+
+    /* the 64 KB rule */
+    reset();
+    t_file_reads = 0;
+    t_file_bytes = 0;
+    start_in("D/SCROLL", "bi<Alt-X>");
+    reads = t_file_reads;
+    bytes = t_file_bytes;
+    CHECK(!strcmp(sel_name(), "BIG.TXT") && !strncmp(pv_row(2), "line 0001", 9), "a file over 64 KB: its first lines");
+    reset();
+    t_file_reads = 0;
+    t_file_bytes = 0;
+    start_in("D/SCROLL", "bi<Tab><Alt-X>");
+    CHECK(t_file_reads == reads && t_file_bytes == bytes, "...Tab alone reads nothing more");
+    reset();
+    t_file_reads = 0;
+    t_file_bytes = 0;
+    start_in("D/SCROLL", "bi<Tab><Down><Alt-X>");
+    CHECK(t_file_reads == reads + 1 && t_file_bytes == bytes + 65536, "...the first scroll reads the rest of its first 64 KB, once");
+    reset();
+    t_file_reads = 0;
+    t_file_bytes = 0;
+    start_in("D/SCROLL", "bi<Tab><Down><End><Home><PgDn><Up><End><Alt-X>");
+    CHECK(t_file_reads == reads + 1 && t_file_bytes == bytes + 65536, "...and scrolling on reads nothing more");
+    CHECK(!strcmp(pv_row(20), "(the first 64 KB; F4 opens it") && !strcmp(pv_row(21), "all in DE)"),
+          "at the end: (the first 64 KB; F4 opens it all in DE)");
+    CHECK(!strcmp(pv_row(19), "line 1599 xxxxxxxx"), "...after the part of a line where the 64 KB end");
+    reset();
+    start_in("D/TEXTS", "<Alt-X>");
+    CHECK(!strcmp(sel_name(), "HUGE.TXT") && !strcmp(pv_row(3), "(the first 64 KB; F4 opens it") && !strcmp(pv_row(4), "all in DE)"),
+          "a file of one line over 64 KB says so at once, under its line");
+
+    /* the mouse */
+    reset();
+    keys("lo");
+    wheel_ev(10, 60, 1);
+    start_in("D/SCROLL", "<Alt-X>");
+    CHECK(!strcmp(pv_row(2), "int v004;") && !strcmp(sel_name(), "LONG.C") && list_active(),
+          "the wheel over the right column scrolls the preview 3 lines, without moving the focus");
+    reset();
+    keys("lo");
+    wheel_ev(10, 60, 1);
+    wheel_ev(10, 60, 1);
+    wheel_ev(10, 60, -1);
+    start_in("D/SCROLL", "<Alt-X>");
+    CHECK(!strcmp(pv_row(2), "int v004;"), "...and back up");
+    reset();
+    keys("lo");
+    wheel_ev(10, 5, 1);
+    start_in("D/SCROLL", "<Alt-X>");
+    CHECK(!strcmp(pv_row(2), "/* LONG.C */") && !strcmp(sel_name(), "LONG.C") && !strcmp(cells(2, MID_NAME, 12), "MANY"),
+          "the wheel over the left column does nothing");
+    reset();
+    keys("to");
+    wheel_ev(10, 60, 1);
+    start_in("D/SCROLL", "<Alt-X>");
+    CHECK(!strcmp(sel_name(), "TOOL.EXE") && !strcmp(cells(2, MID_NAME, 12), "MANY"), "...and over facts that don't scroll, nothing");
+    reset();
+    keys("lo");
+    mouse_ev(M_PRESS, 10, 60);
+    mouse_ev(M_RELEASE, 10, 60);
+    start_in("D/SCROLL", "<Down><Alt-X>");
+    CHECK(preview_active() && !strcmp(pv_row(2), "int v002;") && !strcmp(sel_name(), "LONG.C"),
+          "a press in the preview gives it the focus");
+    reset();
+    keys("to");
+    mouse_ev(M_PRESS, 10, 60);
+    start_in("D/SCROLL", "<Up><Alt-X>");
+    CHECK(list_active() && !strcmp(sel_name(), "SHORT.TXT"), "...unless it can't scroll");
+    reset();
+    keys("lo<Tab>");
+    mouse_ev(M_PRESS, 5, 25);
+    start_in("D/SCROLL", "<Down><Alt-X>");
+    CHECK(list_active() && !strcmp(sel_name(), "SHORT.TXT"), "a press in the middle column gives the focus back to the list");
+    reset();
+    keys("lo");
+    mouse_ev(M_PRESS, 21, PV_BAR);
+    start_in("D/SCROLL", "<Alt-X>");
+    CHECK(!strcmp(pv_row(2), "int v020;") && preview_active(), "a press on the preview's down arrow scrolls a screen, and gives it the focus");
+    reset();
+    keys("lo<Tab><End>");
+    mouse_ev(M_PRESS, 2, PV_BAR);
+    start_in("D/SCROLL", "<Alt-X>");
+    CHECK(!strcmp(pv_row(2), "int v062;"), "...its up arrow, a screen up");
+    reset();
+    keys("lo");
+    mouse_ev(M_PRESS, 20, PV_BAR);
+    start_in("D/SCROLL", "<Alt-X>");
+    CHECK(!strcmp(pv_row(21), "int v100;"), "...the track's last cell, the end");
+    reset();
+    keys("lo<Tab><End>");
+    mouse_ev(M_PRESS, 3, PV_BAR);
+    start_in("D/SCROLL", "<Alt-X>");
+    CHECK(!strcmp(pv_row(2), "/* LONG.C */"), "...its first, the start");
+    reset();
+    keys("lo");
+    mouse_ev(M_PRESS, 11, PV_BAR);
+    mouse_ev(M_DRAG, 12, PV_BAR);
+    start_in("D/SCROLL", "<Alt-X>");
+    CHECK(!strcmp(pv_row(2), "int v043;"), "...between, a place in proportion, and dragging on it jumps there");
+
+    /* the key row's Tab */
+    reset();
+    start_in("D/SCROLL", "lo<Alt-X>");
+    i = col_of(24, "Tab Preview");
+    reset();
+    keys("lo");
+    mouse_ev(M_PRESS, 24, i + 1);
+    start_in("D/SCROLL", "<Down><Alt-X>");
+    CHECK(i > 0 && preview_active() && !strcmp(pv_row(2), "int v002;"), "a press on Tab Preview in the key row gives the preview the focus");
+
+    /* in another theme, the active frame still stands out */
+    reset();
+    setenv("DOSDEV_PALETTE", PAL_MIDNIGHT, 1);
+    start_in("D/SCROLL", "lo<Tab><Alt-X>");
+    CHECK(preview_active(), "...in Midnight too");
+    unsetenv("DOSDEV_PALETTE");
+    theme_set(0);
+
+    {
+        char cmd[600];
+        snprintf(cmd, sizeof cmd, "rm -rf '%s'", at("D/SCROLL"));
+        if (system(cmd))
+            fprintf(stderr, "test: couldn't clear D/SCROLL\n");
+    }
+}
+
+/* With a menu open, a double click on the key row: the first press closes
+ * the menu; the second (a double press) must not run the key. */
+static void test_key_row_double(void)
+{
+    int i;
+    puts("The key row and a double press");
+    reset();
+    start_in("D/PROJ", "<Alt-X>");
+    i = col_of(24, "F1 Help");
+    reset();
+    ncmds = 0;
+    t_command_hook = record_command;
+    keys("<Alt-F>");
+    mouse_ev(M_PRESS, 24, i + 1);
+    mouse_ev(M_PRESS, 24, i + 1);
+    start_in("D/PROJ", "<Alt-X>");
+    t_command_hook = NULL;
+    CHECK(ncmds == 1 && cmds[0] == C_EXIT, "with a menu open, a double click on F1 Help closes the menu and runs nothing");
+    reset();
+    ncmds = 0;
+    t_command_hook = record_command;
+    wait_ms(1000);
+    mouse_ev(M_PRESS, 24, i + 1);
+    start_in("D/PROJ", "<Alt-X>");
+    t_command_hook = NULL;
+    CHECK(ncmds >= 1 && cmds[0] == C_MANUAL, "...while a single press on it still opens the manual");
 }
 
 /* The manual: DS.TXT, built into DS. */
@@ -3800,6 +4163,8 @@ int main(int argc, char **argv)
     test_input();
     test_double();
     test_mouse();
+    test_preview_scroll();
+    test_key_row_double();
     test_manual();
     test_ops_copy();
     test_ops_safety();

@@ -3,7 +3,7 @@
  * inside; this draws into rows r to r + h - 1, columns c to c + w - 1.
  *
  * What is shown depends on the kind (KIND.C):
- *   source and text   the first lines, source in its syntax colours
+ *   source and text   its lines, source in its syntax colours
  *   a folder          its entries
  *   a project         what its project.ini says, then its entries
  *   anything else     the facts: kind, size, date and time, attributes
@@ -12,11 +12,20 @@
  * drawing again (each key, a dialog over DS) uses what was kept. It is
  * read again when the folder shown is read again (panel_gen), even if
  * its size and date are the same: on a FAT drive a folder's date doesn't
- * change when a file is added in it. A file
- * is read in pieces until there are enough lines for the column, and
- * never past its first 64 KB. When a key is already waiting, a new
- * selection is not read: the column stays blank until the keys stop, so
- * keys that are already waiting are not held up by reading. */
+ * change when a file is added in it. When a key is already waiting, a
+ * new selection is not read: the column stays blank until the keys stop,
+ * so keys that are already waiting are not held up by reading.
+ *
+ * A file is never read past its first 64 KB. For a new selection it is
+ * read in pieces only until there are enough lines for the column, so
+ * moving through a folder stays quick. The rest of the 64 KB is read
+ * once, the first time the preview is scrolled.
+ *
+ * Scrolling. What the preview shows is a list of lines, and top is the
+ * first one in view: a file's lines (and, for a file longer than 64 KB, a
+ * last note that says so), or a folder's entries (a project's facts
+ * first, so they scroll away with its list). The facts of other files
+ * don't scroll. A new selection starts at its top. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -26,6 +35,8 @@
 #define PV_MAX  65536L                 /* never more of a file than this */
 #define PV_TEXT 512                    /* a zero byte in this many first bytes: not text */
 #define TAB 4
+/* The last line of a file longer than 64 KB, once all 64 KB are read. */
+#define PV_NOTE "(the first 64 KB; F4 opens it all in DE)"
 
 enum { P_TEXT, P_FACTS, P_FOLDER, P_PROJECT };
 
@@ -40,14 +51,25 @@ static struct {
     char *buf;                         /* P_TEXT: the start of the file */
     long n;
     int lines, all;                    /* read for this many lines; all: there is no more to read */
+    int capped;                        /* all, and the file goes on past the 64 KB read */
     int failed;                        /* the file or folder can't be read */
     int binary;                        /* a source or text file that isn't text */
+    /* P_TEXT: where each line starts in buf (start[nl] is the end), and
+     * the syntax state each line starts in, known for the first nstate
+     * lines: the colours of a line depend on the lines above it (a
+     * comment that began earlier), so they are worked out from the top,
+     * once, as far as the preview has been scrolled. */
+    long *start;
+    unsigned char *state;
+    int nl, nstate;
     Entry *e;                          /* P_FOLDER, P_PROJECT: the entries */
     int ne, hidden;                    /* hidden: read with hidden entries */
     unsigned char *ekind;              /* each one's kind, 0xFF until drawn */
     char name[80], output[80], tmpl[80];   /* P_PROJECT: from project.ini */
+    int top;                           /* the first line in view */
 } pv;
 
+static int ph, pw = 29;                /* the rows and columns it was last drawn in */
 static unsigned char *roles;           /* syntax roles of one line */
 static int rolecap;
 
@@ -57,12 +79,18 @@ static void forget(void)
 {
     free(pv.e);
     free(pv.ekind);
+    free(pv.start);
+    free(pv.state);
     pv.e = NULL;
     pv.ekind = NULL;
+    pv.start = NULL;
+    pv.state = NULL;
+    pv.nl = pv.nstate = 0;
     pv.ne = 0;
     pv.n = 0;
-    pv.failed = pv.binary = pv.all = 0;
+    pv.failed = pv.binary = pv.all = pv.capped = 0;
     pv.name[0] = pv.output[0] = pv.tmpl[0] = 0;
+    pv.top = 0;
     pv.valid = 0;
 }
 
@@ -86,9 +114,70 @@ static void read_ini(const char *dir)
     ini_value(path, "project", "template", pv.tmpl, sizeof pv.tmpl);
 }
 
-static void load(const char *path, const Entry *e, int kind, int lines)
+/* Where each line of buf starts. A line end at the very end starts no
+ * new line. */
+static void index_lines(void)
 {
     long i;
+    int cap = 64;
+    free(pv.start);
+    free(pv.state);
+    pv.start = xrealloc(NULL, cap * sizeof *pv.start);
+    pv.nl = 0;
+    for (i = 0; i < pv.n; i++)
+        if (i == 0 || pv.buf[i - 1] == '\n') {
+            if (pv.nl + 2 > cap) {
+                cap *= 2;
+                pv.start = xrealloc(pv.start, cap * sizeof *pv.start);
+            }
+            pv.start[pv.nl++] = i;
+        }
+    pv.start[pv.nl] = pv.n;
+    pv.state = xrealloc(NULL, pv.nl + 1);
+    pv.state[0] = 0;
+    pv.nstate = 1;
+}
+
+/* The file's start into buf: for lines lines, or (0) all of its first
+ * 64 KB. */
+static void read_text(const char *path, int lines)
+{
+    long i;
+    int ends = 0;
+    pv.what = P_FACTS;                 /* until it is found to be text */
+    pv.failed = pv.binary = pv.all = pv.capped = 0;
+    pv.nl = pv.nstate = 0;
+    pv.lines = lines;
+    pv.n = fs_load(path, pv.buf, PV_MAX, lines);
+    if (pv.n < 0) {
+        pv.failed = 1;
+        pv.n = 0;
+        return;
+    }
+    for (i = 0; i < pv.n && i < PV_TEXT; i++)
+        if (!pv.buf[i]) {
+            pv.binary = 1;
+            return;
+        }
+    /* fs_load stops early only once it has the lines it was asked for */
+    for (i = 0; i < pv.n; i++)
+        if (pv.buf[i] == '\n')
+            ends++;
+    pv.all = !lines || ends < lines || pv.n >= PV_MAX || pv.n >= pv.size;
+    pv.capped = pv.all && pv.n >= PV_MAX && pv.size > PV_MAX;
+    for (i = 0; i < pv.n; i++)
+        if (pv.buf[i] == 0x1A) {       /* DOS's end of text */
+            pv.n = i;
+            pv.all = 1;
+            pv.capped = 0;
+            break;
+        }
+    pv.what = P_TEXT;
+    index_lines();
+}
+
+static void load(const char *path, const Entry *e, int kind, int lines)
+{
     forget();
     snprintf(pv.path, sizeof pv.path, "%s", path);
     pv.size = e->size;
@@ -114,51 +203,119 @@ static void load(const char *path, const Entry *e, int kind, int lines)
         return;
     if (!pv.buf)
         pv.buf = xrealloc(NULL, PV_MAX);
-    pv.n = fs_load(path, pv.buf, PV_MAX, lines);
-    if (pv.n < 0) {
-        pv.failed = 1;
-        pv.n = 0;
+    read_text(path, lines);
+}
+
+/* All of the first 64 KB, if only the start was read: before scrolling. */
+static void read_all(void)
+{
+    if (pv.what != P_TEXT || pv.all)
         return;
+    read_text(pv.path, 0);
+    if (pv.what != P_TEXT)             /* changed, and now isn't text: nothing to scroll */
+        pv.top = 0;
+}
+
+/* ---- what is in view ----------------------------------------------------------------- */
+
+/* The note's words, wrapped to w columns: its lines into out (if not
+ * NULL), and how many there are. */
+static int note_lines(int w, char out[][64], int max)
+{
+    const char *s = PV_NOTE;
+    int n = 0;
+    if (w < 8)
+        w = 8;
+    while (*s && n < max) {
+        int len = (int)strlen(s), cut = len;
+        if (len > w) {
+            for (cut = w; cut > 0 && s[cut] != ' '; cut--)
+                ;
+            if (!cut)
+                cut = w;
+        }
+        if (out)
+            snprintf(out[n], 64, "%.*s", cut, s);
+        n++;
+        s += cut;
+        while (*s == ' ')
+            s++;
     }
-    for (i = 0; i < pv.n && i < PV_TEXT; i++)
-        if (!pv.buf[i]) {
-            pv.binary = 1;
-            return;
-        }
-    /* fs_load stopped early only if it found the lines it was asked for */
-    for (i = 0, pv.all = 1; i < pv.n; i++)
-        if (pv.buf[i] == '\n' && --lines <= 0) {
-            pv.all = 0;
-            break;
-        }
-    for (i = 0; i < pv.n; i++)
-        if (pv.buf[i] == 0x1A) {       /* DOS's end of text */
-            pv.n = i;
-            pv.all = 1;
-            break;
-        }
-    pv.what = P_TEXT;
+    return n;
+}
+
+/* A project's facts: the label, each field that has a value, a blank. */
+static int facts_lines(void)
+{
+    return pv.what != P_PROJECT ? 0 : 2 + !!pv.name[0] + !!pv.output[0] + !!pv.tmpl[0];
+}
+
+/* How many lines there are to show. For a file only partly read, the
+ * lines read so far (there are more). */
+static int total(void)
+{
+    char t[4][64];
+    switch (pv.what) {
+    case P_TEXT: return pv.nl + (pv.capped ? note_lines(pw, t, 4) : 0);
+    case P_FOLDER:
+    case P_PROJECT: return facts_lines() + (pv.ne && !pv.failed ? pv.ne : 1);
+    default: return 0;
+    }
+}
+
+/* The highest top: the last lines fill the column. */
+static int max_top(void)
+{
+    int m = total() - ph;
+    return m > 0 ? m : 0;
 }
 
 /* ---- drawing ------------------------------------------------------------------------ */
 
-/* The first lines, cut to w columns; tabs to the next of every 4. */
+/* Line i of the file: where it starts, and its length without its line
+ * end. */
+static int text_line(int i, const char **s)
+{
+    long from = pv.start[i], to = pv.start[i + 1];
+    *s = pv.buf + from;
+    if (to > from && pv.buf[to - 1] == '\n')
+        to--;
+    if (to > from && pv.buf[to - 1] == '\r')
+        to--;
+    if (rolecap < to - from + 1) {
+        rolecap = (int)(to - from) + 256;
+        roles = xrealloc(roles, rolecap);
+    }
+    return (int)(to - from);
+}
+
+/* The syntax state line i starts in: worked out from the last line whose
+ * state is known, and kept. */
+static int state_at(int i, int lang)
+{
+    while (pv.nstate <= i) {
+        const char *s;
+        int k = pv.nstate - 1, len = text_line(k, &s);
+        pv.state[pv.nstate++] = (unsigned char)syn_line(lang, s, len, pv.state[k], roles);
+    }
+    return pv.state[i];
+}
+
+/* The lines from top, cut to w columns; tabs to the next of every 4. */
 static void draw_text(int r, int c, int h, int w)
 {
-    int lang = lang_of(pv.path), state = 0, row;
-    const char *s = pv.buf, *end = pv.buf + pv.n;
-    for (row = 0; row < h && s < end; row++) {
-        const char *nl = memchr(s, '\n', (size_t)(end - s));
-        int len = (int)((nl ? nl : end) - s), x = 0, i;
-        if (len && s[len - 1] == '\r')
-            len--;
-        if (rolecap < len + 1) {
-            rolecap = len + 256;
-            roles = xrealloc(roles, rolecap);
-        }
+    char note[4][64];
+    int lang = lang_of(pv.path), row, i = pv.top, state = 0, nnote = pv.capped ? note_lines(w, note, 4) : 0;
+    if (i < pv.nl)
+        state = state_at(i, lang);
+    for (row = 0; row < h && i < pv.nl; row++, i++) {
+        const char *s;
+        int len = text_line(i, &s), x = 0, j;
         state = syn_line(lang, s, len, state, roles);
-        for (i = 0; i < len && x < w; i++) {
-            int ch = (unsigned char)s[i], k = 1, a = attr[roles[i]];
+        if (i + 1 == pv.nstate && i + 1 <= pv.nl)
+            pv.state[pv.nstate++] = (unsigned char)state;
+        for (j = 0; j < len && x < w; j++) {
+            int ch = (unsigned char)s[j], k = 1, a = attr[roles[j]];
             if (ch == '\t') {
                 k = TAB - x % TAB;
                 ch = ' ';
@@ -169,8 +326,9 @@ static void draw_text(int r, int c, int h, int w)
             for (; k > 0 && x < w; k--)
                 put(r + row, c + x++, ch, a);
         }
-        s = nl ? nl + 1 : end;
     }
+    for (; row < h && i - pv.nl < nnote; row++, i++)
+        text(r + row, c, note[i - pv.nl], attr[A_TEXT], w);
 }
 
 /* Kind, size, date and time, attributes; and why there is no more. */
@@ -197,81 +355,163 @@ static void draw_facts(int r, int c, int h, int w, const Entry *e)
         text(r + row, c, "This file isn't text.", a, w);
 }
 
-/* A folder's entries from row r, as many as fit; if some don't, the last
- * row says how many more there are. */
-static void draw_entries(int r, int c, int h, int w)
+/* Line i of a folder's or project's preview: a project's facts ("DOSDev
+ * project", then "Name      Wireframe demo" and the other fields that
+ * have a value, then a blank line), then the entries. */
+static void list_line(int r, int c, int w, int i)
 {
-    char s[64], n[32];
-    int i, rows = pv.ne > h ? h - 1 : pv.ne, a = attr[A_TEXT], ka;
-    if (h <= 0)
-        return;
-    if (pv.failed) {
+    const char *label[3] = { "Name", "Output", "Template" }, *value[3];
+    char s[100];
+    int nf = facts_lines(), k, f, a = attr[A_TEXT], ka;
+    value[0] = pv.name;
+    value[1] = pv.output;
+    value[2] = pv.tmpl;
+    if (i < nf) {
+        if (i == 0)
+            text(r, c, "DOSDev project", attr[A_KEYWORD], w);
+        for (k = f = 0; k < 3; k++)
+            if (value[k][0] && ++f == i) {
+                snprintf(s, sizeof s, "%-10s%s", label[k], value[k]);
+                text_safe(r, c, s, a, w);
+            }
+        return;                        /* the last one is the blank line */
+    }
+    i -= nf;
+    if (pv.failed)
         text(r, c, "(can't be read)", a, w);
-        return;
-    }
-    if (!pv.ne) {
+    else if (!pv.ne)
         text(r, c, "(empty)", a, w);
-        return;
-    }
-    for (i = 0; i < rows; i++) {
+    else {
         if (pv.ekind[i] == 0xFF)
             pv.ekind[i] = (unsigned char)kind_of(pv.path, &pv.e[i]);
         ka = kind_attr(pv.ekind[i]);
-        icon_put(r + i, c, pv.ekind[i], ka);
-        text_safe(r + i, c + 2, pv.e[i].name, ka, w - 2);
-    }
-    if (rows < pv.ne) {
-        commas(pv.ne - rows, n);
-        snprintf(s, sizeof s, "and %s more", n);
-        text(r + rows, c, s, a, w);
+        icon_put(r, c, pv.ekind[i], ka);
+        text_safe(r, c + 2, pv.e[i].name, ka, w - 2);
     }
 }
 
-/* "Name      Wireframe demo": a label and a value, if there is one. */
-static int draw_field(int r, int c, int w, const char *label, const char *value)
+/* A folder's or project's lines from top, as many as fit; if some below
+ * don't, the last row says how many more there are. */
+static void draw_list(int r, int c, int h, int w)
 {
-    char s[100];
-    if (!value[0])
+    char s[64], n[32];
+    int all = total(), more = pv.top + h < all, rows = more ? h - 1 : all - pv.top, i;
+    for (i = 0; i < rows; i++)
+        list_line(r + i, c, w, pv.top + i);
+    if (more) {
+        commas(all - pv.top - rows, n);
+        snprintf(s, sizeof s, "and %s more", n);
+        text(r + rows, c, s, attr[A_TEXT], w);
+    }
+}
+
+/* The selection and its path, or NULL in an empty folder. */
+static const Entry *selection(char *path)
+{
+    const Entry *e = panel_sel();
+    if (e)
+        fs_join(mid.dir, e->name, path);
+    return e;
+}
+
+int preview_ready(int h, int force)
+{
+    char path[DS_PATH];
+    const Entry *e = selection(path);
+    if (!e || h <= 0)
         return 0;
-    snprintf(s, sizeof s, "%-10s%s", label, value);
-    text_safe(r, c, s, attr[A_TEXT], w);
+    ph = h;
+    if (!kept(path, e, h)) {
+        int same = pv.valid && !strcmp(pv.path, path), was = pv.top;
+        if (plat_pending() && !force)
+            return 0;
+        load(path, e, panel_sel_kind(), h);
+        /* the same file read again (after DE, or Ctrl+R): it keeps its place */
+        if (same && was) {
+            read_all();
+            pv.top = was < max_top() ? was : max_top();
+        }
+    }
     return 1;
 }
 
-static void draw_project(int r, int c, int h, int w)
+/* Is what is kept the selection's, read for the rows last drawn? */
+static int current(void)
 {
-    int row = 0;
-    text(r + row++, c, "DOSDev project", attr[A_KEYWORD], w);
-    if (row < h)
-        row += draw_field(r + row, c, w, "Name", pv.name);
-    if (row < h)
-        row += draw_field(r + row, c, w, "Output", pv.output);
-    if (row < h)
-        row += draw_field(r + row, c, w, "Template", pv.tmpl);
-    row++;
-    draw_entries(r + row, c, h - row, w);
+    char path[DS_PATH];
+    const Entry *e = selection(path);
+    return e && ph > 0 && kept(path, e, ph);
+}
+
+int preview_can_scroll(void)
+{
+    return current() && (total() > ph || (pv.what == P_TEXT && !pv.all));
+}
+
+int preview_bar(int *top, int *n)
+{
+    if (!preview_can_scroll())
+        return 0;
+    *top = pv.top;
+    *n = total() > ph ? total() : ph + 1;   /* a file only partly read has more: its top is in view */
+    return 1;
+}
+
+int preview_top(void)
+{
+    return current() ? pv.top : 0;
+}
+
+int preview_lines(void)
+{
+    if (!current())
+        return 0;
+    read_all();
+    return total();
+}
+
+void preview_to(int top)
+{
+    if (!current())
+        return;
+    if (top > 0)
+        read_all();
+    if (top > max_top())
+        top = max_top();
+    pv.top = top < 0 ? 0 : top;
+}
+
+int preview_key(int k)
+{
+    int page = ph > 2 ? ph - 1 : 1;
+    switch (k) {
+    case DK_UP: preview_to(pv.top - 1); break;
+    case DK_DOWN: preview_to(pv.top + 1); break;
+    case DK_PGUP: preview_to(pv.top - page); break;
+    case DK_PGDN: preview_to(pv.top + page); break;
+    case DK_HOME: preview_to(0); break;
+    case DK_END: preview_to(PV_MAX * 2); break;      /* past any end: it stops at the end */
+    default: return 0;
+    }
+    return 1;
 }
 
 void preview_draw(int r, int c, int h, int w)
 {
     const Entry *e = panel_sel();
-    char path[DS_PATH];
-    int kind;
     if (!e || h <= 0 || w <= 2)
         return;
     c++;                               /* a blank column each side */
     w -= 2;
-    kind = panel_sel_kind();
-    fs_join(mid.dir, e->name, path);
-    if (!kept(path, e, h)) {
-        if (plat_pending())
-            return;
-        load(path, e, kind, h);
-    }
+    pw = w;
+    if (!preview_ready(h, 0))
+        return;
+    if (pv.top > max_top())            /* the file got shorter */
+        pv.top = max_top();
     switch (pv.what) {
     case P_TEXT: draw_text(r, c, h, w); break;
-    case P_FOLDER: draw_entries(r, c, h, w); break;
-    case P_PROJECT: draw_project(r, c, h, w); break;
+    case P_FOLDER:
+    case P_PROJECT: draw_list(r, c, h, w); break;
     default: draw_facts(r, c, h, w, e); break;
     }
 }

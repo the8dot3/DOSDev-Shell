@@ -237,42 +237,53 @@ static const struct { int key, cmd; } shortcuts[] = {
 
 /* ---- the screen and the main loop -------------------------------------------------- */
 
-/* The key row: each item, its key, and whether it is shown only when
- * there is a project to build. A press on an item is its key. The file
- * work's keys come last, so they are the ones left out when the row is
- * full (the File menu has them all). */
-static const struct { const char *text; int key, project; } key_row[] = {
-    { "F1 Help", DK_F1, 0 }, { "Enter Open", DK_ENTER, 0 }, { "F2 Drives", DK_F2, 0 },
-    { "F4 Edit", DK_F4, 0 }, { "F9 Build", DK_F9, 1 }, { "F10 Menu", DK_F10, 0 }, { "Alt+X Exit", KM_ALT | 'X', 0 },
-    { "F8 Delete", DK_F8, 0 }, { "F6 Rename", DK_F6, 0 }, { "F7 New folder", DK_F7, 0 },
+/* The key row: each item, its key, and when it is shown: always, only
+ * when there is a project to build, or only when the preview can scroll
+ * (Tab, which says where it goes: to the preview, or back to the list).
+ * A press on an item is its key. Tab and the file work's keys come last,
+ * so they are the ones left out when the row is full (the File menu has
+ * the file work, and the manual has Tab). */
+enum { KR_ALWAYS, KR_PROJECT, KR_TO_PREVIEW, KR_TO_LIST };
+static const struct { const char *text; int key, when; } key_row[] = {
+    { "F1 Help", DK_F1, KR_ALWAYS }, { "Enter Open", DK_ENTER, KR_ALWAYS }, { "F2 Drives", DK_F2, KR_ALWAYS },
+    { "F4 Edit", DK_F4, KR_ALWAYS }, { "F9 Build", DK_F9, KR_PROJECT }, { "F10 Menu", DK_F10, KR_ALWAYS },
+    { "Alt+X Exit", KM_ALT | 'X', KR_ALWAYS }, { "Tab Preview", DK_TAB, KR_TO_PREVIEW }, { "Tab List", DK_TAB, KR_TO_LIST },
+    { "F8 Delete", DK_F8, KR_ALWAYS }, { "F6 Rename", DK_F6, KR_ALWAYS }, { "F7 New folder", DK_F7, KR_ALWAYS },
 };
 #define NKEYROW ((int)(sizeof key_row / sizeof key_row[0]))
 static int key_shown[NKEYROW], nkey_shown;
 
 void ds_paint(void)
 {
-    char p[DS_PATH], spec[160] = "";
-    int i, project;
+    char p[DS_PATH], spec[200] = "";
+    int i, project, scroll;
     ui_bar();
     fill(DESK_TOP, 0, DESK_ROWS, SC, ' ', attr[A_TEXT]);
     panel_draw();
     panel_status();
     project = open_project(p);
-    for (i = nkey_shown = 0; i < NKEYROW; i++)
-        if (!key_row[i].project || project) {
+    scroll = preview_can_scroll();
+    for (i = nkey_shown = 0; i < NKEYROW; i++) {
+        int w = key_row[i].when;
+        if (w == KR_ALWAYS || (w == KR_PROJECT && project) || (w == KR_TO_PREVIEW && scroll && !panel_focus)
+            || (w == KR_TO_LIST && panel_focus)) {
             if (spec[0])
                 strcat(spec, "|");
             strcat(spec, key_row[i].text);
             key_shown[nkey_shown++] = key_row[i].key;
         }
+    }
     ui_keys(spec);
 }
 
-/* A mouse event outside the menus: the key row, or the columns. */
+/* A mouse event outside the menus: the key row, or the columns. The key
+ * row takes a single press only, as the menus and boxes do (UI.C): the
+ * first press of a double one may have closed a menu, and the second is
+ * not meant as a key. */
 static void ds_mouse(void)
 {
     if (mouse.row == ROW_KEYS) {
-        int i = M_PRESSED(mouse.event) ? ui_key_at(mouse.col) : -1;
+        int i = mouse.event == M_PRESS ? ui_key_at(mouse.col) : -1;
         if (i >= 0 && i < nkey_shown)
             ds_key(key_shown[i]);
         return;
@@ -374,6 +385,7 @@ int ds_main(int argc, char **argv)
     scr_init();
     theme_set(0);
     icons_set(cfg_icons);
+    panel_focus = 0;                   /* DS starts in the file list */
     start_folder();
     running = 1;
     while (running)

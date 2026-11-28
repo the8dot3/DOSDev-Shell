@@ -1,8 +1,9 @@
 /* DS - the three columns: the folder above on the left, the folder you
  * are in in the middle, and what is selected on the right. Moving, going
  * in and up, typing to find, the drives (F2), a folder by name, and the
- * mouse over the columns. File work on the shown folder (marks, copy,
- * move, delete) is in WORK.C.
+ * mouse over the columns, and which column has the focus: the file list,
+ * or the preview while it is scrolled. File work on the shown folder
+ * (marks, copy, move, delete) is in WORK.C.
  *
  * A folder is read once, when DS goes to it, and kept sorted in its List;
  * keys only move the cursor, and only the rows on the screen are drawn,
@@ -17,6 +18,8 @@
 
 List mid, left;
 int panel_gen;
+int panel_focus;
+static char focus_path[DS_PATH];       /* the selection the preview got the focus on */
 
 static int nfolders, nfiles;           /* in mid, counted when it is read */
 
@@ -31,10 +34,43 @@ static long find_ms;
 #define LEFT_W 16
 #define MID_W  31
 #define CH_MARK 0x10                   /* the marker on the row you are on */
+/* The frame of the column with the focus: a colour role that differs
+ * from the frames' own in every theme, so the eye finds the active
+ * column at once. SCREEN.C has no role for it, and stays DE's. */
+#define A_ACTIVE A_TYPE
 
 static int list_rows(void)
 {
     return DESK_ROWS - 2;
+}
+
+/* ---- the focus ------------------------------------------------------------------------ */
+/* The preview takes the focus only when it can scroll, and only for the
+ * selection it took it on: when another entry is selected (a press in the
+ * middle column, a folder gone into, a file deleted), the focus is the
+ * list's again. */
+
+static void give_focus(void)
+{
+    const Entry *e = panel_sel();
+    if (!e || !preview_ready(list_rows(), 1) || !preview_can_scroll())
+        return;                        /* nothing to scroll: Tab does nothing */
+    fs_join(mid.dir, e->name, focus_path);
+    panel_focus = 1;
+}
+
+static void check_focus(void)
+{
+    char p[DS_PATH];
+    const Entry *e = panel_sel();
+    if (!panel_focus)
+        return;
+    if (e)
+        fs_join(mid.dir, e->name, p);
+    if (!e || strcmp(p, focus_path))
+        panel_focus = 0;
+    else if (preview_ready(list_rows(), 0) && !preview_can_scroll())
+        panel_focus = 0;               /* read again, and now it fits */
 }
 
 /* ---- the lists ------------------------------------------------------------------------ */
@@ -295,6 +331,8 @@ int panel_mouse(void)
         return 0;
     if (col >= LEFT_W && col < LEFT_W + MID_W) {
         nfind = 0;
+        if (pressed)
+            panel_focus = 0;
         if (mouse.event == M_WHEEL) {
             scroll_by(3 * mouse.wheel);
             return 1;
@@ -335,7 +373,30 @@ int panel_mouse(void)
             panel_select(&mid, name);
         return 1;
     }
-    return 1;                          /* the preview: nothing yet */
+    /* The preview: the wheel scrolls it, 3 lines a step; a press gives it
+     * the focus, when it can scroll; its scroll bar works as the middle
+     * one's, in lines. */
+    {
+        int bar = SC - 1, page = rows > 2 ? rows - 1 : 1;
+        if (mouse.event == M_WHEEL) {
+            if (preview_can_scroll())
+                preview_to(preview_top() + 3 * mouse.wheel);
+            return 1;
+        }
+        if ((!pressed && mouse.event != M_DRAG) || row < 0 || row >= rows || !preview_can_scroll())
+            return 1;
+        if (pressed)
+            give_focus();
+        if (col == bar) {
+            if (pressed && row == 0)
+                preview_to(preview_top() - page);
+            else if (pressed && row == rows - 1)
+                preview_to(preview_top() + page);
+            else if (row > 0 && row < rows - 1)
+                preview_to(rows > 3 ? (int)((long)(row - 1) * (preview_lines() - rows) / (rows - 3)) : 0);
+        }
+        return 1;
+    }
 }
 
 void panel_drive(int letter)
@@ -455,6 +516,17 @@ static void find_key(int k)
 int panel_key(int k)
 {
     int rows = list_rows();
+    if (panel_focus) {
+        /* The preview has the focus: the keys that move scroll it, and
+         * the list's own keys (letters to find, Space, Backspace, Right)
+         * do nothing. Enter, F2 and the rest act as from the list. */
+        if (k == DK_TAB || k == DK_LEFT || k == DK_ESC) {
+            panel_focus = 0;
+            return 1;
+        }
+        if (preview_key(k) || (k >= ' ' && k < 256) || k == DK_BACKSPACE || k == DK_RIGHT)
+            return 1;
+    }
     if (nfind && plat_ms() - find_ms > FIND_MS)
         nfind = 0;
     if (k > ' ' && k < 256) {          /* Space marks (C_MARK): never found */
@@ -470,6 +542,7 @@ int panel_key(int k)
     }
     nfind = 0;
     switch (k) {
+    case DK_TAB: give_focus(); break;
     case DK_UP: panel_move(mid.cur - 1); break;
     case DK_DOWN: panel_move(mid.cur + 1); break;
     case DK_PGUP: panel_move(mid.cur - rows); break;
@@ -548,7 +621,7 @@ static void title(int r, int c, int w, const char *s)
 #define CH_LOWER 0xDC
 #define CH_UPPER 0xDF
 
-static void scroll_bar(int r, int c, int h, const List *l)
+static void scroll_bar(int r, int c, int h, int n, int top)
 {
     int i, rows = h, a = attr[A_SCROLL];
     long span, pos;
@@ -556,9 +629,9 @@ static void scroll_bar(int r, int c, int h, const List *l)
     put(r + h - 1, c, CH_DOWN, a);
     for (i = r + 1; i < r + h - 1; i++)
         put(i, c, ' ', a);
-    if (h > 3 && l->n > rows) {
+    if (h > 3 && n > rows) {
         span = 2L * (h - 2) - 2;       /* the half rows the thumb's top can be at */
-        pos = (span * l->top + (l->n - rows) / 2) / (l->n - rows);
+        pos = (span * top + (n - rows) / 2) / (n - rows);
         if (pos % 2 == 0)
             put(r + 1 + (int)(pos / 2), c, CH_BLOCK, a);
         else {
@@ -568,10 +641,10 @@ static void scroll_bar(int r, int c, int h, const List *l)
     }
 }
 
-/* One column: frame, title and the rows in view. In the middle column a
- * row also has the size and date, and the cursor is the highlight bar;
- * in the left one the cursor is the folder you are in. */
-static void column(List *l, int r, int c, int h, int w, int middle, const char *name)
+/* One column: frame (in colour fa), title and the rows in view. In the
+ * middle column a row also has the size and date, and the cursor is the
+ * highlight bar; in the left one the cursor is the folder you are in. */
+static void column(List *l, int r, int c, int h, int w, int middle, const char *name, int fa)
 {
     int rows = h - 2, iw = w - 2, nw = middle ? iw - 17 : iw - 3, i;
     time_t now = time(NULL);
@@ -579,7 +652,7 @@ static void column(List *l, int r, int c, int h, int w, int middle, const char *
     if (tp)
         tnow = *tp;
     fill(r + 1, c + 1, rows, iw, ' ', attr[A_TEXT]);
-    border(r, c, h, w, attr[A_FRAME], 0);
+    border(r, c, h, w, fa, 0);
     title(r, c, w, name);
     if (l->cur >= l->n)
         l->cur = l->n ? l->n - 1 : 0;
@@ -618,19 +691,25 @@ static void column(List *l, int r, int c, int h, int w, int middle, const char *
         }
     }
     if (l->n > rows)
-        scroll_bar(r + 1, c + w - 1, rows, l);
+        scroll_bar(r + 1, c + w - 1, rows, l->n, l->top);
 }
 
+/* The column with the focus has its frame in A_ACTIVE: the middle one,
+ * or the right one while the preview is scrolled. The preview has a
+ * scroll bar on its right edge when it holds more than fits. */
 void panel_draw(void)
 {
-    int r = DESK_TOP, h = DESK_ROWS, rc = LEFT_W + MID_W, rw = SC - rc;
+    int r = DESK_TOP, h = DESK_ROWS, rc = LEFT_W + MID_W, rw = SC - rc, top, n;
     const Entry *e = panel_sel();
-    column(&left, r, 0, h, LEFT_W, 0, !mid.dir[0] ? "" : left.dir[0] ? left.dir : "Drives");
-    column(&mid, r, LEFT_W, h, MID_W, 1, mid.dir);
+    check_focus();
+    column(&left, r, 0, h, LEFT_W, 0, !mid.dir[0] ? "" : left.dir[0] ? left.dir : "Drives", attr[A_FRAME]);
+    column(&mid, r, LEFT_W, h, MID_W, 1, mid.dir, attr[panel_focus ? A_FRAME : A_ACTIVE]);
     fill(r + 1, rc + 1, h - 2, rw - 2, ' ', attr[A_TEXT]);
-    border(r, rc, h, rw, attr[A_FRAME], 0);
+    border(r, rc, h, rw, attr[panel_focus ? A_ACTIVE : A_FRAME], 0);
     title(r, rc, rw, e ? e->name : "");
     preview_draw(r + 1, rc + 1, h - 2, rw - 2);
+    if (preview_bar(&top, &n))
+        scroll_bar(r + 1, rc + rw - 1, h - 2, n, top);
 }
 
 /* Left: what the selection is, its size in bytes (not for a folder) and

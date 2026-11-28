@@ -11,7 +11,7 @@
 #include <stddef.h>
 
 #define DS_NAME    "DOSDev Shell"
-#define DS_VERSION "0.1"
+#define DS_VERSION "0.2"
 #define DS_PATH    260
 
 /* ---- keys -------------------------------------------------------------- */
@@ -429,6 +429,10 @@ int  panel_visit(const char *path);
  * it, 2 if it asks to open the selection, as Enter: a double press whose
  * first press selected that row. */
 int  panel_mouse(void);
+/* Which column has the focus: the file list (0) or the preview (1). Tab
+ * moves it; the preview takes it only when it can scroll. While it has
+ * it, the keys that move scroll the preview instead. */
+extern int panel_focus;
 extern int panel_gen;                       /* goes up each time a folder is read into the lists */
 void panel_select(List *l, const char *name);   /* the entry called name (any case) selected, if l has one */
 void panel_move(int i);                     /* mid's selection to entry i, or the nearest there is */
@@ -455,6 +459,22 @@ int  panel_carrying(int *move);             /* how many things are carried; *mov
  * columns c to c + w - 1. A file or folder is read when the selection
  * changes to it, not on each draw. */
 void preview_draw(int r, int c, int h, int w);
+/* Reads the selection for a preview of h rows, if what is kept isn't for
+ * it, unless a key is waiting (with force, even then). 1 when what is
+ * kept is the selection's. */
+int  preview_ready(int h, int force);
+/* Scrolling, in lines (a file's lines, or a folder's entries). A preview
+ * can scroll when it holds more than fits; the facts of a program or any
+ * other file never do. The first scroll of a file reads the rest of its
+ * first 64 KB. */
+int  preview_can_scroll(void);
+int  preview_key(int k);                    /* Up, Down, PgUp, PgDn, Home, End: 1 if used */
+void preview_to(int top);                   /* that line at the top, kept between the start and the end */
+int  preview_top(void);
+int  preview_lines(void);                   /* how many lines there are */
+/* For the scroll bar: 1 if there is one, with the top line and the lines
+ * there are (for a file only partly read, more than fit). */
+int  preview_bar(int *top, int *n);
 
 /* ---- opening things: OPEN.C ------------------------------------------------- */
 /* Enter on a file opens it as its kind says (KIND.C): DE edits, a program
