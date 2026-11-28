@@ -231,9 +231,12 @@ void show(int row, int col, int cursor);
 #define S_SYSTEM "\xF0"            /* the mark of the system menu, at the left of the bar */
 
 /* ---- syntax colours: SYNTAX.C (DE's) -------------------------------------- */
-enum { L_TEXT, L_C, L_ASM, L_PASCAL, L_BASIC, L_BATCH, L_MAKE, L_INI, L_COUNT };
+enum { L_TEXT, L_C, L_ASM, L_PASCAL, L_BASIC, L_BATCH, L_MAKE, L_INI, L_CPP, L_COUNT };
 extern const char *const lang_name[L_COUNT];
 int  lang_of(const char *path);
+int  lang_of_text(const char *path, const char *text, long n);   /* ... and a .H's first 4 KB: C or C++ */
+int  lang_family(int lang);                      /* C for C++: languages whose files share names */
+int  ext_is(const char *path, const char *list);   /* list: " C H CPP " */
 int  syn_line(int lang, const char *s, int n, int state, unsigned char *role);
 const char *lang_comment(int lang);
 int  lang_lists(int lang, const char *out[4]);

@@ -21,6 +21,12 @@
  * moving through a folder stays quick. The rest of the 64 KB is read
  * once, the first time the preview is scrolled.
  *
+ * Colours are DE's (SYNTAX.C). The language is DE's choice too: by the
+ * name, and for a .H, by its first 4 KB (lang_of_text: a .H with C++ in
+ * them is C++). fs_load reads 4 KB at a time, so even the first, short
+ * read has those 4 KB (or the whole of a smaller file), and the choice is
+ * the one DE makes. It is made again each time the file is read.
+ *
  * Scrolling. What the preview shows is a list of lines, and top is the
  * first one in view: a file's lines (and, for a file longer than 64 KB, a
  * last note that says so), or a folder's entries (a project's facts
@@ -48,6 +54,7 @@ static struct {
     long size, mtime;
     unsigned char attr;
     int kind, what;                    /* K_ kind; P_ what is shown */
+    int lang;                          /* P_TEXT: its L_ language, for the colours */
     char *buf;                         /* P_TEXT: the start of the file */
     long n;
     int lines, all;                    /* read for this many lines; all: there is no more to read */
@@ -58,7 +65,8 @@ static struct {
      * the syntax state each line starts in, known for the first nstate
      * lines: the colours of a line depend on the lines above it (a
      * comment that began earlier), so they are worked out from the top,
-     * once, as far as the preview has been scrolled. */
+     * once, as far as the preview has been scrolled. A state is one byte,
+     * as in DE: a C++ raw string's states go up to 255. */
     long *start;
     unsigned char *state;
     int nl, nstate;
@@ -159,6 +167,7 @@ static void read_text(const char *path, int lines)
             pv.binary = 1;
             return;
         }
+    pv.lang = lang_of_text(path, pv.buf, pv.n);
     /* fs_load stops early only once it has the lines it was asked for */
     for (i = 0; i < pv.n; i++)
         if (pv.buf[i] == '\n')
@@ -305,7 +314,7 @@ static int state_at(int i, int lang)
 static void draw_text(int r, int c, int h, int w)
 {
     char note[4][64];
-    int lang = lang_of(pv.path), row, i = pv.top, state = 0, nnote = pv.capped ? note_lines(w, note, 4) : 0;
+    int lang = pv.lang, row, i = pv.top, state = 0, nnote = pv.capped ? note_lines(w, note, 4) : 0;
     if (i < pv.nl)
         state = state_at(i, lang);
     for (row = 0; row < h && i < pv.nl; row++, i++) {

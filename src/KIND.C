@@ -38,7 +38,10 @@ static int ext_in(const char *ext, const char *list)
     return 0;
 }
 
-#define SOURCE_EXTS " C H CPP HPP ASM INC S PAS PP BAS MAK "
+/* C++'s are DE's (SYNTAX.C's lang_of): CPP CXX CC HPP HH HXX. */
+#define CPP_EXTS    " CPP CXX CC "
+#define HPP_EXTS    " HPP HH HXX "
+#define SOURCE_EXTS " C H CPP CXX CC HPP HH HXX ASM INC S PAS PP BAS MAK "
 #define TEXT_EXTS   " TXT INI CFG LOG LSM MD DIZ NFO CONF ME "
 
 int kind_of(const char *dir, const Entry *e)
@@ -80,9 +83,9 @@ const char *kind_name(int kind, const char *name)
             return "Makefile";
         if (ext_in(ext, " H "))
             return "C header";
-        if (ext_in(ext, " CPP "))
+        if (ext_in(ext, CPP_EXTS))
             return "C++ source";
-        if (ext_in(ext, " HPP "))
+        if (ext_in(ext, HPP_EXTS))
             return "C++ header";
         if (ext_in(ext, " ASM INC S "))
             return "Assembly source";

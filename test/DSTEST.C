@@ -958,6 +958,10 @@ static void test_kinds(void)
         { "D:\\PROJ", "util.h", 0, K_SOURCE, "C header", "Enter opens it in DE" },
         { "D:\\PROJ", "VIEW.CPP", 0, K_SOURCE, "C++ source", "Enter opens it in DE" },
         { "D:\\PROJ", "view.hpp", 0, K_SOURCE, "C++ header", "Enter opens it in DE" },
+        { "D:\\PROJ", "shape.cxx", 0, K_SOURCE, "C++ source", "Enter opens it in DE" },
+        { "D:\\PROJ", "SHAPE.CC", 0, K_SOURCE, "C++ source", "Enter opens it in DE" },
+        { "D:\\PROJ", "shape.hh", 0, K_SOURCE, "C++ header", "Enter opens it in DE" },
+        { "D:\\PROJ", "SHAPE.HXX", 0, K_SOURCE, "C++ header", "Enter opens it in DE" },
         { "D:\\PROJ", "BOOT.ASM", 0, K_SOURCE, "Assembly source", "Enter opens it in DE" },
         { "D:\\PROJ", "macros.inc", 0, K_SOURCE, "Assembly source", "Enter opens it in DE" },
         { "D:\\PROJ", "start.s", 0, K_SOURCE, "Assembly source", "Enter opens it in DE" },
@@ -2263,6 +2267,131 @@ static void test_preview_scroll(void)
 
 /* With a menu open, a double click on the key row: the first press closes
  * the menu; the second (a double press) must not run the key. */
+/* C++ in the preview, as DE colours it (SYNTAX.C is DE's): a .CPP's
+ * words, a raw string over lines, and a .H that is really C++. */
+static void make_cpp(void)
+{
+    char s[64];
+    FILE *f;
+    int i;
+    mkdir(at("D/CPP"), 0755);
+    make_text("D/CPP/PLAIN.C", "class x;\ntemplate y;\n", 0, 0);
+    make_text("D/CPP/SHAPE.H", "/* SHAPE.H */\nclass Shape {\n    virtual int area() const;\n};\n", 0, 0);
+    make_text("D/CPP/UTIL.H", "/* UTIL.H */\nstruct s { int class; };\nusing x;\n", 0, 0);
+    make_text("D/CPP/VIEW.CPP", "class View;\ntemplate <class T> T f(T a);\n", 0, 0);
+    /* LATE.H: C++ only on line 300, far below the first screenful but in
+     * its first 4 KB; the file is longer than 4 KB */
+    f = fopen(at("D/CPP/LATE.H"), "wb");
+    for (i = 1; f && i <= 700; i++)
+        fputs(i == 1 ? "using count = int;\n" : i == 300 ? "class Late {};\n" : "int x;\n", f);
+    if (f)
+        fclose(f);
+    /* FAR.H: C++ only after its first 4 KB, so it is C, as in DE */
+    f = fopen(at("D/CPP/FAR.H"), "wb");
+    for (i = 1; f && i <= 700; i++)
+        fputs(i == 1 ? "using count = int;\n" : i == 700 ? "class Far {};\n" : "int x;\n", f);
+    if (f)
+        fclose(f);
+    /* RAW.CPP: a raw string from line 1 to line 60, then code */
+    f = fopen(at("D/CPP/RAW.CPP"), "wb");
+    for (i = 1; f && i <= 80; i++) {
+        if (i == 1) fputs("auto s = R\"x(first\n", f);
+        else if (i == 30) fputs("/* no comment )\" no end\n", f);
+        else if (i == 60) fputs("last)x\"; int after;\n", f);
+        else if (i < 60) {
+            snprintf(s, sizeof s, "inside %03d\n", i);
+            fputs(s, f);
+        } else {
+            snprintf(s, sizeof s, "int v%03d;\n", i);
+            fputs(s, f);
+        }
+    }
+    if (f)
+        fclose(f);
+}
+
+/* Are columns from to to-1 of preview row r in the role's colour? */
+static int pv_attr(int r, int from, int to, int role)
+{
+    int c;
+    for (c = from; c < to; c++)
+        if (attr_at(r, PV_COL + c) != attr[role])
+            return 0;
+    return 1;
+}
+
+static void test_preview_cpp(void)
+{
+    char script[400];
+    int i, ok;
+    puts("C++ in the preview");
+    make_cpp();
+    reset();
+    start_in("D/CPP", "vi<Alt-X>");
+    CHECK(!strcmp(sel_name(), "VIEW.CPP") && !strcmp(pv_row(2), "class View;") && pv_attr(2, 0, 5, A_KEYWORD)
+          && pv_attr(2, 6, 10, A_TEXT), "a .CPP file: class is a keyword");
+    CHECK(!strcmp(pv_row(3), "template <class T> T f(T a);") && pv_attr(3, 0, 8, A_KEYWORD) && pv_attr(3, 10, 15, A_KEYWORD),
+          "...and so is template");
+    reset();
+    start_in("D/CPP", "pl<Alt-X>");
+    CHECK(!strcmp(sel_name(), "PLAIN.C") && !strcmp(pv_row(2), "class x;") && pv_attr(2, 0, 5, A_TEXT)
+          && pv_attr(3, 0, 8, A_TEXT), "a .C file: class and template are not keywords");
+    reset();
+    start_in("D/CPP", "sh<Alt-X>");
+    CHECK(!strcmp(sel_name(), "SHAPE.H") && !strcmp(pv_row(3), "class Shape {") && pv_attr(3, 0, 5, A_KEYWORD)
+          && pv_attr(4, 4, 11, A_KEYWORD), "a .H file with class at a line's start is C++: class and virtual are keywords");
+    reset();
+    start_in("D/CPP", "ut<Alt-X>");
+    CHECK(!strcmp(sel_name(), "UTIL.H") && !strcmp(pv_row(3), "struct s { int class; };") && pv_attr(3, 15, 20, A_TEXT)
+          && pv_attr(4, 0, 5, A_TEXT), "...a .H with class only further on in a line is C");
+    reset();
+    start_in("D/CPP", "la<Alt-X>");
+    CHECK(!strcmp(sel_name(), "LATE.H") && !strcmp(pv_row(2), "using count = int;") && pv_attr(2, 0, 5, A_KEYWORD),
+          "...a .H whose C++ is below the first screenful, in its first 4 KB, is C++ from the start");
+    reset();
+    start_in("D/CPP", "la<Tab><End><Home><Alt-X>");
+    CHECK(!strcmp(pv_row(2), "using count = int;") && pv_attr(2, 0, 5, A_KEYWORD), "...and still C++ once all of it is read");
+    reset();
+    start_in("D/CPP", "fa<Alt-X>");
+    CHECK(!strcmp(sel_name(), "FAR.H") && pv_attr(2, 0, 5, A_TEXT), "...a .H whose C++ is after its first 4 KB is C, as in DE");
+    reset();
+    start_in("D/CPP", "fa<Tab><End><Alt-X>");
+    CHECK(!strcmp(pv_row(21), "class Far {};") && pv_attr(21, 0, 5, A_TEXT), "...also when scrolled to it");
+
+    /* a raw string over lines */
+    reset();
+    start_in("D/CPP", "ra<Alt-X>");
+    CHECK(!strcmp(sel_name(), "RAW.CPP") && !strcmp(pv_row(2), "auto s = R\"x(first") && pv_attr(2, 0, 4, A_KEYWORD)
+          && pv_attr(2, 9, 18, A_STRING), "a raw string: its first line from R\"x( on is a string");
+    for (i = 3, ok = 1; i <= 21; i++)
+        if (!pv_attr(i, 0, 10, A_STRING))
+            ok = 0;
+    CHECK(ok && !strcmp(pv_row(21), "inside 020"), "...and every line after it in view");
+    reset();
+    strcpy(script, "ra<Tab>");
+    for (i = 0; i < 28; i++)
+        strcat(script, "<Down>");
+    strcat(script, "<Alt-X>");
+    start_in("D/CPP", script);
+    CHECK(!strcmp(pv_row(2), "inside 029") && !strcmp(pv_row(3), "/* no comment )\" no end")
+          && pv_attr(2, 0, 10, A_STRING) && pv_attr(3, 0, 23, A_STRING),
+          "scrolled past its start, the lines are still a string, a /* and a )\" in it too");
+    reset();
+    start_in("D/CPP", "ra<Tab><PgDn><PgDn><PgDn><Alt-X>");
+    for (i = 2, ok = -1; i <= 21; i++)
+        if (!strcmp(pv_row(i), "last)x\"; int after;"))
+            ok = i;
+    CHECK(ok > 2 && pv_attr(ok, 0, 7, A_STRING) && pv_attr(ok, 9, 12, A_TYPE) && pv_attr(ok - 1, 0, 10, A_STRING)
+          && pv_attr(ok + 1, 0, 3, A_TYPE), "...it ends at )x\", and the code after it is code");
+    reset();
+    strcpy(script, "ra<Tab><End>");
+    for (i = 0; i < 40; i++)
+        strcat(script, "<Up>");
+    strcat(script, "<Alt-X>");
+    start_in("D/CPP", script);
+    CHECK(!strcmp(pv_row(2), "inside 021") && pv_attr(2, 0, 10, A_STRING), "...and after End and back up, too");
+}
+
 static void test_key_row_double(void)
 {
     int i;
@@ -4295,6 +4424,7 @@ int main(int argc, char **argv)
     test_double();
     test_mouse();
     test_preview_scroll();
+    test_preview_cpp();
     test_key_row_double();
     test_manual();
     test_ops_copy();
