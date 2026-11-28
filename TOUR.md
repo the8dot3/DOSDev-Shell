@@ -1,16 +1,18 @@
-# A tour of DS 0.2
+# A tour of DS 0.2.1
 
 This tour is for reading beside the source. It explains what each part of
 DS does, how it does it, and why it is done that way. Where a decision came
 from a review of the code, the tour says so, because those are often the
 best lessons: the first design looked right and was not.
 
-Every file and line number in this tour is as of commit `bc52713` (DS
-0.2) on the branch `claude/charming-turing-ul7ctz`. The first version of
-the tour described DS 0.1 at `6699472`; this one adds the preview that
-scrolls (chapter 3.5), the new names in `WORK.C`, and what 0.2 fixed
-(chapter 7). If the code changes later, the
-line numbers drift, but the function names stay useful: search for them.
+Every file and line number in this tour is as of commit `1ef0a66` (DS
+0.2.1) on the branch `claude/charming-turing-ul7ctz`. The first version of
+the tour described DS 0.1 at `6699472`; the second, DS 0.2 at `bc52713`,
+added the preview that scrolls (chapter 3.5), the new names in `WORK.C`,
+and what 0.2 fixed (chapter 7). This one adds what 0.2.1 changed: DE
+0.7's `SCREEN.C` and `SYNTAX.C`, so the preview colours C++ as DE does
+(chapters 0 and 3.5). If the code changes later, the line numbers drift,
+but the function names stay useful: search for them.
 
 A word in **bold** the first time it appears is explained there, or in the
 glossary at the end (section 6).
@@ -69,7 +71,12 @@ built and tested on Linux.
 
 DS came from DE, the DOSDev Editor: `SCREEN.C` and `SYNTAX.C` are DE's
 files, byte for byte, and `DOS.C`, `UI.C` and the tests began as copies of
-DE's. `SHARED.md` lists exactly what came from where.
+DE's. Since DS 0.2.1 the two shared files are DE 0.7's (DE's commit
+`c328330`), in which C++ is a language of its own. `DE.H` is one line that
+includes `DS.H`, and `DS.H` declares what those two files need, as their
+first comment lists; for DE 0.7 that meant `L_CPP` and three more
+functions (`src/DS.H:234-239`). The others are forks of DE's files as they
+were when DS began. `SHARED.md` lists exactly what came from where.
 
 ---
 
@@ -79,25 +86,25 @@ DE's. `SHARED.md` lists exactly what came from where.
 
 | File | Lines | Responsibility |
 | --- | ---: | --- |
-| `src/DS.H` | 504 | Every shared declaration: keys, the mouse, the platform's calls, the screen, the types (`Entry`, `List`, `OpsAsk`, `OpsResult`), and one comment per call saying what it promises. Read this first. |
+| `src/DS.H` | 507 | Every shared declaration: keys, the mouse, the platform's calls, the screen, the types (`Entry`, `List`, `OpsAsk`, `OpsResult`), and one comment per call saying what it promises. Read this first. |
 | `src/DE.H` | 1 | `#include "DS.H"`, so DE's two files compile unchanged. |
 | `src/MAIN.C` | 416 | Start, the main loop, the table of commands (`do_command`), the keys beside the menu items, crash handling, and small helpers (`xrealloc`, `commas`, `mouse_press`). |
 | `src/DOS.C` | 987 | The only file that knows about DOS: the BIOS screen and keyboard, the mouse driver, the colour registers, the font, 50 lines, running programs, reading folders, DOS's critical-error handler. |
 | `src/SCREEN.C` | 241 | DE's. The screen as an array of cells in memory, the drawing calls (`put`, `text`, `fill`, `box`), and the colour themes. |
-| `src/SYNTAX.C` | 717 | DE's. Syntax colours for C, assembly, Pascal, BASIC, batch, make and .ini, a line at a time. DS uses it in the preview. |
+| `src/SYNTAX.C` | 1001 | DE 0.7's. Syntax colours for C, C++, assembly, Pascal, BASIC, batch, make and .ini, a line at a time, and which language a file is (`lang_of`, and `lang_of_text` for a `.H`). DS uses it in the preview. |
 | `src/FS.C` | 357 | Paths, reading and sorting a folder, reading the start of a file, the one `.ini` reader, and thin wrappers over C's file calls for the file work. |
 | `src/PANEL.C` | 764 | The three columns: the two `List`s, going in and up, type to find, the drives list, the mouse over the columns, which column has the focus, drawing them, and the status row. |
-| `src/KIND.C` | 148 | What a file is, from its name: its kind, what DS calls it, what Enter does, its colour. |
-| `src/PREVIEW.C` | 517 | The right column's contents, the cache that keeps it from reading the disk on every draw, and scrolling it. |
+| `src/KIND.C` | 151 | What a file is, from its name: its kind, what DS calls it, what Enter does, its colour. |
+| `src/PREVIEW.C` | 526 | The right column's contents, the cache that keeps it from reading the disk on every draw, and scrolling it. |
 | `src/OPEN.C` | 233 | Enter on a file, F4 (DE), F9 (build), File > Run, the DOS prompt, and leaving DOS in the shown folder. |
 | `src/UI.C` | 810 | The menu bar and menus, the status and key rows, message boxes and questions, the progress line, a short list, a line to type, the manual viewer. |
 | `src/WORK.C` | 462 | File work's talking side: marks, carrying, the questions, the reports, paste, delete, rename, new folder. |
 | `src/OPS.C` | 1026 | File work's doing side, with no screen code: copy, move, delete, rename, new folder, and all the safety rules. |
 | `src/ICONS.C` | 338 | The icon pictures, which character codes carry them, and `icon_put`. |
 | `src/CONFIG.C` | 188 | `DS.INI`: read at start, written when a View setting changes. |
-| `src/MANUAL.H` | 418 | `DS.TXT` as C strings, made by `make`. Never edit it by hand. |
+| `src/MANUAL.H` | 421 | `DS.TXT` as C strings, made by `make`. Never edit it by hand. |
 | `test/HOSTPLAT.C` | 406 | A stand-in for `DOS.C` on Linux: scripted keys, a remembered screen, drives that are folders. |
-| `test/DSTEST.C` | 4323 | 701 checks, in one section per part of DS. |
+| `test/DSTEST.C` | 4453 | 719 checks, in one section per part of DS. |
 | `test/run.sh`, `Makefile` | | How the tests and DS are built. |
 
 ### How they depend on each other
@@ -496,7 +503,7 @@ programs share one tested implementation (`test/shared.sh` checks).
 **The problem.** Show a folder of any size, with the folder above it, and
 move through thousands of entries with no delay.
 
-**How: the List.** `src/DS.H:410`:
+**How: the List.** `src/DS.H:413`:
 
 ```c
 typedef struct { char dir[DS_PATH]; Entry *e; int n, cur, top; unsigned char *mark, *kind; } List;
@@ -560,7 +567,7 @@ edge (`x + iw - strlen(s)`, line 708). The test harness writes the same
 numbers down as screen columns: name at 20-31, size at 33-37, date at
 40-45 (`test/DSTEST.C:562-564`).
 
-Vertically (`src/DS.H:244-250`): row 0 is the bar, the last row the keys,
+Vertically (`src/DS.H:247-253`): row 0 is the bar, the last row the keys,
 the one above it the status row, and the desktop the `SR − 3` rows
 between. A column's frame takes the desktop's height, and its list has two
 rows fewer (`list_rows`, `src/PANEL.C:43-46`):
@@ -611,7 +618,7 @@ rounds to the nearest whole number instead of down. An even `pos` is a
 whole cell (`pos/2` cells down the track); an odd one straddles two.
 
 A worked example from the tests (`test_scroll_halves`,
-`test/DSTEST.C:4089`): the folder BIG has `n = 5000`, the list has
+`test/DSTEST.C:4218`): the folder BIG has `n = 5000`, the list has
 `rows = 20`, so the track is 18 cells and `span = 2 · 18 − 2 = 34`. After
 eight PgDn, `cur = 160` and `top = 141`:
 
@@ -724,11 +731,11 @@ second name for A: and asks you to swap disks.
 **The problem.** Say what each file is, what Enter will do with it, and
 show its inside on the right, without making the keys slow.
 
-**How: kinds.** `kind_of` (`src/KIND.C:44-65`) decides from the name
+**How: kinds.** `kind_of` (`src/KIND.C:47-68`) decides from the name
 alone, except for one disk check: a folder holding `project.ini` is a
 DOSDev project. The extension lists are strings with a space on each
-side of every entry, `" C H CPP HPP ASM INC S PAS PP BAS MAK "`
-(`src/KIND.C:41`), and `ext_in` (`src/KIND.C:23-39`) looks for the
+side of every entry, `" C H CPP CXX CC HPP HH HXX ASM INC S PAS PP BAS MAK "`
+(`src/KIND.C:44`; the C++ extensions are DE's, since 0.2.1), and `ext_in` (`src/KIND.C:23-39`) looks for the
 extension with a space before and after it, so `C` does not match inside
 `CPP`. An extension that holds a space matches nothing (a fix in 0.2,
 chapter 7.3). The kind then answers three questions in three small `switch`es:
@@ -742,11 +749,11 @@ when the number of digits still to come is a multiple of 3:
 `(n − 1 − i) % 3 == 0`.
 
 **How: the preview and its cache.** `preview_draw`
-(`src/PREVIEW.C:499-517`) shows one of four things: a file's lines, in
+(`src/PREVIEW.C:508-526`) shows one of four things: a file's lines, in
 syntax colours; a folder's entries; a project's `name`, `output` and
 `template`, then its entries; or the facts (kind, size, date, attributes).
-What it read is kept in one static struct, `pv` (`src/PREVIEW.C:44-70`),
-and is used again as long as `kept` (`src/PREVIEW.C:98-103`) says it is
+What it read is kept in one static struct, `pv` (`src/PREVIEW.C:50-78`),
+and is used again as long as `kept` (`src/PREVIEW.C:106-111`) says it is
 still the same thing:
 
 ```c
@@ -766,24 +773,24 @@ This matters because DS draws a lot. Every dialog and menu draws the whole
 of DS beneath itself on every key (3.7). Without the cache, each of those
 draws would read the file again. A test counts it: drawing the same
 selection under a dialog, twice, reads the file once
-(`test_preview_limits`, `test/DSTEST.C:1084-1085`).
+(`test_preview_limits`, `test/DSTEST.C:1088-1089`).
 
-**How: reading a new selection.** `load` (`src/PREVIEW.C:179-207`) calls
-`read_text` (`src/PREVIEW.C:143-177`), which asks `fs_load`
+**How: reading a new selection.** `load` (`src/PREVIEW.C:188-216`) calls
+`read_text` (`src/PREVIEW.C:151-186`), which asks `fs_load`
 (`src/FS.C:140-164`) for at most `PV_MAX`, 65,536 bytes
-(`src/PREVIEW.C:35`), and only for as many lines as the column has rows.
+(`src/PREVIEW.C:41`), and only for as many lines as the column has rows.
 `fs_load` reads in 4,096-byte pieces and stops as soon as it has that many
 line ends. A normal source file costs one piece. A one-megabyte file with
 no line ends costs exactly 64 KB, never the whole file; a test checks
-that exactly 65,536 bytes are read (`test/DSTEST.C:1076-1079`). Two more
+that exactly 65,536 bytes are read (`test/DSTEST.C:1080-1083`). Two more
 rules in `read_text`: a zero byte in the first 512 bytes means "not text"
-(`PV_TEXT`, lines 36 and 157-161), and byte 1Ah, DOS's old end-of-text
-mark, ends the text (lines 168-174). Then `index_lines`
-(`src/PREVIEW.C:119-139`) records where each line starts, in `pv.start`.
+(`PV_TEXT`, lines 42 and 165-169), and byte 1Ah, DOS's old end-of-text
+mark, ends the text (lines 177-183). Then `index_lines`
+(`src/PREVIEW.C:127-147`) records where each line starts, in `pv.start`.
 
 **How: never holding up keys.** If the selection changed and a key is
 already waiting, the preview is not read at all; the column stays blank
-until the keys stop (`preview_ready`, `src/PREVIEW.C:424-428`):
+until the keys stop (`preview_ready`, `src/PREVIEW.C:433-437`):
 
 ```c
     if (!kept(path, e, h)) {
@@ -802,11 +809,42 @@ One ruling worth knowing: batch files are previewed as text, though the
 brief listed only source and text, because their lines are what you want
 to see when choosing between Run and Edit (`ledger.md`, Task 3).
 
-`draw_text` (`src/PREVIEW.C:305-332`) expands a tab to the next multiple
+`draw_text` (`src/PREVIEW.C:314-341`) expands a tab to the next multiple
 of 4 columns: a tab at column `x` becomes `4 − x mod 4` spaces. It colours
 each line with `syn_line` from `SYNTAX.C`, which takes the state at the
 start of the line (inside a comment or not) and returns the state at its
 end, so a comment that spans lines stays coloured.
+
+**How: which language (new in 0.2.1).** The colours depend on the
+language, and DS takes DE's choice so that a file looks the same in both.
+For most files the name decides (`lang_of`: `.CPP` and the other C++
+extensions are C++, `.C` is C). A `.H` can be either, so DE 0.7 looks at
+its text: `lang_of_text` calls it C++ when a line in its first 4 KB starts
+with `class`, `namespace`, `template <` or `#include <name>` with no dot,
+outside a comment. `read_text` asks it once the file is read
+(`src/PREVIEW.C:170`) and keeps the answer in `pv.lang`, which `draw_text`
+and `state_at` use (`src/PREVIEW.C:317`). The preview reads only the start
+of a file at first, so is the start enough? It is: `fs_load` reads in
+4,096-byte pieces and only then checks for line ends, so even the first
+read holds the first 4 KB, or the whole of a smaller file, and the choice
+is the one DE makes from the whole file. It is made again whenever the
+file is read again (on the first scroll, or after Ctrl+R), from the same
+first 4 KB. A test (`test_preview_cpp`, `test/DSTEST.C:2323`) shows both
+edges: a `.H` longer than 4 KB with `class` on line 300 is C++ from its
+first screen, and one with `class` only after its first 4 KB stays C.
+The choice is made before a 1Ah byte cuts the text, as DE's `buf_load`
+also looks at the bytes as they are on the disk.
+
+**How: C++ raw strings.** C++ has strings that run over lines,
+`R"x( ... )x"`, ended only by `)` and the same delimiter (`x` here). DE
+0.7's `syn_line` gives each delimiter its own state number, from 4
+(`S_RAW`) up to 255, so a line's state says not only "inside a raw string"
+but which one. That is why `pv.state` must hold a whole byte, as it
+already did (`unsigned char`, `src/PREVIEW.C:71`), and why nothing in
+`PREVIEW.C` may assume a state is small: it never does, it only stores
+and passes them back. The numbers are kept in a table inside `SYNTAX.C`
+for as long as DS runs, so a state means the same on every line, and the
+kept states stay right while the preview is scrolled.
 
 #### Scrolling the preview (new in 0.2)
 
@@ -815,10 +853,10 @@ more. In 0.2 you can scroll it, without the keys that move the file list
 getting new meanings, and without making the list slower.
 
 **How: the focus.** `panel_focus` (`src/PANEL.C:21`, declared in
-`src/DS.H:431-434`) says which column gets the moving keys: 0 the file
+`src/DS.H:434-437`) says which column gets the moving keys: 0 the file
 list, 1 the preview. Tab gives the preview the focus through `give_focus`
 (`src/PANEL.C:54-62`), but only when it can scroll, that is when it holds
-more than fits (`preview_can_scroll`, `src/PREVIEW.C:446-449`); the facts
+more than fits (`preview_can_scroll`, `src/PREVIEW.C:455-458`); the facts
 of a program never do, and on them Tab does nothing. `give_focus` remembers
 the path of the selection it was given on, in `focus_path`, and clears the
 find text. While the preview has the focus, the top of `panel_key`
@@ -840,7 +878,7 @@ find text. While the preview has the focus, the top of `panel_key`
 ```
 
 Tab, Left and Esc give the focus back. `preview_key`
-(`src/PREVIEW.C:484-497`) takes Up, Down, PgUp, PgDn, Home and End. The
+(`src/PREVIEW.C:493-506`) takes Up, Down, PgUp, PgDn, Home and End. The
 list's own keys (letters, Space, Backspace, Right) are swallowed, since
 each would change the selection or the folder, which the design keeps to
 the list (`ds-0.2-report.md`, "Where I differed"). Every other key falls
@@ -849,9 +887,9 @@ through, so Enter, F4, the menus and Alt+X work as from the list.
 **How: scrolling by lines.** What the preview shows is a list of lines,
 and `pv.top` is the first in view. For a file the lines are its lines
 (found by `index_lines`); for a folder, its entries, with a project's facts
-as its first lines, so they scroll away (`total`, `src/PREVIEW.C:255-264`).
-`preview_to` (`src/PREVIEW.C:473-482`) moves `top` and keeps it between 0
-and `max_top` (`src/PREVIEW.C:267-271`), which is `total − rows`: at the
+as its first lines, so they scroll away (`total`, `src/PREVIEW.C:264-273`).
+`preview_to` (`src/PREVIEW.C:482-491`) moves `top` and keeps it between 0
+and `max_top` (`src/PREVIEW.C:276-280`), which is `total − rows`: at the
 end, the last line is on the last row. PgUp and PgDn move a screen less
 one line (`page = ph − 1`), so one line of the old view stays as a
 landmark. End asks for line `PV_MAX × 2`, past any possible end, and lets
@@ -860,16 +898,16 @@ the clamp stop it.
 **How: reading more only when asked.** A new selection is still read only
 for its first screen, exactly as in 0.1, so moving through a folder costs
 the same. The first scroll that moves down calls `read_all`
-(`src/PREVIEW.C:210-217`), which reads all of the first 64 KB, once
+(`src/PREVIEW.C:219-226`), which reads all of the first 64 KB, once
 (`preview_to`, `if (top > 0) read_all();`). The tests count it: Tab alone
 reads nothing, the first scroll reads 65,536 more bytes once, and more
-scrolling reads nothing (`test/DSTEST.C:2094-2104`). The implementer read
+scrolling reads nothing (`test/DSTEST.C:2098-2108`). The implementer read
 all 64 KB at once rather than a piece at a time because the scroll bar
 needs the number of lines, and End and the track need all of them
 (`ds-0.2-report.md`). A file longer than 64 KB ends with a note,
 `PV_NOTE`, "(the first 64 KB; F4 opens it all in DE)"
-(`src/PREVIEW.C:39`), wrapped to the column by `note_lines`
-(`src/PREVIEW.C:223-245`).
+(`src/PREVIEW.C:45`), wrapped to the column by `note_lines`
+(`src/PREVIEW.C:232-254`).
 
 **How: colours when scrolled.** A line's colours depend on the lines
 above it: line 31 is grey if a comment began on line 30. Starting the
@@ -877,7 +915,7 @@ colouring at the top of the view would get that wrong; starting at the
 top of the file on every draw would be slow. So `pv.state` keeps, for each
 line, the syntax state it starts in, worked out from the top only as far
 as the view has gone, and never again (`state_at`,
-`src/PREVIEW.C:294-302`):
+`src/PREVIEW.C:303-311`):
 
 ```c
 static int state_at(int i, int lang)
@@ -892,7 +930,7 @@ static int state_at(int i, int lang)
 ```
 
 `draw_text` also stores the state of each line it draws, as it goes
-(`src/PREVIEW.C:315-316`). This is the same idea as a prefix sum in
+(`src/PREVIEW.C:324-325`). This is the same idea as a prefix sum in
 mathematics: each value depends on the one before, so you keep them all
 once computed, and any later question is a lookup. Scrolling back costs
 nothing. The cost is memory: on DOS about 5 bytes a line (a 4-byte `long` start and a
@@ -906,7 +944,7 @@ nothing (`panel_mouse`, `src/PANEL.C:390-413`). A press in the preview
 gives it the focus (if it can scroll), and a press in the middle column
 gives it back. The preview's scroll bar is drawn on the right column's
 right edge by the same `scroll_bar` as the list's (3.3), when
-`preview_bar` (`src/PREVIEW.C:451-458`) says there is one, and its arrows
+`preview_bar` (`src/PREVIEW.C:460-467`) says there is one, and its arrows
 and track work as the list's, in lines.
 
 **How: the focus cue.** The column with the focus has a double frame
@@ -952,13 +990,13 @@ It is called at the top of `panel_key` and of `panel_mouse`, and from
 `check_focus` at each draw (`src/PANEL.C:82-87`), which also drops the
 focus when the same file, read again, now fits. The tests replay the
 reviewer's keys with all of them waiting (`t_batch = 1`,
-`test/DSTEST.C:2202-2213`). The general lesson: a rule that must hold
+`test/DSTEST.C:2206-2217`). The general lesson: a rule that must hold
 before each event belongs where the events arrive, not where the screen is
 drawn, because the screen is not drawn after every event.
 
 **Keeping the place.** A new selection starts at its top (`forget` sets
 `pv.top = 0`). The same file read again, after DE or Ctrl+R, keeps its
-place, clamped if it got shorter (`src/PREVIEW.C:429-433` and `509-510`);
+place, clamped if it got shorter (`src/PREVIEW.C:438-442` and `518-519`);
 tests for both clamps came from the review (`ds-0.2-findings-1.md` item 3).
 
 ### 3.6 Opening things and running programs
@@ -1140,7 +1178,7 @@ added the counter (`final-fix-report.md` item 2b). One case was left in
 0.1 by a ruling: the key row still took a double press. In 0.2, `ds_mouse`
 acts on `M_PRESS` only too (`src/MAIN.C:298`), so with a menu open a
 double click on a key-row item closes the menu and runs nothing
-(`test_key_row_double`, `test/DSTEST.C:2266`).
+(`test_key_row_double`, `test/DSTEST.C:2395`).
 
 Other mouse details: the driver counts 8 units per text cell in both
 directions, so a cell is `x / 8`, `y / 8` (`src/DOS.C:644-645`); at 50
@@ -1163,7 +1201,7 @@ and what DS reports afterwards is true.
 
 **How: two files, one interface.** `OPS.C` has no screen code. When it
 needs an answer it calls a function the caller gave it, through a struct
-of function pointers (`src/DS.H:311-320`):
+of function pointers (`src/DS.H:314-323`):
 
 ```c
 typedef struct {
@@ -1178,7 +1216,7 @@ typedef struct {
 
 `WORK.C` fills it with functions that show boxes (`asker`,
 `src/WORK.C:178`); the tests fill it with functions that answer from a
-script (`test/DSTEST.C:2478`). The engine cannot tell the difference,
+script (`test/DSTEST.C:2607`). The engine cannot tell the difference,
 which is why every safety rule can be tested on real folders without a
 screen. If a callback is missing, the answer is Stop
 (`ask`, `src/OPS.C:153-164`).
@@ -1361,7 +1399,7 @@ no longer exist, runs the engine, reads the folder again, and reports.
 `WORK.C` was split out of `PANEL.C` by the final review, because
 `PANEL.C` did two jobs (`final-findings.md` item 10). In 0.1 its
 functions kept their old `panel_...` names; in 0.2 they are `work_mark`,
-`work_pick`, `work_paste`, `work_delete` and so on (`src/DS.H:445-454`),
+`work_pick`, `work_paste`, `work_delete` and so on (`src/DS.H:448-457`),
 so a name says which file it lives in. The 0.1 records in
 `docs/superpowers/records/` keep the old names, as history.
 
@@ -1448,9 +1486,9 @@ DS never draws (B5h-B9h, BDh, BEh) and D5h; for those the ninth column is
 blank, or (for D5h) a copy of an eighth column that every picture leaves
 blank. Either way there is a gap before the name. A test checks that each
 left half is in C0h-DFh and each right half's last column is blank
-(`test/DSTEST.C:3909-3923`; since 0.2 also for the 8-row pictures,
-lines 3924-3936), and another scans every kind of screen DS
-draws for an icon code anywhere but in an icon (`scan_snap`, line 3866).
+(`test/DSTEST.C:4038-4052`; since 0.2 also for the 8-row pictures,
+lines 4053-4065), and another scans every kind of screen DS
+draws for an icon code anywhere but in an icon (`scan_snap`, line 3995).
 
 Since an icon code could also appear in a file's name or text, `icon_safe`
 (`src/ICONS.C:327-330`) draws such a character as `.` while the icons are
@@ -1579,8 +1617,8 @@ FAIL line: it says what was expected, and its line number.
 
 Make `.LUA` files "Lua source", opened in DE.
 
-- Change: `SOURCE_EXTS` in `src/KIND.C:41` (add ` LUA`, keeping a space on
-  each side) and `kind_name` (`src/KIND.C:67`): add
+- Change: `SOURCE_EXTS` in `src/KIND.C:44` (add ` LUA`, keeping a space on
+  each side) and `kind_name` (`src/KIND.C:70`): add
   `if (ext_in(ext, " LUA ")) return "Lua source";` before the final
   `return "C source";`.
 - Test: add a row to the table in `test_kinds` (`test/DSTEST.C:954`),
@@ -1599,13 +1637,13 @@ Make F3 read the folder again, like Ctrl+R.
   `src/MAIN.C:227-236`. Nothing else takes F3: `ui_menu_key` and
   `panel_key` both pass it on.
 - Test: add `{ "<F3>", C_REREAD },` to the table in `test_commands`
-  (`test/DSTEST.C:1533`). `command_of` runs the keys with a hook that
+  (`test/DSTEST.C:1537`). `command_of` runs the keys with a hook that
   records the command instead of doing it.
 - Also: the keys table in `DS.TXT` ("The keys"). `make test` then makes
   `src/MANUAL.H` again, and the test "src/MANUAL.H is DS.TXT as it is now"
   checks it. If you also add F3 to the key row (`key_row`,
   `src/MAIN.C:249-255`, with `KR_ALWAYS` as its `when`), `test_manual`
-  (`test/DSTEST.C:2345-2360`) walks that same table through `t_key_row`
+  (`test/DSTEST.C:2474-2489`) walks that same table through `t_key_row`
   and fails until the keys table in `DS.TXT` has a line for F3.
 - Mind the focus: while the preview has it, `panel_key` swallows only
   letters, Space, Backspace and Right, so F3 still reaches `shortcuts`.
@@ -1614,7 +1652,7 @@ Make F3 read the folder again, like Ctrl+R.
 
 Under the date, show how many days ago the file changed: "12 days ago".
 
-- Change: `draw_facts` (`src/PREVIEW.C:335-356`). After the date line:
+- Change: `draw_facts` (`src/PREVIEW.C:344-365`). After the date line:
 
   ```c
   long days = (long)(difftime(time(NULL), t) / 86400);   /* 86,400 seconds in a day */
@@ -1624,7 +1662,7 @@ Under the date, show how many days ago the file changed: "12 days ago".
 
   `row` counts the lines drawn, and every line after yours moves down by
   one.
-- Test: `test_preview_facts` (`test/DSTEST.C:1129`). Run it before you
+- Test: `test_preview_facts` (`test/DSTEST.C:1133`). Run it before you
   add a check: two existing checks will fail, because they expect the
   attributes on screen row 5 (`pv_row(5)`), and your line is there now.
   That is a lesson in itself: a test pins down layout too. Move those
@@ -1639,7 +1677,7 @@ Under the date, show how many days ago the file changed: "12 days ago".
 
 Add Go > "Root of this drive", hot letter R, which goes to `X:\`.
 
-1. A command: in `src/DS.H:254-260`, add `C_ROOT` anywhere before
+1. A command: in `src/DS.H:257-263`, add `C_ROOT` anywhere before
    `C_DRIVE`. It must be before, because `C_DRIVE + 0` is A:, `C_DRIVE + 2`
    is C:, and so on: the drives are the numbers after `C_DRIVE`.
 2. What it does: in `do_command` (`src/MAIN.C:166`), add
@@ -1653,7 +1691,7 @@ Add Go > "Root of this drive", hot letter R, which goes to `X:\`.
    taken too: add `|| letters[i] == 'R'` there, or a drive R: would have
    the same hot letter.
 5. Tests: add `{ "<Alt-G>r", C_ROOT },` to `test_commands`, and to
-   `test_command_work` (`test/DSTEST.C:1576`) a check in the style of
+   `test_command_work` (`test/DSTEST.C:1580`) a check in the style of
    `start_in("D/PROJ/LIBS", "<Alt-G>r<Alt-X>"); CHECK(col_of(1, " D:\\ ") == 17, ...)`.
 6. The manual: `DS.TXT`, "The menus", says what Go has.
    `test/package.sh` (run by `make package`, which needs the DOS
@@ -1671,9 +1709,9 @@ Give "any other file" (`K_OTHER`) a new picture.
   8) is repeated by the VGA into the ninth column, so a line through
   characters 8 and 9 joins smoothly. Upright lines look best two dots
   wide.
-- Test: `test_icons` (`test/DSTEST.C:3891`) checks the last-column rule
-  for the 16-row pictures (lines 3909-3923) and, since 0.2, for the 8-row
-  ones (lines 3924-3936). Read the second check: it starts DS with
+- Test: `test_icons` (`test/DSTEST.C:4020`) checks the last-column rule
+  for the 16-row pictures (lines 4038-4052) and, since 0.2, for the 8-row
+  ones (lines 4053-4065). Read the second check: it starts DS with
   `<Alt-V>5` and looks at `t_shape_dots` with `t_shape_height == 8`.
 - See it for real: the only true test of a picture is a VGA, or DOSBox-X.
 
@@ -1682,7 +1720,7 @@ Give "any other file" (`K_OTHER`) a new picture.
 Make PgUp and PgDn move the preview by half a screen instead of a screen
 less one line.
 
-- Change: `preview_key` (`src/PREVIEW.C:484-497`). The page is
+- Change: `preview_key` (`src/PREVIEW.C:493-506`). The page is
   `int page = ph > 2 ? ph - 1 : 1;`, where `ph` is the rows the preview
   was last drawn in. Half a page is `ph / 2`, but think about the small
   cases: with `ph` of 1, `ph / 2` is 0 and PgDn would do nothing, so
@@ -1692,10 +1730,10 @@ less one line.
   Decide whether a click on the arrow should match the key, and if so
   change both, or better, give PREVIEW.C one function that says what a
   page is.
-- Test: `test_preview_scroll` (`test/DSTEST.C:1941`). The checks
+- Test: `test_preview_scroll` (`test/DSTEST.C:1945`). The checks
   "PgDn scrolls a screen, less one line" and "...PgUp back"
-  (lines 1974-1979) expect `int v020;` on row 2 after one PgDn, with 20
-  rows. Work out the new answer. `make_scroll` (`test/DSTEST.C:1864`)
+  (lines 1978-1983) expect `int v020;` on row 2 after one PgDn, with 20
+  rows. Work out the new answer. `make_scroll` (`test/DSTEST.C:1868`)
   writes LONG.C with its first line `/* LONG.C */` and line i (counting
   from 1) `int v` and i in three digits. Today PgDn sets `top` to 19
   (0-based), which shows the file's line 20, `int v020;`. With `ph = 20`,
@@ -1713,9 +1751,9 @@ A good way to learn what a test protects is to break the code on purpose
 - In `config_save` (`src/CONFIG.C:163`), put back `&& !done[j]`, so only
   the first line of a key is rewritten. Run the tests: the check "...and
   a change is written to every line of it, so it lasts"
-  (`test/DSTEST.C:4186`) fails. Then put the code back.
+  (`test/DSTEST.C:4315`) fails. Then put the code back.
 - In `ds_mouse` (`src/MAIN.C:298`), change `mouse.event == M_PRESS` back to
-  `M_PRESSED(mouse.event)`. `test_key_row_double` (`test/DSTEST.C:2266`)
+  `M_PRESSED(mouse.event)`. `test_key_row_double` (`test/DSTEST.C:2395`)
   fails: with a menu open, a double click on F1 Help closes the menu and
   then opens the manual.
 - In `focus_moved`'s caller `panel_key` (`src/PANEL.C:533`), remove the
@@ -1727,7 +1765,7 @@ A good way to learn what a test protects is to break the code on purpose
 A new kind, say `K_IMAGE` for `.BMP` and `.PCX` files, touches most of
 DS. That is the point of the exercise: follow the compiler and the tests.
 
-- `src/DS.H:362`: add `K_IMAGE` before `K_COUNT`. `K_COUNT` sizes several
+- `src/DS.H:365`: add `K_IMAGE` before `K_COUNT`. `K_COUNT` sizes several
   arrays, so the compiler will now point at some of what must change.
 - `src/KIND.C`: `kind_of`, `kind_name`, `kind_enter`, `kind_attr`.
 - `src/ICONS.C`: `codes[]` needs two more codes, in the order of the
@@ -1735,7 +1773,7 @@ DS. That is the point of the exercise: follow the compiler and the tests.
   C0h-DFh). Right half: another of them, with a picture that leaves its
   last column blank. Then a `big` and a `small` picture.
 - `src/DOS.C`: `MAXSHAPES` is 32 (line 204), so up to 16 kinds fit.
-- `test/DSTEST.C:995-1000`: the table `enter[]` lists what Enter does for
+- `test/DSTEST.C:999-1004`: the table `enter[]` lists what Enter does for
   each kind, and a check fails when it doesn't have `K_COUNT` values. (In
   0.1 it was `enter[K_COUNT]`, and C silently filled a missing value with
   0; 0.2 made it fail instead.) Add the value.
@@ -1747,7 +1785,7 @@ DS. That is the point of the exercise: follow the compiler and the tests.
 ### Running them
 
 ```
-make test                              # all host tests (701 checks at bc52713)
+make test                              # all host tests (719 checks at 1ef0a66)
 make test DE=/path/to/dosdev-editor    # also: SCREEN.C and SYNTAX.C still equal DE's
 sh test/run.sh                         # the same as make test, without make
 ```
@@ -1815,7 +1853,7 @@ snapped screen. Helpers for the columns build on these: `sel_name`
 (line 604) is the name under the middle column's highlight, and `pv_row`
 (line 937) is a row of the preview.
 
-A typical test (`test_status_kind`, `test/DSTEST.C:1022-1024`):
+A typical test (`test_status_kind`, `test/DSTEST.C:1026-1028`):
 
 ```c
     start_in("D/PROJ", "ma<Esc><Alt-X>");
@@ -1832,10 +1870,10 @@ pass, or prints "FAIL what (line N)".
 `make_tree` (line 469) builds a tree of real files under the scratch
 folder: drives C, D and E, a project, a folder of 5,000 files, a 1 MB
 text file, a read-only file, a file with a zero byte, and more. The file
-work tests use a fresh small tree each time (`make_ops`, line 2372).
+work tests use a fresh small tree each time (`make_ops`, line 2501).
 
 The engine is tested directly, without the screen: `run1` and `ops_run`
-are called with the test's own `OpsAsk`, `asker` (line 2478), whose
+are called with the test's own `OpsAsk`, `asker` (line 2607), whose
 functions take their answers from arrays set by `answers()` and count
 the questions. After each run, the test looks at the disk: `holds(rel,
 text)` (a file is there with that content), `there(rel)`, `temps(rel)`
@@ -1859,7 +1897,7 @@ fail, at a chosen moment:
 | `t_command_hook` | `src/MAIN.C:111` | sees each command first; can stop it |
 | `t_run_hook` | `test/HOSTPLAT.C:353` | runs while a program "runs" |
 
-For example, in `test_ops_failing` (`test/DSTEST.C:3065-3069`):
+For example, in `test_ops_failing` (`test/DSTEST.C:3194-3198`):
 
 ```c
     fs_test_rename_fail_at = 2;        /* #1 the old one aside, #2 the new one into place, #3 the old one back */
@@ -1874,7 +1912,7 @@ read `copy_file` itself.
 
 ### The crash test
 
-`test_icons_run` (`test/DSTEST.C:4024-4058`) forks a child process,
+`test_icons_run` (`test/DSTEST.C:4153-4187`) forks a child process,
 which starts DS and presses Alt+F12. The child dies of SIGILL; the parent
 reads from a pipe what the stand-in platform reported, and checks "SD":
 the shapes were put back, then the screen.
@@ -1882,7 +1920,7 @@ the shapes were put back, then the screen.
 ### Adding a test
 
 1. Find the section for the part you change (`test/DSTEST.C` has one
-   function per section, called in order from `main`, line 4256).
+   function per section, called in order from `main`, line 4385).
 2. Write the check first, run `make test`, and see it fail for the right
    reason. The build records do this for every behaviour.
 3. Use `reset()` (or `look_reset()`, `run_reset()`) before `start_in`,
@@ -2149,7 +2187,7 @@ at `bc52713`:
 2. **DS.INI with a key written twice.** Load took the last line, save
    rewrote the first, so a change did not last. Fixed: save rewrites every
    line of the key (`src/CONFIG.C:163`). Test in `test_settings`
-   (`test/DSTEST.C:4178-4185`).
+   (`test/DSTEST.C:4307-4314`).
 3. **A stale comment** in `do_command` said PANEL.C asks; it now says
    WORK.C (`src/MAIN.C:205`).
 4. **Unused names in DS.H.** `CH_TRACK` and `CH_THUMB` are gone; the two
@@ -2159,9 +2197,9 @@ at `bc52713`:
    file kept under its `DS$TMP` name now gets its read-only bit back
    (`src/OPS.C:319-320`). Test with the rename-failure hook.
 6. **Test tables that couldn't notice a change.** `enter[]` is unsized
-   and checked against `K_COUNT` (`test/DSTEST.C:995-1000`), and
+   and checked against `K_COUNT` (`test/DSTEST.C:999-1004`), and
    `test_manual` walks the key row's own table through `t_key_row`
-   (`src/MAIN.C:262-265`, `test/DSTEST.C:2345-2360`) instead of a fixed
+   (`src/MAIN.C:262-265`, `test/DSTEST.C:2474-2489`) instead of a fixed
    list. Also the icons' right-half check now covers the 8-row pictures.
 7. **Icon codes on other code pages.** `DS.TXT` now says which characters
    show as a dot while the icons are on, that on other code pages some are
