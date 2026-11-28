@@ -161,18 +161,31 @@ int panel_sel_kind(void)
 
 void panel_reread(void)
 {
-    char d[DS_PATH], name[DS_PATH] = "";
-    int top = mid.top;
+    char d[DS_PATH], name[DS_PATH] = "", **marked = NULL;
+    int top = mid.top, nmarked = 0, i, j, ok;
     if (!mid.dir[0])
         return;
     snprintf(d, sizeof d, "%s", mid.dir);
     if (panel_sel())
         snprintf(name, sizeof name, "%s", panel_sel()->name);
-    if (!panel_go(d)) {
+    for (i = 0; i < mid.n; i++)        /* the marks stay on the names still there */
+        if (mid.mark[i]) {
+            marked = xrealloc(marked, (nmarked + 1) * sizeof *marked);
+            marked[nmarked++] = xstrdup(mid.e[i].name);
+        }
+    ok = !panel_go(d);
+    if (ok) {
         select_name(&mid, name);
         mid.top = top;                 /* panel_draw keeps the cursor in view */
-        return;
+        for (i = 0; i < nmarked; i++)
+            if ((j = index_of(&mid, marked[i])) >= 0)
+                mid.mark[j] = 1;
     }
+    for (i = 0; i < nmarked; i++)
+        free(marked[i]);
+    free(marked);
+    if (ok)
+        return;
     while (!fs_is_root(d)) {           /* gone: the nearest folder above it */
         char gone[DS_PATH];
         snprintf(gone, sizeof gone, "%s", base_name(d));
@@ -418,7 +431,7 @@ int panel_key(int k)
     int rows = list_rows();
     if (nfind && plat_ms() - find_ms > FIND_MS)
         nfind = 0;
-    if (k > ' ' && k < 256) {          /* Space marks (a later task): never found */
+    if (k > ' ' && k < 256) {          /* Space marks (C_MARK): never found */
         find_key(k);
         return 1;
     }
@@ -577,6 +590,16 @@ void panel_draw(void)
     preview_draw(r + 1, rc + 1, h - 2, rw - 2);
 }
 
+static int ncarry, carry_move;         /* what is carried: see "File work" below */
+
+static int marked_count(void)
+{
+    int i, m = 0;
+    for (i = 0; i < mid.n; i++)
+        m += mid.mark[i] != 0;
+    return m;
+}
+
 /* Left: what the selection is, its size in bytes (not for a folder) and
  * what Enter does with it, "C source \xFA 9,214 bytes \xFA Enter opens it
  * in DE"; or the find text. Right: the folder's counts. */
@@ -598,6 +621,319 @@ void panel_status(void)
         if (kind_enter_text(k)[0])
             snprintf(l + len, sizeof l - len, " \xFA %s", kind_enter_text(k));
     }
-    snprintf(r, sizeof r, "%d folder%s, %d file%s", nfolders, nfolders == 1 ? "" : "s", nfiles, nfiles == 1 ? "" : "s");
+    if (ncarry)
+        snprintf(r, sizeof r, "Carrying %d to %s", ncarry, carry_move ? "move" : "copy");
+    else {
+        int m = marked_count(), len = 0;
+        if (m)
+            len = snprintf(r, sizeof r, "%d marked \xFA ", m);
+        snprintf(r + len, sizeof r - len, "%d folder%s, %d file%s", nfolders, nfolders == 1 ? "" : "s", nfiles, nfiles == 1 ? "" : "s");
+    }
     ui_status(l, mid.dir[0] ? r : "");
+}
+
+/* ---- file work ------------------------------------------------------------------------ */
+/* The questions OPS.C asks, as boxes; what it reports, as a message.
+ * Wherever something would be replaced or removed, the button lit first
+ * (taken by Enter alone) is the one that does nothing: Cancel or Stop. */
+
+static char **carry;                   /* whole paths */
+
+static void carry_free(void)
+{
+    int i;
+    for (i = 0; i < ncarry; i++)
+        free(carry[i]);
+    free(carry);
+    carry = NULL;
+    ncarry = 0;
+}
+
+int panel_carrying(int *move)
+{
+    if (move)
+        *move = carry_move;
+    return ncarry;
+}
+
+static void paths_free(char **v, int n)
+{
+    int i;
+    for (i = 0; i < n; i++)
+        free(v[i]);
+    free(v);
+}
+
+/* An entry's whole path: 0, or -1 (and a message) when it would be too
+ * long, as a path cut short could be another file's. */
+static int entry_path(const char *name, char *out)
+{
+    char s[DS_PATH + 80];
+    if (strlen(mid.dir) + 1 + strlen(name) < DS_PATH) {
+        fs_join(mid.dir, name, out);
+        return 0;
+    }
+    snprintf(s, sizeof s, "The path of %s is too long for DS to work on.", name);
+    ui_message("Too long", s);
+    return -1;
+}
+
+/* The marked entries' paths, or the selected one's; how many (none if
+ * one of them has a path too long). */
+static int chosen(char ***out)
+{
+    char p[DS_PATH], **v = NULL;
+    int i, n = 0, m = marked_count();
+    for (i = 0; i < mid.n; i++)
+        if (m ? mid.mark[i] : i == mid.cur) {
+            if (entry_path(mid.e[i].name, p)) {
+                paths_free(v, n);
+                *out = NULL;
+                return 0;
+            }
+            v = xrealloc(v, (n + 1) * sizeof *v);
+            v[n++] = xstrdup(p);
+        }
+    *out = v;
+    return n;
+}
+
+void panel_mark(void)
+{
+    if (!mid.n)
+        return;
+    mid.mark[mid.cur] = !mid.mark[mid.cur];
+    move_to(mid.cur + 1);
+}
+
+void panel_mark_all(void)
+{
+    int all = mid.n && marked_count() == mid.n;
+    if (mid.n)
+        memset(mid.mark, !all, mid.n);
+}
+
+void panel_pick(int move)
+{
+    char **v;
+    int n = chosen(&v);
+    if (!n)
+        return;
+    carry_free();
+    carry = v;
+    ncarry = n;
+    carry_move = move;
+    if (mid.n)
+        memset(mid.mark, 0, mid.n);    /* picked up: the marks have done their work */
+}
+
+void panel_drop(void)
+{
+    carry_free();
+}
+
+/* The questions. */
+static const char *verb;               /* "Copying", "Moving", "Deleting": for the progress line */
+
+/* A path as a question shows it: its name if it is in the shown folder,
+ * else whole. */
+static const char *shown_name(const char *path)
+{
+    static char up[DS_PATH];
+    fs_parent(path, up);
+    return eq_nocase(up, mid.dir) ? base_name(path) : path;
+}
+
+static int answer(int k)
+{
+    return k == 0 ? ANS_YES : k == 1 ? ANS_SKIP : k == 2 ? ANS_ALL : ANS_STOP;
+}
+
+static int ask_exists(const char *path)
+{
+    char s[DS_PATH + 40];
+    snprintf(s, sizeof s, "%s is already there.", shown_name(path));
+    return answer(ui_ask_def("Already there", s, "~R~eplace|~S~kip|Replace ~a~ll|S~t~op", 3));
+}
+
+static int ask_special(const char *path, int a)
+{
+    char s[DS_PATH + 120];
+    int deleting = !strcmp(verb, "Deleting");
+    snprintf(s, sizeof s, "%s is %s%s%s%s%s.\n%s it anyway?", shown_name(path),
+             a & FA_RDONLY ? "read-only" : "", (a & FA_RDONLY) && (a & (FA_HIDDEN | FA_SYSTEM)) ? " and " : "",
+             a & FA_HIDDEN ? "hidden" : "", (a & FA_HIDDEN) && (a & FA_SYSTEM) ? " and " : "",
+             a & FA_SYSTEM ? "a system file" : "", deleting ? "Delete" : "Replace");
+    return answer(ui_ask_def(deleting ? "Delete" : "Replace", s,
+                             deleting ? "~D~elete|~S~kip|Delete ~a~ll|S~t~op" : "~R~eplace|~S~kip|Replace ~a~ll|S~t~op", 3));
+}
+
+static int ask_progress(const char *path)
+{
+    return ui_progress(verb, path);
+}
+
+static const OpsAsk asker = { ask_exists, ask_special, ask_progress };
+
+/* How it went, when it didn't go as asked: total is the files it was to
+ * do. */
+static void report(int st, const OpsResult *res, int total)
+{
+    char s[DS_PATH + 160];
+    int not = total - res->files;
+    if (not < 0)
+        not = 0;
+    if (st < 0 && !res->failed[0]) {
+        ui_message("Can't do that", res->why);
+        return;
+    }
+    if (st < 0)
+        snprintf(s, sizeof s, "Stopped at %s: %s %d done, %d not.", res->failed, res->why, res->files, not);
+    else if (st > 0)
+        snprintf(s, sizeof s, "Stopped, as you asked. %d done, %d not.", res->files, not);
+    else
+        return;
+    ui_message("Stopped", s);
+}
+
+static int files_in(char **v, int n)
+{
+    int i, f, d, total = 0;
+    for (i = 0; i < n; i++)
+        if (!ops_count(v[i], &f, &d))
+            total += f;
+    return total;
+}
+
+void panel_paste(void)
+{
+    OpsResult res;
+    Entry e;
+    int i, j, st, total;
+    if (!ncarry) {
+        ui_message("Nothing carried", "Nothing is being carried. Select or mark what you want, press Ctrl+C to "
+                   "copy it or Ctrl+X to move it, go to where it should go, and press Ctrl+V.");
+        return;
+    }
+    for (i = j = 0; i < ncarry; i++)   /* what is gone is no longer carried */
+        if (!fs_stat(carry[i], &e))
+            carry[j++] = carry[i];
+        else
+            free(carry[i]);
+    ncarry = j;
+    if (!ncarry) {
+        carry_free();
+        ui_message("Put down", "What you picked up isn't there any more.");
+        return;
+    }
+    verb = carry_move ? "Moving" : "Copying";
+    total = files_in(carry, ncarry);
+    st = ops_run(carry_move ? OP_MOVE : OP_COPY, (const char *const *)carry, ncarry, mid.dir, &asker, &res);
+    if (st == 0 && carry_move)
+        carry_free();                  /* moved: nothing is carried now. A copy can be put down again. */
+    panel_reread();
+    report(st, &res, total);
+}
+
+void panel_delete(void)
+{
+    char **v, s[DS_PATH + 160], inside[64] = "", what[64] = "";
+    OpsResult res;
+    int n = chosen(&v), i, files = 0, folders = 0, in_files = 0, in_folders = 0, f, d, st, cur = mid.cur;
+    if (!n)
+        return;
+    for (i = 0; i < n; i++) {
+        Entry e;
+        if (fs_stat(v[i], &e))
+            continue;
+        if ((e.attr & FA_DIR) && !(e.attr & FA_LINK)) {
+            folders++;
+            if (!ops_count(v[i], &f, &d)) {
+                in_files += f;
+                in_folders += d - 1;
+            }
+        } else
+            files++;
+    }
+    if (folders) {
+        if (in_files && in_folders)
+            snprintf(inside, sizeof inside, " (%d file%s and %d folder%s inside)", in_files, in_files == 1 ? "" : "s",
+                     in_folders, in_folders == 1 ? "" : "s");
+        else if (in_files || in_folders)
+            snprintf(inside, sizeof inside, " (%d %s%s inside)", in_files ? in_files : in_folders, in_files ? "file" : "folder",
+                     (in_files ? in_files : in_folders) == 1 ? "" : "s");
+        else
+            snprintf(inside, sizeof inside, " (empty)");
+    }
+    if (n == 1 && files == 1)
+        snprintf(s, sizeof s, "Delete %s?", base_name(v[0]));
+    else if (n == 1 && folders == 1)
+        snprintf(s, sizeof s, "Delete the folder %s%s?", base_name(v[0]), inside);
+    else {
+        if (files)
+            snprintf(what, sizeof what, "%d file%s%s", files, files == 1 ? "" : "s", folders ? " and " : "");
+        if (folders)
+            snprintf(what + strlen(what), sizeof what - strlen(what), "%d folder%s", folders, folders == 1 ? "" : "s");
+        snprintf(s, sizeof s, "Delete %s%s?", what, inside);
+    }
+    if (ui_ask_def("Delete", s, "~D~elete|Cancel", 1) != 0) {
+        paths_free(v, n);
+        return;
+    }
+    verb = "Deleting";
+    st = ops_run(OP_DELETE, (const char *const *)v, n, NULL, &asker, &res);
+    paths_free(v, n);
+    panel_reread();
+    if (mid.n && mid.cur == 0)
+        move_to(cur);                  /* near where the deleted one was */
+    report(st, &res, files + in_files);
+}
+
+/* A name as typed, without spaces around it. */
+static void trim(char *s)
+{
+    size_t n = strlen(s), i = 0;
+    while (s[i] == ' ')
+        i++;
+    memmove(s, s + i, n - i + 1);
+    n -= i;
+    while (n && s[n - 1] == ' ')
+        s[--n] = 0;
+}
+
+void panel_rename(void)
+{
+    char old[DS_PATH], p[DS_PATH], buf[DS_PATH], label[DS_PATH + 40], s[2 * DS_PATH + 120];
+    if (!panel_sel())
+        return;
+    snprintf(old, sizeof old, "%s", panel_sel()->name);
+    snprintf(buf, sizeof buf, "%s", old);
+    snprintf(label, sizeof label, "A new name for %s:", old);
+    if (ui_input("Rename", label, buf, sizeof buf))
+        return;
+    trim(buf);
+    if (entry_path(old, p))
+        return;
+    if (ops_rename(p, buf)) {
+        snprintf(s, sizeof s, "%s can't be renamed to %s.\n%s", old, buf, ops_why);
+        ui_message("Can't rename", s);
+        return;
+    }
+    panel_reread();
+    select_name(&mid, buf);
+}
+
+void panel_newdir(void)
+{
+    char buf[DS_PATH] = "", s[DS_PATH + 120];
+    if (ui_input("New folder", "The new folder's name:", buf, sizeof buf))
+        return;
+    trim(buf);
+    if (ops_mkdir(mid.dir, buf)) {
+        snprintf(s, sizeof s, "A folder called \"%s\" can't be made.\n%s", buf, ops_why);
+        ui_message("Can't make the folder", s);
+        return;
+    }
+    panel_reread();
+    select_name(&mid, buf);
 }

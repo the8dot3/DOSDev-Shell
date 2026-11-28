@@ -13,7 +13,7 @@ CC     = i586-pc-msdosdjgpp-gcc
 CFLAGS = -Wall -O2 -g
 OUT    = build
 DE     =
-SRC    = $(addprefix src/,MAIN.C UI.C FS.C PANEL.C KIND.C PREVIEW.C OPEN.C SYNTAX.C SCREEN.C DOS.C)
+SRC    = $(addprefix src/,MAIN.C UI.C FS.C PANEL.C KIND.C PREVIEW.C OPEN.C OPS.C SYNTAX.C SCREEN.C DOS.C)
 
 all: $(OUT)/DS.EXE
 

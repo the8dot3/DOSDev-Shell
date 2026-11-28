@@ -138,16 +138,16 @@ void do_command(int cmd)
                    "\n\nFree software under the GNU General Public License, version 2 or later.");
         break;
     case C_SHELL: open_shell(); break;
-    /* File work (Task 6): */
-    case C_NEWDIR: break;
-    case C_RENAME: break;
-    case C_DELETE: break;
-    case C_MARK: break;
-    case C_MARKALL: break;
-    case C_COPY: break;
-    case C_CUT: break;
-    case C_PASTE: break;
-    case C_DROP: break;
+    /* File work: PANEL.C asks, OPS.C does it. */
+    case C_NEWDIR: panel_newdir(); break;
+    case C_RENAME: panel_rename(); break;
+    case C_DELETE: panel_delete(); break;
+    case C_MARK: panel_mark(); break;
+    case C_MARKALL: panel_mark_all(); break;
+    case C_COPY: panel_pick(0); break;
+    case C_CUT: panel_pick(1); break;
+    case C_PASTE: panel_paste(); break;
+    case C_DROP: panel_drop(); break;
     /* The view (Task 7): */
     case C_LINES50: break;
     case C_ICONS: break;
@@ -168,10 +168,13 @@ static const struct { int key, cmd; } shortcuts[] = {
 /* ---- the screen and the main loop -------------------------------------------------- */
 
 /* The key row: each item, its key, and whether it is shown only when
- * there is a project to build. A press on an item is its key. */
+ * there is a project to build. A press on an item is its key. The file
+ * work's keys come last, so they are the ones left out when the row is
+ * full (the File menu has them all). */
 static const struct { const char *text; int key, project; } key_row[] = {
     { "F1 Help", DK_F1, 0 }, { "Enter Open", DK_ENTER, 0 }, { "F2 Drives", DK_F2, 0 },
     { "F4 Edit", DK_F4, 0 }, { "F9 Build", DK_F9, 1 }, { "F10 Menu", DK_F10, 0 }, { "Alt+X Exit", KM_ALT | 'X', 0 },
+    { "F8 Delete", DK_F8, 0 }, { "F6 Rename", DK_F6, 0 }, { "F7 New folder", DK_F7, 0 },
 };
 #define NKEYROW ((int)(sizeof key_row / sizeof key_row[0]))
 static int key_shown[NKEYROW], nkey_shown;

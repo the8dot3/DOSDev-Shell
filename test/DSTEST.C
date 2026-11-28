@@ -1452,8 +1452,8 @@ static void test_menus(void)
     start_in("D/PROJ", "<F10><Left><Enter><Snap><Esc><Alt-X>");
     CHECK(snap_has(" About DS ") && snap_has(" DOS prompt "), "the system menu: About DS and DOS prompt");
     reset();
-    start_in("D/PROJ", "<Alt-F>n<Alt-E>c<Alt-V>i<Alt-X>");
-    CHECK(t_extra == 0 && screen_has(1, " D:\\PROJ "), "an item whose work comes later does nothing, and shows nothing");
+    start_in("D/PROJ", "<Alt-V>5<Alt-V>i<Alt-V>h<Alt-X>");
+    CHECK(t_extra == 0 && screen_has(1, " D:\\PROJ "), "a View item whose work comes later does nothing, and shows nothing");
 }
 
 static void test_commands(void)
@@ -1834,8 +1834,753 @@ static void test_manual(void)
     CHECK(ok, "the manual's keys table names every key the key row shows");
 }
 
+/* ---- Task 6: file work ------------------------------------------------------------ */
+/* The engine (OPS.C) on real folders, made fresh for each test:
+ *   D/OPS/A/  ONE.TXT ("hello"), TWO.TXT ("second"), T/top.txt,
+ *             T/U/mid.txt, T/U/V/deep.txt  (a tree of three levels)
+ *   D/OPS/B/  (empty)
+ *   C/OPSC/   (empty): another drive */
+extern long long t_free;
+extern int t_lfn;
+
+static void make_ops(void)
+{
+    static const char *const dirs[] = { "D/OPS", "D/OPS/A", "D/OPS/A/T", "D/OPS/A/T/U", "D/OPS/A/T/U/V", "D/OPS/B", "C/OPSC" };
+    char cmd[1000];
+    int i;
+    snprintf(cmd, sizeof cmd, "chmod -R u+w '%s' '%s' 2>/dev/null; rm -rf '%s' '%s' '%s' '%s'", at("D/OPS"), at("C/OPSC"),
+             at("D/OPS"), at("C/OPSC"), at("F"), at("D/OUTSIDE"));
+    if (system(cmd))
+        fprintf(stderr, "test: couldn't clear the file work's folders\n");
+    for (i = 0; i < (int)(sizeof dirs / sizeof dirs[0]); i++)
+        mkdir(at(dirs[i]), 0755);
+    make_text("D/OPS/A/ONE.TXT", "hello", 0, t_thisyear);
+    make_text("D/OPS/A/TWO.TXT", "second", 0, 0);
+    make_text("D/OPS/A/T/top.txt", "top", 0, 0);
+    make_text("D/OPS/A/T/U/mid.txt", "mid", 0, 0);
+    make_text("D/OPS/A/T/U/V/deep.txt", "deep", 0, 0);
+    t_free = -1;
+    t_lfn = 1;
+    ops_test_fail_after_bytes = -1;
+}
+
+static void clear_ops(void)
+{
+    make_ops();
+    rmdir(at("D/OPS/A/T/U/V"));
+    {
+        char cmd[600];
+        snprintf(cmd, sizeof cmd, "rm -rf '%s' '%s'", at("D/OPS"), at("C/OPSC"));
+        if (system(cmd))
+            fprintf(stderr, "test: couldn't clear the file work's folders\n");
+    }
+}
+
+static int there(const char *rel)
+{
+    struct stat st;
+    return !lstat(at(rel), &st);
+}
+
+/* Does the host's file hold exactly s? */
+static int holds(const char *rel, const char *s)
+{
+    char buf[256];
+    FILE *f = fopen(at(rel), "rb");
+    size_t n;
+    if (!f)
+        return 0;
+    n = fread(buf, 1, sizeof buf, f);
+    fclose(f);
+    return n == strlen(s) && !memcmp(buf, s, n);
+}
+
+static long inode(const char *rel)
+{
+    struct stat st;
+    return stat(at(rel), &st) ? -1 : (long)st.st_ino;
+}
+
+/* How many DS$TMP files are in a folder. */
+static int temps(const char *rel)
+{
+    char cmd[600];
+    FILE *p;
+    int n = -1;
+    snprintf(cmd, sizeof cmd, "ls -A '%s' | grep -c '^DS\\$TMP' ", at(rel));
+    p = popen(cmd, "r");
+    if (p) {
+        if (fscanf(p, "%d", &n) != 1)
+            n = -1;
+        pclose(p);
+    }
+    return n;
+}
+
+/* The answers the engine gets: each question takes the next one from
+ * a script; the questions are counted, and the last path asked about. */
+static int ans_exists[8], ans_special[8], n_exists, n_special, n_progress, stop_at_progress;
+static char asked_path[DS_PATH];
+
+static int q_exists(const char *path)
+{
+    snprintf(asked_path, sizeof asked_path, "%s", path);
+    return ans_exists[n_exists < 8 ? n_exists++ : 7];
+}
+
+static int q_special(const char *path, int a)
+{
+    (void)a;
+    snprintf(asked_path, sizeof asked_path, "%s", path);
+    return ans_special[n_special < 8 ? n_special++ : 7];
+}
+
+static int q_progress(const char *path)
+{
+    (void)path;
+    n_progress++;
+    return stop_at_progress && n_progress >= stop_at_progress;
+}
+
+static const OpsAsk asker = { q_exists, q_special, q_progress };
+
+/* Progress that, before the second file, spoils the first one's copy in
+ * C:\OPSC: removes it (spoil 1) or cuts it short (spoil 2). */
+static int spoil;
+
+static int q_spoil(const char *path)
+{
+    (void)path;
+    if (++n_progress == 2) {
+        if (spoil == 1)
+            unlink(at("C/OPSC/ONE.TXT"));
+        else
+            make_text("C/OPSC/ONE.TXT", "he", 0, 0);
+    }
+    return 0;
+}
+
+static const OpsAsk spoiler = { q_exists, q_special, q_spoil };
+
+static void answers(int e0, int e1, int s0, int s1)
+{
+    int i;
+    for (i = 0; i < 8; i++) {
+        ans_exists[i] = i == 0 ? e0 : e1;
+        ans_special[i] = i == 0 ? s0 : s1;
+    }
+    n_exists = n_special = n_progress = stop_at_progress = 0;
+    asked_path[0] = 0;
+}
+
+static int run1(int op, const char *path, const char *dest, OpsResult *res)
+{
+    const char *v[1];
+    v[0] = path;
+    return ops_run(op, v, 1, dest, &asker, res);
+}
+
+static void test_ops_copy(void)
+{
+    OpsResult res;
+    const char *v[2];
+    int st, f, d;
+    puts("File work: copying");
+    make_ops();
+    answers(ANS_STOP, ANS_STOP, ANS_STOP, ANS_STOP);
+    st = run1(OP_COPY, "D:\\OPS\\A\\ONE.TXT", "D:\\OPS\\B", &res);
+    CHECK(st == 0 && res.files == 1 && holds("D/OPS/B/ONE.TXT", "hello") && holds("D/OPS/A/ONE.TXT", "hello"),
+          "a file is copied, with the same content; the original stays");
+    CHECK(temps("D/OPS/B") == 0, "...and no temporary file is left");
+    {
+        struct stat a, b;
+        CHECK(!stat(at("D/OPS/A/ONE.TXT"), &a) && !stat(at("D/OPS/B/ONE.TXT"), &b) && a.st_mtime == b.st_mtime,
+              "...the copy keeps the original's time");
+    }
+    CHECK(n_progress == 1 && n_exists == 0, "...progress is told of it, and nothing is asked");
+
+    make_ops();
+    CHECK(ops_count("D:\\OPS\\A\\T", &f, &d) == 0 && f == 3 && d == 3, "ops_count: a tree of three levels holds 3 files and 3 folders");
+    CHECK(ops_count("D:\\OPS\\A\\ONE.TXT", &f, &d) == 0 && f == 1 && d == 0, "...a file is one file");
+    CHECK(ops_count("D:\\OPS\\NOPE", &f, &d) == -1, "...and a missing one is -1");
+    st = run1(OP_COPY, "D:\\OPS\\A\\T", "D:\\OPS\\B", &res);
+    CHECK(st == 0 && res.files == 3 && res.folders == 3 && holds("D/OPS/B/T/top.txt", "top") && holds("D/OPS/B/T/U/mid.txt", "mid")
+          && holds("D/OPS/B/T/U/V/deep.txt", "deep") && holds("D/OPS/A/T/U/V/deep.txt", "deep"),
+          "a tree of three levels is copied whole, and stays where it was");
+
+    /* into the folder it is in */
+    make_ops();
+    st = run1(OP_COPY, "D:\\OPS\\A\\ONE.TXT", "D:\\OPS\\A", &res);
+    CHECK(st == 0 && holds("D/OPS/A/Copy of ONE.TXT", "hello") && holds("D/OPS/A/ONE.TXT", "hello") && n_exists == 0,
+          "a copy into its own folder is called \"Copy of ONE.TXT\"");
+    st = run1(OP_COPY, "D:\\OPS\\A\\ONE.TXT", "D:\\OPS\\A", &res);
+    CHECK(st == 0 && holds("D/OPS/A/Copy (2) of ONE.TXT", "hello") && holds("D/OPS/A/Copy of ONE.TXT", "hello"),
+          "...a second one \"Copy (2) of ONE.TXT\", the first kept");
+    st = run1(OP_COPY, "D:\\OPS\\A\\T", "D:\\OPS\\A", &res);
+    CHECK(st == 0 && holds("D/OPS/A/Copy of T/U/V/deep.txt", "deep"), "...and a folder \"Copy of T\"");
+    t_lfn = 0;
+    make_text("D/OPS/A/LONGNAME.TXT", "8.3", 0, 0);
+    st = run1(OP_COPY, "D:\\OPS\\A\\ONE.TXT", "D:\\OPS\\A", &res);
+    CHECK(st == 0 && holds("D/OPS/A/ONE~1.TXT", "hello"), "without long names: ONE~1.TXT");
+    st = run1(OP_COPY, "D:\\OPS\\A\\ONE.TXT", "D:\\OPS\\A", &res);
+    CHECK(st == 0 && holds("D/OPS/A/ONE~2.TXT", "hello") && holds("D/OPS/A/ONE~1.TXT", "hello"), "...then ONE~2.TXT");
+    st = run1(OP_COPY, "D:\\OPS\\A\\LONGNAME.TXT", "D:\\OPS\\A", &res);
+    CHECK(st == 0 && holds("D/OPS/A/LONGNA~1.TXT", "8.3"), "...and LONGNAME.TXT's copy LONGNA~1.TXT, eight characters");
+    t_lfn = 1;
+
+    /* two at once, as marked */
+    make_ops();
+    v[0] = "D:\\OPS\\A\\ONE.TXT";
+    v[1] = "D:\\OPS\\A\\TWO.TXT";
+    st = ops_run(OP_COPY, v, 2, "C:\\OPSC", &asker, &res);
+    CHECK(st == 0 && res.files == 2 && holds("C/OPSC/ONE.TXT", "hello") && holds("C/OPSC/TWO.TXT", "second"),
+          "two files are copied to another drive");
+}
+
+static void test_ops_safety(void)
+{
+    OpsResult res;
+    const char *v[2];
+    int st;
+    puts("File work: what keeps files safe");
+
+    make_ops();
+    answers(ANS_STOP, ANS_STOP, ANS_STOP, ANS_STOP);
+    st = run1(OP_COPY, "D:\\OPS\\A\\T", "D:\\OPS\\A\\T\\U", &res);
+    CHECK(st == -1 && !strcmp(res.why, "A folder can't be put inside itself.") && !res.failed[0],
+          "a folder can't be copied into a folder inside it");
+    CHECK(!there("D/OPS/A/T/U/T") && temps("D/OPS/A/T/U") == 0 && n_progress == 0, "...nothing is created, nothing started");
+    st = run1(OP_MOVE, "D:\\OPS\\A\\T", "D:\\OPS\\A\\T\\U\\V", &res);
+    CHECK(st == -1 && !strcmp(res.why, "A folder can't be put inside itself.") && there("D/OPS/A/T/U/V/deep.txt")
+          && !there("D/OPS/A/T/U/V/T"), "...nor moved, and it stays where it is");
+    st = run1(OP_COPY, "D:\\OPS\\A\\T", "D:\\OPS\\A\\T", &res);
+    CHECK(st == -1 && !strcmp(res.why, "A folder can't be put inside itself."), "...nor into itself");
+    st = run1(OP_COPY, "D:\\OPS\\A\\ONE.TXT", "D:\\OPS\\NOPE", &res);
+    CHECK(st == -1 && !res.failed[0] && !there("D/OPS/NOPE"), "a folder to put it in that isn't there: refused, nothing made");
+    st = run1(OP_COPY, "D:\\OPS\\A\\ONE.TXT", "D:\\OPS\\A\\TWO.TXT", &res);
+    CHECK(st == -1 && holds("D/OPS/A/TWO.TXT", "second"), "...nor a file in place of the folder");
+    st = run1(OP_COPY, "D:\\OPS\\A\\GONE.TXT", "D:\\OPS\\B", &res);
+    CHECK(st == -1 && !strcmp(res.failed, "D:\\OPS\\A\\GONE.TXT") && !strcmp(res.why, "It isn't there any more."),
+          "a source that is gone: -1, naming it");
+
+    /* too little room: nothing is written */
+    make_ops();
+    make_text("D/OPS/B/ONE.TXT", "old", 0, 0);
+    t_free = 4;
+    st = run1(OP_COPY, "D:\\OPS\\A\\ONE.TXT", "D:\\OPS\\B", &res);
+    CHECK(st == -1 && !strcmp(res.why, "There isn't enough room on that drive.") && !res.failed[0],
+          "too little room on the drive: refused before anything is written");
+    CHECK(holds("D/OPS/B/ONE.TXT", "old") && temps("D/OPS/B") == 0 && n_exists == 0 && n_progress == 0,
+          "...the file there is untouched, nothing was asked");
+    t_free = 5;
+    answers(ANS_YES, ANS_YES, ANS_STOP, ANS_STOP);
+    st = run1(OP_COPY, "D:\\OPS\\A\\ONE.TXT", "D:\\OPS\\B", &res);
+    CHECK(st == 0 && holds("D/OPS/B/ONE.TXT", "hello"), "...with just enough, it is copied");
+    t_free = -1;
+
+    /* a write that fails half way */
+    make_ops();
+    make_text("D/OPS/B/ONE.TXT", "old", 0, 0);
+    ops_test_fail_after_bytes = 2;
+    answers(ANS_YES, ANS_YES, ANS_STOP, ANS_STOP);
+    st = run1(OP_COPY, "D:\\OPS\\A\\ONE.TXT", "D:\\OPS\\B", &res);
+    CHECK(st == -1 && !strcmp(res.failed, "D:\\OPS\\A\\ONE.TXT") && !strcmp(res.why, "The drive is full."),
+          "a write that fails: -1, with the file and a plain reason");
+    CHECK(temps("D/OPS/B") == 0 && holds("D/OPS/B/ONE.TXT", "old") && holds("D/OPS/A/ONE.TXT", "hello") && res.files == 0,
+          "...no temporary file is left, the file it would replace and the original are as they were");
+    st = run1(OP_COPY, "D:\\OPS\\A\\TWO.TXT", "D:\\OPS\\B", &res);
+    CHECK(st == -1 && !there("D/OPS/B/TWO.TXT") && temps("D/OPS/B") == 0, "...and a new file isn't left half written");
+    v[0] = "D:\\OPS\\A\\ONE.TXT";
+    v[1] = "D:\\OPS\\A\\TWO.TXT";
+    st = ops_run(OP_MOVE, v, 2, "C:\\OPSC", &asker, &res);
+    CHECK(st == -1 && holds("D/OPS/A/ONE.TXT", "hello") && holds("D/OPS/A/TWO.TXT", "second") && !there("C/OPSC/ONE.TXT")
+          && temps("C/OPSC") == 0, "a move across drives whose copy fails deletes nothing");
+    ops_test_fail_after_bytes = -1;
+
+    /* a folder and a file of the same name */
+    make_ops();
+    mkdir(at("D/OPS/B/ONE.TXT"), 0755);
+    make_text("D/OPS/B/ONE.TXT/IN.TXT", "in", 0, 0);
+    answers(ANS_YES, ANS_YES, ANS_YES, ANS_YES);
+    st = run1(OP_COPY, "D:\\OPS\\A\\ONE.TXT", "D:\\OPS\\B", &res);
+    CHECK(st == -1 && !strcmp(res.why, "A folder of that name is there; a file can't replace it.") && holds("D/OPS/B/ONE.TXT/IN.TXT", "in"),
+          "a file doesn't replace a folder, even when replacing is allowed");
+    make_text("D/OPS/B/T", "a file", 0, 0);
+    st = run1(OP_COPY, "D:\\OPS\\A\\T", "D:\\OPS\\B", &res);
+    CHECK(st == -1 && !strcmp(res.why, "A file of that name is there; a folder can't replace it.") && holds("D/OPS/B/T", "a file"),
+          "...nor a folder a file");
+
+    /* a path too long for DS: never cut short, which could name another file */
+    make_ops();
+    {
+        char deep[260], decoy[400], longer[400];
+        memset(deep, 0, sizeof deep);
+        strcpy(deep, "D/OPS/A/DEEP/");
+        memset(deep + 13, 'F', 200);
+        mkdir(at("D/OPS/A/DEEP"), 0755);
+        mkdir(at(deep), 0755);
+        snprintf(decoy, sizeof decoy, "%s/%.44s", deep, "QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ");
+        snprintf(longer, sizeof longer, "%s/%.44sZZZZZZZZZZZZZZZZ", deep, "QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ");
+        make_text(decoy, "decoy", 0, 0);
+        make_text(longer, "longer", 0, 0);
+        chmod(at(decoy), 0444);
+        answers(ANS_YES, ANS_YES, ANS_SKIP, ANS_SKIP);
+        st = run1(OP_DELETE, "D:\\OPS\\A\\DEEP", NULL, &res);
+        CHECK(st == -1 && holds(decoy, "decoy") && holds(longer, "longer") && res.files == 0 && n_progress == 0,
+              "a tree with a path too long for DS: refused before anything is deleted");
+        st = run1(OP_COPY, "D:\\OPS\\A\\DEEP", "D:\\OPS\\B", &res);
+        CHECK(st == -1 && !there("D/OPS/B/DEEP"), "...or copied");
+        chmod(at(decoy), 0644);
+    }
+
+    /* a drive that is another's folder: F: is D: */
+    make_ops();
+    if (symlink(at("D"), at("F")) == 0) {
+        answers(ANS_YES, ANS_YES, ANS_YES, ANS_YES);
+        st = run1(OP_MOVE, "D:\\OPS\\A\\ONE.TXT", "F:\\OPS\\A", &res);
+        CHECK(st == -1 && holds("D/OPS/A/ONE.TXT", "hello") && !strcmp(res.why, "It and its copy are the same file, so it was kept."),
+              "a move onto itself through another drive's name keeps the file");
+        unlink(at("F"));
+    } else
+        CHECK(0, "couldn't make the link F");
+}
+
+static void test_ops_conflicts(void)
+{
+    OpsResult res;
+    const char *v[2];
+    int st;
+    puts("File work: a name already there");
+    v[0] = "D:\\OPS\\A\\ONE.TXT";
+    v[1] = "D:\\OPS\\A\\TWO.TXT";
+
+    make_ops();
+    make_text("D/OPS/B/ONE.TXT", "old", 0, 0);
+    make_text("D/OPS/B/TWO.TXT", "old 2", 0, 0);
+    answers(ANS_SKIP, ANS_SKIP, ANS_STOP, ANS_STOP);
+    st = ops_run(OP_COPY, v, 2, "D:\\OPS\\B", &asker, &res);
+    CHECK(st == 0 && n_exists == 2 && res.skipped == 2 && holds("D/OPS/B/ONE.TXT", "old") && holds("D/OPS/B/TWO.TXT", "old 2"),
+          "ANS_SKIP: each is asked about, and kept");
+    CHECK(!strcmp(asked_path, "D:\\OPS\\B\\TWO.TXT"), "...the question names the file that is there");
+
+    answers(ANS_YES, ANS_SKIP, ANS_STOP, ANS_STOP);
+    st = ops_run(OP_COPY, v, 2, "D:\\OPS\\B", &asker, &res);
+    CHECK(st == 0 && n_exists == 2 && holds("D/OPS/B/ONE.TXT", "hello") && holds("D/OPS/B/TWO.TXT", "old 2") && temps("D/OPS/B") == 0,
+          "ANS_YES replaces that one only");
+
+    make_text("D/OPS/B/ONE.TXT", "old", 0, 0);
+    answers(ANS_ALL, ANS_SKIP, ANS_STOP, ANS_STOP);
+    st = ops_run(OP_COPY, v, 2, "D:\\OPS\\B", &asker, &res);
+    CHECK(st == 0 && n_exists == 1 && holds("D/OPS/B/ONE.TXT", "hello") && holds("D/OPS/B/TWO.TXT", "second"),
+          "ANS_ALL replaces that one and the rest, asking once");
+
+    make_text("D/OPS/B/ONE.TXT", "old", 0, 0);
+    make_text("D/OPS/B/TWO.TXT", "old 2", 0, 0);
+    answers(ANS_STOP, ANS_YES, ANS_STOP, ANS_STOP);
+    st = ops_run(OP_COPY, v, 2, "D:\\OPS\\B", &asker, &res);
+    CHECK(st == 1 && n_exists == 1 && holds("D/OPS/B/ONE.TXT", "old") && holds("D/OPS/B/TWO.TXT", "old 2"),
+          "ANS_STOP stops: 1, nothing replaced, nothing more done");
+
+    /* read-only, there to be replaced */
+    make_text("D/OPS/B/ONE.TXT", "old", 0, 0);
+    chmod(at("D/OPS/B/ONE.TXT"), 0444);
+    answers(ANS_YES, ANS_YES, ANS_SKIP, ANS_SKIP);
+    st = run1(OP_COPY, "D:\\OPS\\A\\ONE.TXT", "D:\\OPS\\B", &res);
+    CHECK(st == 0 && n_special == 1 && res.skipped == 1 && holds("D/OPS/B/ONE.TXT", "old"),
+          "a read-only file to be replaced is asked about again; skipped, it stays");
+    answers(ANS_YES, ANS_YES, ANS_YES, ANS_YES);
+    st = run1(OP_COPY, "D:\\OPS\\A\\ONE.TXT", "D:\\OPS\\B", &res);
+    CHECK(st == 0 && holds("D/OPS/B/ONE.TXT", "hello") && temps("D/OPS/B") == 0, "...with yes, it is replaced");
+
+    /* a progress that says stop */
+    make_ops();
+    answers(ANS_YES, ANS_YES, ANS_YES, ANS_YES);
+    stop_at_progress = 2;
+    st = ops_run(OP_COPY, v, 2, "D:\\OPS\\B", &asker, &res);
+    CHECK(st == 1 && res.files == 1 && holds("D/OPS/B/ONE.TXT", "hello") && !there("D/OPS/B/TWO.TXT"),
+          "stopped between files: the one done is whole, the next isn't started");
+}
+
+static void test_ops_move(void)
+{
+    OpsResult res;
+    const char *v[2];
+    long ino, dino;
+    int st;
+    puts("File work: moving");
+    make_ops();
+    answers(ANS_STOP, ANS_STOP, ANS_STOP, ANS_STOP);
+    ino = inode("D/OPS/A/ONE.TXT");
+    dino = inode("D/OPS/A/T");
+    st = run1(OP_MOVE, "D:\\OPS\\A\\ONE.TXT", "D:\\OPS\\B", &res);
+    CHECK(st == 0 && !there("D/OPS/A/ONE.TXT") && holds("D/OPS/B/ONE.TXT", "hello") && inode("D/OPS/B/ONE.TXT") == ino,
+          "a move on one drive is a rename: the same file, in its new place");
+    st = run1(OP_MOVE, "D:\\OPS\\A\\T", "D:\\OPS\\B", &res);
+    CHECK(st == 0 && !there("D/OPS/A/T") && inode("D/OPS/B/T") == dino && holds("D/OPS/B/T/U/V/deep.txt", "deep")
+          && res.files == 3, "...so is a folder's, counted by the files in it");
+    st = run1(OP_MOVE, "D:\\OPS\\A\\TWO.TXT", "D:\\OPS\\A", &res);
+    CHECK(st == 0 && res.files == 0 && holds("D/OPS/A/TWO.TXT", "second") && !there("D/OPS/A/Copy of TWO.TXT"),
+          "a move into its own folder does nothing");
+
+    make_ops();
+    v[0] = "D:\\OPS\\A\\ONE.TXT";
+    v[1] = "D:\\OPS\\A\\T";
+    st = ops_run(OP_MOVE, v, 2, "C:\\OPSC", &asker, &res);
+    CHECK(st == 0 && holds("C/OPSC/ONE.TXT", "hello") && holds("C/OPSC/T/U/V/deep.txt", "deep") && !there("D/OPS/A/ONE.TXT")
+          && !there("D/OPS/A/T"), "a move across drives copies, then deletes the originals");
+    CHECK(temps("C/OPSC") == 0 && temps("D/OPS/A") == 0, "...and leaves no temporary file on either");
+
+    make_ops();
+    make_text("C/OPSC/ONE.TXT", "there", 0, 0);
+    v[0] = "D:\\OPS\\A\\ONE.TXT";
+    v[1] = "D:\\OPS\\A\\TWO.TXT";
+    answers(ANS_SKIP, ANS_SKIP, ANS_STOP, ANS_STOP);
+    st = ops_run(OP_MOVE, v, 2, "C:\\OPSC", &asker, &res);
+    CHECK(st == 0 && res.skipped == 1 && holds("C/OPSC/ONE.TXT", "there") && holds("C/OPSC/TWO.TXT", "second"),
+          "a move across drives with one skipped copies the rest");
+    CHECK(holds("D/OPS/A/ONE.TXT", "hello") && holds("D/OPS/A/TWO.TXT", "second"), "...and deletes nothing at all");
+
+    make_ops();
+    make_text("C/OPSC/TWO.TXT", "there", 0, 0);
+    answers(ANS_STOP, ANS_STOP, ANS_STOP, ANS_STOP);
+    st = ops_run(OP_MOVE, v, 2, "C:\\OPSC", &asker, &res);
+    CHECK(st == 1 && holds("D/OPS/A/ONE.TXT", "hello") && holds("C/OPSC/ONE.TXT", "hello") && holds("C/OPSC/TWO.TXT", "there"),
+          "stopped half way: the originals all stay");
+
+    /* the originals go only once their copies are there, whole */
+    make_ops();
+    answers(ANS_STOP, ANS_STOP, ANS_STOP, ANS_STOP);
+    spoil = 1;
+    st = ops_run(OP_MOVE, v, 2, "C:\\OPSC", &spoiler, &res);
+    CHECK(st == -1 && holds("D/OPS/A/ONE.TXT", "hello") && !strcmp(res.failed, "D:\\OPS\\A\\ONE.TXT")
+          && !strcmp(res.why, "Its copy isn't there as it should be, so it was kept."),
+          "a move whose copy is gone before the originals are deleted keeps the original");
+    make_ops();
+    answers(ANS_STOP, ANS_STOP, ANS_STOP, ANS_STOP);
+    spoil = 2;
+    st = ops_run(OP_MOVE, v, 2, "C:\\OPSC", &spoiler, &res);
+    CHECK(st == -1 && holds("D/OPS/A/ONE.TXT", "hello") && !strcmp(res.why, "Its copy isn't there as it should be, so it was kept."),
+          "...and so does one whose copy is no longer whole");
+
+    make_ops();
+    chmod(at("D/OPS/A/TWO.TXT"), 0444);
+    answers(ANS_STOP, ANS_STOP, ANS_STOP, ANS_STOP);
+    st = ops_run(OP_MOVE, v, 2, "C:\\OPSC", &asker, &res);
+    CHECK(st == 0 && !there("D/OPS/A/TWO.TXT") && holds("C/OPSC/TWO.TXT", "second"), "a read-only file moves too");
+}
+
+static void test_ops_delete(void)
+{
+    OpsResult res;
+    const char *v[2];
+    int st;
+    puts("File work: deleting");
+    make_ops();
+    answers(ANS_STOP, ANS_STOP, ANS_STOP, ANS_STOP);
+    st = run1(OP_DELETE, "D:\\OPS\\A\\ONE.TXT", NULL, &res);
+    CHECK(st == 0 && res.files == 1 && !there("D/OPS/A/ONE.TXT") && there("D/OPS/A/TWO.TXT"), "a file is deleted, and only it");
+    st = run1(OP_DELETE, "D:\\OPS\\A\\T", NULL, &res);
+    CHECK(st == 0 && res.files == 3 && res.folders == 3 && !there("D/OPS/A/T"), "a folder is deleted with all inside it");
+
+    make_ops();
+    chmod(at("D/OPS/A/ONE.TXT"), 0444);
+    answers(ANS_STOP, ANS_STOP, ANS_SKIP, ANS_SKIP);
+    st = run1(OP_DELETE, "D:\\OPS\\A\\ONE.TXT", NULL, &res);
+    CHECK(st == 0 && n_special == 1 && res.skipped == 1 && holds("D/OPS/A/ONE.TXT", "hello"),
+          "a read-only file is asked about; ANS_SKIP keeps it");
+    CHECK(fs_attr("D:\\OPS\\A\\ONE.TXT") & FA_RDONLY, "...still read-only");
+    answers(ANS_STOP, ANS_STOP, ANS_YES, ANS_YES);
+    st = run1(OP_DELETE, "D:\\OPS\\A\\ONE.TXT", NULL, &res);
+    CHECK(st == 0 && !there("D/OPS/A/ONE.TXT"), "...ANS_YES deletes it");
+    chmod(at("D/OPS/A/T/U/mid.txt"), 0444);
+    answers(ANS_STOP, ANS_STOP, ANS_SKIP, ANS_SKIP);
+    st = run1(OP_DELETE, "D:\\OPS\\A\\T", NULL, &res);
+    CHECK(st == 0 && holds("D/OPS/A/T/U/mid.txt", "mid") && !there("D/OPS/A/T/top.txt") && !there("D/OPS/A/T/U/V"),
+          "a read-only file skipped in a folder: it stays, with the folders it is in");
+    make_text("D/OPS/A/X.TXT", "x", 0, 0);
+    chmod(at("D/OPS/A/X.TXT"), 0444);
+    v[0] = "D:\\OPS\\A\\X.TXT";
+    v[1] = "D:\\OPS\\A\\T";
+    answers(ANS_STOP, ANS_STOP, ANS_STOP, ANS_STOP);
+    st = ops_run(OP_DELETE, v, 2, NULL, &asker, &res);
+    CHECK(st == 1 && there("D/OPS/A/X.TXT") && there("D/OPS/A/T/U/mid.txt"), "...ANS_STOP stops there, deleting nothing more");
+
+    /* a link inside the tree is removed as a link */
+    make_ops();
+    mkdir(at("D/OUTSIDE"), 0755);
+    make_text("D/OUTSIDE/KEEP.TXT", "keep", 0, 0);
+    if (symlink(at("D/OUTSIDE"), at("D/OPS/A/T/LINK")) == 0 && symlink(at("D/OUTSIDE/KEEP.TXT"), at("D/OPS/A/T/FLINK")) == 0) {
+        answers(ANS_YES, ANS_YES, ANS_YES, ANS_YES);
+        st = run1(OP_DELETE, "D:\\OPS\\A\\T", NULL, &res);
+        CHECK(st == 0 && !there("D/OPS/A/T") && holds("D/OUTSIDE/KEEP.TXT", "keep"),
+              "a delete removes a link in the tree as a link: what it leads to is untouched");
+    } else
+        CHECK(0, "couldn't make the links");
+    {
+        char cmd[600];
+        snprintf(cmd, sizeof cmd, "rm -rf '%s'", at("D/OUTSIDE"));
+        if (system(cmd))
+            fprintf(stderr, "test: couldn't clear D/OUTSIDE\n");
+    }
+}
+
+static void test_ops_names(void)
+{
+    static const char bad[] = "\\/:*?\"<>|,";
+    char name[16];
+    int i, ok = 1;
+    puts("File work: names");
+    for (i = 0; bad[i]; i++) {
+        snprintf(name, sizeof name, "A%cB", bad[i]);
+        if (ops_valid_name(name)) {
+            printf("  (%s was taken as a name)\n", name);
+            ok = 0;
+        }
+    }
+    CHECK(ok, "ops_valid_name refuses each of \\ / : * ? \" < > | ,");
+    CHECK(!ops_valid_name("") && !ops_valid_name(".") && !ops_valid_name(".."), "...an empty name, . and ..");
+    CHECK(ops_valid_name("My notes.txt") && ops_valid_name("MAIN.C") && ops_valid_name(".hidden"), "...and takes ordinary ones");
+    CHECK(ops_short_name("MAIN.C") && ops_short_name("README") && !ops_short_name("My notes.txt") && !ops_short_name("LONGERNAME.C")
+          && !ops_short_name("A.B.C") && !ops_short_name("X.HTML"), "ops_short_name knows an 8.3 name");
+
+    make_ops();
+    CHECK(ops_rename("D:\\OPS\\A\\ONE.TXT", "UNO.TXT") == 0 && holds("D/OPS/A/UNO.TXT", "hello") && !there("D/OPS/A/ONE.TXT"),
+          "ops_rename renames a file");
+    CHECK(ops_rename("D:\\OPS\\A\\UNO.TXT", "TWO.TXT") == -1 && holds("D/OPS/A/UNO.TXT", "hello") && holds("D/OPS/A/TWO.TXT", "second")
+          && !strcmp(ops_why, "Something of that name is already there."), "...not to a name that is taken: both stay");
+    CHECK(ops_rename("D:\\OPS\\A\\UNO.TXT", "A*B") == -1 && there("D/OPS/A/UNO.TXT"), "...nor to a name that isn't valid");
+    CHECK(ops_rename("D:\\OPS\\A\\UNO.TXT", "uno.txt") == 0 && holds("D/OPS/A/uno.txt", "hello") && !there("D/OPS/A/UNO.TXT")
+          && temps("D/OPS/A") == 0, "...a change of capitals only works, by way of a temporary name");
+    make_text("D/OPS/A/UNO.TXT", "other", 0, 0);
+    CHECK(ops_rename("D:\\OPS\\A\\uno.txt", "UNO.TXT") == -1 && holds("D/OPS/A/uno.txt", "hello") && holds("D/OPS/A/UNO.TXT", "other"),
+          "...but not onto another file with those capitals");
+    CHECK(ops_rename("D:\\OPS\\A\\T", "TREE") == 0 && holds("D/OPS/A/TREE/U/mid.txt", "mid"), "...and renames a folder");
+    t_lfn = 0;
+    CHECK(ops_rename("D:\\OPS\\A\\TWO.TXT", "A long name.txt") == -1 && there("D/OPS/A/TWO.TXT"),
+          "without long names, a long name is refused");
+    t_lfn = 1;
+
+    CHECK(ops_mkdir("D:\\OPS\\B", "NEW") == 0 && there("D/OPS/B/NEW"), "ops_mkdir makes a folder");
+    CHECK(ops_mkdir("D:\\OPS\\B", "NEW") == -1 && !strcmp(ops_why, "Something of that name is already there."), "...not one that is there");
+    CHECK(ops_mkdir("D:\\OPS\\B", "A?") == -1 && !there("D/OPS/B/A?"), "...nor one with a name that isn't valid");
+    CHECK(fs_same_drive("D:\\A", "d:\\B") && !fs_same_drive("C:\\A", "D:\\A"), "fs_same_drive compares the drive letters");
+    {
+        int a = fs_attr("D:\\OPS\\B\\NEW");
+        CHECK(a >= 0 && (a & FA_DIR), "fs_attr: a folder");
+        CHECK(fs_set_attr("D:\\OPS\\A\\TWO.TXT", FA_RDONLY) == 0 && (fs_attr("D:\\OPS\\A\\TWO.TXT") & FA_RDONLY)
+              && fs_set_attr("D:\\OPS\\A\\TWO.TXT", 0) == 0 && !(fs_attr("D:\\OPS\\A\\TWO.TXT") & FA_RDONLY),
+              "fs_set_attr sets and clears read-only");
+    }
+}
+
+/* The file work through DS's keys, in D:\OPS\A: T (a folder), ONE.TXT,
+ * TWO.TXT, in that order. */
+static int hook_vanish(int cmd)
+{
+    if (cmd == C_PASTE)
+        unlink(at("D/OPS/A/ONE.TXT"));
+    return 0;
+}
+
+static void test_progress(void)
+{
+    puts("The progress line");
+    reset();
+    scr_init();
+    theme_set(0);
+    CHECK(ui_progress("Copying", "D:\\OPS\\A\\ONE.TXT") == 0 && col_of(23, "Copying D:\\OPS\\A\\ONE.TXT") == 1
+          && screen_has(23, "Esc stops") && t_shows == 1, "ui_progress shows the file on the status row, at once");
+    t_batch = 1;
+    keys("x");
+    CHECK(ui_progress("Copying", "D:\\X") == 0 && t_kpos == t_nkeys, "...a key other than Esc is let go");
+    keys("<Esc><Snap>\n");
+    CHECK(ui_progress("Copying", "D:\\X") == 1 && snap_has("Stop here?"), "...Esc asks \"Stop here?\", and Enter alone stops");
+    keys("<Esc><Right>\n");
+    CHECK(ui_progress("Copying", "D:\\X") == 0, "...Go on goes on");
+    t_batch = 0;
+    t_nkeys = t_kpos = t_extra = 0;
+}
+
+static void test_work_marks(void)
+{
+    int r;
+    puts("File work: marking and carrying");
+    make_ops();
+    reset();
+    start_in("D/OPS/A", "<Space><Alt-X>");
+    r = mid_row("T");
+    CHECK(r > 0 && attr_at(r, MID_NAME) == attr[A_SELECT] && !strcmp(sel_name(), "ONE.TXT"),
+          "Space marks the selected entry, drawn in the marked colour, and moves down");
+    CHECK(screen_has(23, "1 marked \xFA 1 folder, 2 files"), "...and the status row counts the marks");
+    reset();
+    start_in("D/OPS/A", "<Space><Up><Space><Alt-X>");
+    r = mid_row("T");
+    CHECK(r > 0 && attr_at(r, MID_NAME) != attr[A_SELECT] && !screen_has(23, "marked"), "Space on a marked entry unmarks it");
+    reset();
+    start_in("D/OPS/A", "<Alt-E>a<Alt-X>");
+    CHECK(screen_has(23, "3 marked"), "Edit > Mark all marks them all");
+    reset();
+    start_in("D/OPS/A", "<Alt-E>a<Alt-E>a<Alt-X>");
+    CHECK(!screen_has(23, "marked"), "...and again, none");
+    reset();
+    start_in("D/OPS/A", "<Space><Left><Right><Alt-X>");
+    CHECK(!screen_has(23, "marked") && attr_at(mid_row("T"), MID_NAME) != attr[A_SELECT], "marks are gone after leaving the folder");
+    reset();
+    start_in("D/OPS/A", "<Space><Ctrl-R><Alt-X>");
+    CHECK(screen_has(23, "1 marked"), "...but stay when it is read again");
+
+    reset();
+    start_in("D/OPS/A", "<Down><Ctrl-C><Alt-X>");
+    CHECK(screen_has(23, "Carrying 1 to copy") && !screen_has(23, "files"), "Ctrl+C picks up the selected one: \"Carrying 1 to copy\"");
+    reset();
+    start_in("D/OPS/A", "<Down><Space><Space><Ctrl-X><Alt-X>");
+    CHECK(screen_has(23, "Carrying 2 to move") && !screen_has(23, "marked"), "Ctrl+X picks up the marked ones, and the marks go");
+    reset();
+    start_in("D/OPS/A", "<Down><Ctrl-C><Left><Alt-G>c<Alt-X>");
+    CHECK(screen_has(23, "Carrying 1 to copy") && col_of(1, " C:\\ ") == 17, "...what is carried stays while DS goes to other folders and drives");
+    reset();
+    start_in("D/OPS/A", "<Down><Ctrl-C><Alt-E>d<Alt-X>");
+    CHECK(!screen_has(23, "Carrying"), "Edit > Drop what is being carried empties it");
+    panel_drop();
+    reset();
+    start_in("D/OPS/A", "<Ctrl-V><Snap>\n<Alt-X>");
+    CHECK(snap_has("Nothing is being carried."), "Ctrl+V with nothing carried says how to pick things up");
+    CHECK(screen_has(24, "F8 Delete"), "the key row shows F8 Delete where it fits");
+}
+
+static void test_work_paste(void)
+{
+    puts("File work: putting down");
+    make_ops();
+    reset();
+    start_in("D/OPS/A", "<Down><Ctrl-C><Left><Down>\n<Ctrl-V><Alt-X>");
+    CHECK(col_of(1, " D:\\OPS\\B ") == 17 && holds("D/OPS/B/ONE.TXT", "hello") && holds("D/OPS/A/ONE.TXT", "hello"),
+          "Space, Ctrl+C, another folder, Ctrl+V: the file is copied there");
+    CHECK(mid_row("ONE.TXT") > 0 && !screen_has(23, "Copying"), "...the folder shows it, and the progress line is gone");
+    CHECK(screen_has(23, "Carrying 1 to copy"), "...and a copy stays carried, to put down again");
+    make_text("D/OPS/B/ONE.TXT", "old", 0, 0);
+    reset();
+    start_in("D/OPS/B", "<Ctrl-V><Snap>\n\n<Alt-X>");
+    CHECK(snap_has("ONE.TXT is already there.") && snap_has(" Replace ") && snap_has(" Skip ") && snap_has(" Replace all ")
+          && snap_has(" Stop "), "a name already there: \"ONE.TXT is already there.\" with Replace, Skip, Replace all, Stop");
+    CHECK(holds("D/OPS/B/ONE.TXT", "old"), "...Enter alone takes Stop: nothing is replaced");
+    reset();
+    start_in("D/OPS/B", "<Ctrl-V>r<Alt-X>");
+    CHECK(holds("D/OPS/B/ONE.TXT", "hello") && temps("D/OPS/B") == 0, "...R replaces it");
+    panel_drop();
+
+    make_ops();
+    reset();
+    start_in("D/OPS/A", "<Down><Space><Space><Ctrl-X><Alt-G>gC:\\OPSC\n<Ctrl-V><Alt-X>");
+    CHECK(holds("C/OPSC/ONE.TXT", "hello") && holds("C/OPSC/TWO.TXT", "second") && !there("D/OPS/A/ONE.TXT") && !there("D/OPS/A/TWO.TXT"),
+          "Ctrl+X, another drive, Ctrl+V: both are moved");
+    CHECK(!screen_has(23, "Carrying") && mid_row("TWO.TXT") > 0, "...nothing is carried after a move, and the folder shows them");
+
+    make_ops();
+    reset();
+    start_in("D/OPS/A", "<Down><Ctrl-C><Ctrl-V><Alt-X>");
+    CHECK(holds("D/OPS/A/Copy of ONE.TXT", "hello"), "Ctrl+V in the folder it came from makes \"Copy of ONE.TXT\"");
+    panel_drop();
+
+    make_ops();
+    reset();
+    t_command_hook = hook_vanish;
+    start_in("D/OPS/A", "<Down><Ctrl-C><Left><Down>\n<Ctrl-V><Snap>\n<Alt-X>");
+    t_command_hook = NULL;
+    CHECK(snap_has("What you picked up isn't there any more.") && !there("D/OPS/B/ONE.TXT") && !screen_has(23, "Carrying"),
+          "putting down what is gone says \"What you picked up isn't there any more.\"");
+
+    make_ops();
+    reset();
+    ops_test_fail_after_bytes = 1;
+    start_in("D/OPS/A", "<Down><Ctrl-C><Left><Down>\n<Ctrl-V><Snap>\n<Alt-X>");
+    ops_test_fail_after_bytes = -1;
+    CHECK(snap_has("Stopped at D:\\OPS\\A\\ONE.TXT: The drive is full. 0") && snap_has("done, 1 not.") && !there("D/OPS/B/ONE.TXT")
+          && temps("D/OPS/B") == 0, "a failure says where it stopped, why, and how many were done");
+    panel_drop();
+
+    make_ops();
+    reset();
+    start_in("D/OPS/A", "<Ctrl-C><Right><Ctrl-V><Snap>\n<Alt-X>");
+    CHECK(snap_has("A folder can't be put inside itself.") && !there("D/OPS/A/T/T"), "a folder put down inside itself: refused, plainly");
+    panel_drop();
+
+    /* Esc between files */
+    make_ops();
+    reset();
+    t_batch = 1;
+    start_in("D/OPS/A", "<Down><Space><Space><Ctrl-C><Alt-G>gD:\\OPS\\B\n<Ctrl-V><Esc><Snap>\n\n<Alt-X>");
+    t_batch = 0;
+    CHECK(snap_has("Stop here?") && !there("D/OPS/B/ONE.TXT") && !there("D/OPS/B/TWO.TXT"),
+          "Esc while it works asks \"Stop here?\"; Enter stops it, before the next file");
+    panel_drop();
+}
+
+static void test_work_files(void)
+{
+    puts("File work: delete, rename, new folder");
+    make_ops();
+    reset();
+    start_in("D/OPS/A", "<Down><Del><Snap>\n<Alt-X>");
+    CHECK(snap_has("Delete ONE.TXT?") && snap_has(" Delete ") && snap_has(" Cancel "), "Del asks \"Delete ONE.TXT?\", Delete or Cancel");
+    CHECK(holds("D/OPS/A/ONE.TXT", "hello"), "...Enter alone is Cancel: nothing is deleted");
+    reset();
+    start_in("D/OPS/A", "<Down><Del><Esc><Alt-X>");
+    CHECK(holds("D/OPS/A/ONE.TXT", "hello"), "...Esc deletes nothing");
+    reset();
+    start_in("D/OPS/A", "<Down><F8><Right>\n<Alt-X>");
+    CHECK(!there("D/OPS/A/ONE.TXT") && !strcmp(sel_name(), "TWO.TXT"), "F8, Right to Delete, Enter: it is deleted; the next is selected");
+    reset();
+    start_in("D/OPS/A", "<Down><Del>d<Alt-X>");
+    CHECK(!there("D/OPS/A/TWO.TXT") && there("D/OPS/A/T"), "Del then D deletes, and only that");
+
+    make_ops();
+    reset();
+    start_in("D/OPS/A", "<Del><Snap><Esc><Alt-X>");
+    CHECK(snap_has("Delete the folder T (3 files and 2 folders inside)?") && there("D/OPS/A/T/U/V/deep.txt"),
+          "a folder's question gives what is in it, as the engine counts it");
+    reset();
+    start_in("D/OPS/A", "<Space><Space><Del><Snap><Esc><Alt-X>");
+    CHECK(snap_has("Delete 1 file and 1 folder (3 files and 2") && snap_has("inside)?"), "...several marked: how many of each, and inside");
+    reset();
+    start_in("D/OPS/A", "<Space><Space><Del>d<Alt-X>");
+    CHECK(!there("D/OPS/A/T") && !there("D/OPS/A/ONE.TXT") && there("D/OPS/A/TWO.TXT") && mid_row("TWO.TXT") > 0,
+          "...D deletes the marked ones");
+
+    make_ops();
+    chmod(at("D/OPS/A/ONE.TXT"), 0444);
+    reset();
+    start_in("D/OPS/A", "<Down><Del>d<Snap>\n\n<Alt-X>");
+    CHECK(snap_has("ONE.TXT is read-only.") && snap_has("Delete it anyway?") && holds("D/OPS/A/ONE.TXT", "hello"),
+          "a read-only file asks again; Enter alone (Stop) keeps it");
+    reset();
+    start_in("D/OPS/A", "<Down><Del>dd<Alt-X>");
+    CHECK(!there("D/OPS/A/ONE.TXT"), "...D deletes it");
+
+    make_ops();
+    reset();
+    start_in("D/OPS/A", "<Down><F6><Snap>UNO.TXT\n<Alt-X>");
+    CHECK(snap_has("A new name for ONE.TXT:") && holds("D/OPS/A/UNO.TXT", "hello") && !strcmp(sel_name(), "UNO.TXT"),
+          "F6 renames, and the renamed one stays selected");
+    reset();
+    start_in("D/OPS/A", "<Down><F6>UNO.TXT\n<Snap>\n<Alt-X>");
+    CHECK(snap_has("TWO.TXT can't be renamed to UNO.TXT.") && snap_has("Something of that name is already there.")
+          && holds("D/OPS/A/TWO.TXT", "second") && holds("D/OPS/A/UNO.TXT", "hello"), "...not to a name that is taken: a message, both kept");
+    reset();
+    start_in("D/OPS/A", "<End><F6>XYZ<Esc><Alt-X>");
+    CHECK(there("D/OPS/A/UNO.TXT") && !there("D/OPS/A/XYZ"), "...Esc renames nothing");
+
+    reset();
+    start_in("D/OPS/A", "<F7>A*B\n<Snap>\n<Alt-X>");
+    CHECK(snap_has("A folder called \"A*B\" can't be made.") && snap_has("A name can't be empty"), "F7 with a name that isn't valid: a message");
+    reset();
+    start_in("D/OPS/A", "<F7>New one\n<Alt-X>");
+    CHECK(there("D/OPS/A/New one") && !strcmp(sel_name(), "New one"), "F7 makes a folder, and selects it");
+}
+
 int main(int argc, char **argv)
 {
+    setvbuf(stdout, NULL, _IOLBF, 0);  /* what passed is seen even if a test stops the run */
     t_rows = 25;
     t_cols = 80;
     snprintf(dir, sizeof dir, "%s", argc > 1 ? argv[1] : "/tmp/dstest");
@@ -1875,6 +2620,17 @@ int main(int argc, char **argv)
     test_double();
     test_mouse();
     test_manual();
+    test_ops_copy();
+    test_ops_safety();
+    test_ops_conflicts();
+    test_ops_move();
+    test_ops_delete();
+    test_ops_names();
+    test_progress();
+    test_work_marks();
+    test_work_paste();
+    test_work_files();
+    clear_ops();
     printf("\n%d passed, %d failed\n", passes, fails);
     return fails != 0;
 }

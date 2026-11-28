@@ -13,12 +13,15 @@
 #include <ctype.h>
 #include <dir.h>
 #include <dpmi.h>
+#include <fcntl.h>
 #include <go32.h>
+#include <io.h>
 #include <limits.h>
 #include <pc.h>
 #include <sys/farptr.h>
 #include <sys/movedata.h>
 #include <sys/stat.h>
+#include <sys/vfs.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -735,4 +738,55 @@ void plat_drive_dir(int letter, char *out)
     in[2] = '.';
     in[3] = 0;
     fixed(in, out);
+}
+
+/* ---- the file work's calls ------------------------------------------------------ */
+/* One entry by its path: findfirst on the name itself. A root has no
+ * entry of its own, so it is a folder if its drive can be read. DOS has
+ * no links. */
+int plat_stat(const char *path, Entry *e)
+{
+    struct ffblk f;
+    memset(e, 0, sizeof *e);
+    if (fs_is_root(path)) {
+        e->attr = FA_DIR;
+        return drive_ok(path[0]) ? 0 : -1;
+    }
+    if (strpbrk(path, "*?") || findfirst(path, &f, DOS_RDONLY | DOS_HIDDEN | DOS_SYSTEM | DOS_DIREC | DOS_ARCH))
+        return -1;
+    find_close(&f);
+    snprintf(e->name, sizeof e->name, "%s", f.ff_name);
+    e->size = f.ff_attrib & DOS_DIREC ? 0 : f.ff_fsize > (unsigned long)LONG_MAX ? LONG_MAX : (long)f.ff_fsize;
+    e->mtime = dos_time(f.ff_fdate, f.ff_ftime);
+    e->attr = (f.ff_attrib & DOS_DIREC ? FA_DIR : 0) | (f.ff_attrib & DOS_RDONLY ? FA_RDONLY : 0)
+              | (f.ff_attrib & DOS_HIDDEN ? FA_HIDDEN : 0) | (f.ff_attrib & DOS_SYSTEM ? FA_SYSTEM : 0);
+    return 0;
+}
+
+/* DOS's read-only, hidden and system bits; the archive bit (and a
+ * folder's) are kept as they are. */
+int plat_set_attr(const char *path, int a)
+{
+    int now = _chmod(path, 0);
+    if (now < 0)
+        return -1;
+    now &= ~(DOS_RDONLY | DOS_HIDDEN | DOS_SYSTEM | DOS_DIREC);
+    now |= (a & FA_RDONLY ? DOS_RDONLY : 0) | (a & FA_HIDDEN ? DOS_HIDDEN : 0) | (a & FA_SYSTEM ? DOS_SYSTEM : 0);
+    return _chmod(path, 1, now) < 0 ? -1 : 0;
+}
+
+/* statfs asks DOS (with FAT32's call where there is one). */
+long long plat_free(const char *path)
+{
+    struct statfs s;
+    char root[4];
+    snprintf(root, sizeof root, "%c:\\", path[0]);
+    if (statfs(root, &s) || s.f_bsize <= 0)
+        return -1;
+    return (long long)s.f_bavail * s.f_bsize;
+}
+
+int plat_long_names(const char *path)
+{
+    return _use_lfn(path) != 0;
 }

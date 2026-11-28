@@ -4,11 +4,20 @@
  * filters and sorts them. Files are read with C's stdio.
  *
  * A path is DOS's: a drive letter, a colon and names joined by \. A
- * drive's root is "D:\"; no other path ends in \. */
+ * drive's root is "D:\"; no other path ends in \.
+ *
+ * At the end are the calls the file work (OPS.C) makes: C's own, which
+ * DJGPP has as Linux does, and the platform's for attributes and free
+ * space. */
 #include <ctype.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include <utime.h>
 #include "DS.H"
 
 /* ---- paths ------------------------------------------------------------------------ */
@@ -157,4 +166,98 @@ int fs_exists(const char *path)
         return 0;
     fclose(f);
     return 1;
+}
+
+/* ---- the file work's calls (OPS.C) ------------------------------------------------- */
+/* C's own calls, which DJGPP has as Linux does. On DOS a DS path is the
+ * name they take; the tests give them the host's file for it instead. */
+#ifdef DS_TEST
+int t_host(const char *path, char *out);   /* HOSTPLAT.C: 0, or -1 for a path with no drive */
+#define HOST(p, buf) (t_host((p), (buf)) ? "" : (buf))
+#else
+#define HOST(p, buf) (p)
+#endif
+
+void *fs_open(const char *path, const char *mode)
+{
+    char h[DS_PATH + 64];
+    (void)h;
+    return fopen(HOST(path, h), mode);
+}
+
+/* rename() on DJGPP, as on Linux, removes a file that has the new name
+ * already. DS never wants that: whatever is there is kept, and this
+ * fails. */
+int fs_rename(const char *from, const char *to)
+{
+    char h1[DS_PATH + 64], h2[DS_PATH + 64];
+    Entry e;
+    (void)h1;
+    (void)h2;
+    if (!fs_stat(to, &e)) {
+        errno = EEXIST;
+        return -1;
+    }
+    return rename(HOST(from, h1), HOST(to, h2));
+}
+
+int fs_remove(const char *path)
+{
+    char h[DS_PATH + 64];
+    (void)h;
+    return remove(HOST(path, h));
+}
+
+int fs_mkdir(const char *path)
+{
+    char h[DS_PATH + 64];
+    (void)h;
+    return mkdir(HOST(path, h), 0777);
+}
+
+int fs_rmdir(const char *path)
+{
+    char h[DS_PATH + 64];
+    (void)h;
+    return rmdir(HOST(path, h));
+}
+
+int fs_set_time(const char *path, long mtime)
+{
+    char h[DS_PATH + 64];
+    struct utimbuf u;
+    (void)h;
+    u.actime = u.modtime = (time_t)mtime;
+    return utime(HOST(path, h), &u);
+}
+
+int fs_stat(const char *path, Entry *e)
+{
+    return plat_stat(path, e);
+}
+
+int fs_attr(const char *path)
+{
+    Entry e;
+    return plat_stat(path, &e) ? -1 : e.attr;
+}
+
+int fs_set_attr(const char *path, int attr)
+{
+    return plat_set_attr(path, attr & FA_SPECIAL);
+}
+
+long long fs_free(const char *path)
+{
+    return plat_free(path);
+}
+
+int fs_same_drive(const char *a, const char *b)
+{
+    return a[0] && a[1] == ':' && b[0] && b[1] == ':' && toupper((unsigned char)a[0]) == toupper((unsigned char)b[0]);
+}
+
+int fs_long_names(const char *path)
+{
+    return plat_long_names(path);
 }

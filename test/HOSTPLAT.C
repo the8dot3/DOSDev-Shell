@@ -131,6 +131,27 @@ static int host_path(const char *p, char *out, size_t size)
     return 0;
 }
 
+/* An entry for the host's file at full: a link is FA_LINK, with FA_DIR
+ * if it leads to a folder; the rest is what it leads to. A name starting
+ * with a dot is hidden; one nobody may write is read-only. */
+static int host_entry(const char *full, const char *name, Entry *e)
+{
+    struct stat st, lst;
+    int link;
+    if (lstat(full, &lst))
+        return -1;
+    link = S_ISLNK(lst.st_mode);
+    if (stat(full, &st))
+        st = lst;                      /* a link that leads nowhere */
+    memset(e, 0, sizeof *e);
+    snprintf(e->name, sizeof e->name, "%s", name);
+    e->size = S_ISDIR(st.st_mode) ? 0 : (long)st.st_size;
+    e->mtime = (long)st.st_mtime;
+    e->attr = (S_ISDIR(st.st_mode) ? FA_DIR : 0) | (name[0] == '.' ? FA_HIDDEN : 0)
+              | ((st.st_mode & 0222) ? 0 : FA_RDONLY) | (link ? FA_LINK : 0);
+    return 0;
+}
+
 int plat_dir(const char *dir, int (*each)(const Entry *e, void *ctx), void *ctx)
 {
     char path[DS_PATH + 64], full[2 * DS_PATH + 64];
@@ -142,19 +163,12 @@ int plat_dir(const char *dir, int (*each)(const Entry *e, void *ctx), void *ctx)
     if (host_path(dir, path, sizeof path) || !(d = opendir(path)))
         return -1;
     while ((de = readdir(d)) != NULL) {
-        struct stat st;
         Entry e;
         if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, "..") || strlen(de->d_name) >= DS_PATH)
             continue;
         snprintf(full, sizeof full, "%s/%s", path, de->d_name);
-        if (stat(full, &st))
+        if (host_entry(full, de->d_name, &e))
             continue;
-        memset(&e, 0, sizeof e);
-        strcpy(e.name, de->d_name);
-        e.size = S_ISDIR(st.st_mode) ? 0 : (long)st.st_size;
-        e.mtime = (long)st.st_mtime;
-        e.attr = (S_ISDIR(st.st_mode) ? FA_DIR : 0) | (de->d_name[0] == '.' ? FA_HIDDEN : 0)
-                 | ((st.st_mode & 0222) ? 0 : FA_RDONLY);
         if (each(&e, ctx))
             break;
     }
@@ -213,6 +227,47 @@ FILE *t_fopen(const char *path)
     if (host_path(path, p, sizeof p))
         return NULL;
     return fopen(p, "rb");
+}
+
+/* ---- the file work's calls ------------------------------------------------------ */
+/* FS.C gives C's calls the host's path for a DS path through t_host.
+ * Free space is what t_free says (-1: unknown), and long names work
+ * unless t_lfn is 0. */
+long long t_free = -1;
+int t_lfn = 1;
+
+int t_host(const char *path, char *out)
+{
+    return host_path(path, out, DS_PATH + 64);
+}
+
+int plat_stat(const char *path, Entry *e)
+{
+    char p[DS_PATH + 64];
+    if (host_path(path, p, sizeof p))
+        return -1;
+    return host_entry(p, base_name(path), e);
+}
+
+int plat_set_attr(const char *path, int a)
+{
+    char p[DS_PATH + 64];
+    struct stat st;
+    if (host_path(path, p, sizeof p) || stat(p, &st))
+        return -1;
+    return chmod(p, (a & FA_RDONLY) ? (st.st_mode & 07555) : (st.st_mode | 0200));
+}
+
+long long plat_free(const char *path)
+{
+    (void)path;
+    return t_free;
+}
+
+int plat_long_names(const char *path)
+{
+    (void)path;
+    return t_lfn;
 }
 
 /* ---- running programs ------------------------------------------------------------ */

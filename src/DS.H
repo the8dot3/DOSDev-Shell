@@ -65,7 +65,8 @@ void plat_palette(const unsigned char rgb[48]);
 /* ---- folders and drives: FS.C, and the platform's part of it -------------- */
 /* A path is DOS's: "D:\WIREFRAM\MAIN.C", a drive's root "D:\". On the
  * host, the stand-in platform maps a drive to a folder. */
-enum { FA_DIR = 1, FA_RDONLY = 2, FA_HIDDEN = 4, FA_SYSTEM = 8 };
+enum { FA_DIR = 1, FA_RDONLY = 2, FA_HIDDEN = 4, FA_SYSTEM = 8, FA_LINK = 16 };
+#define FA_SPECIAL (FA_RDONLY | FA_HIDDEN | FA_SYSTEM)
 typedef struct { char name[DS_PATH]; long size; long mtime; unsigned char attr; } Entry;
 /* A folder's entries, sorted: folders first, then by name without regard
  * to case. Hidden ones only if hidden is set. 0, or -1 (and *out = NULL,
@@ -82,11 +83,32 @@ int  fs_is_root(const char *path);
  * can't be opened. fs_exists: 1 if the file can be opened. */
 long fs_load(const char *path, char *buf, long max, int lines);
 int  fs_exists(const char *path);
+/* For the file work (OPS.C): C's own calls, on a DS path. fs_rename never
+ * writes over anything: it fails (EEXIST) if the new name is taken. */
+void *fs_open(const char *path, const char *mode);     /* a FILE *, or NULL */
+int  fs_rename(const char *from, const char *to);      /* 0, or -1 and errno */
+int  fs_remove(const char *path);                      /* a file (or a link) */
+int  fs_mkdir(const char *path);
+int  fs_rmdir(const char *path);                       /* an empty folder only */
+int  fs_set_time(const char *path, long mtime);
+int  fs_stat(const char *path, Entry *e);              /* as plat_stat */
+int  fs_attr(const char *path);                        /* its FA_ bits, or -1 */
+int  fs_set_attr(const char *path, int attr);
+long long fs_free(const char *path);                   /* -1: unknown */
+int  fs_same_drive(const char *a, const char *b);
+int  fs_long_names(const char *path);
 /* The platform: every entry of a folder but . and .., one call of each
  * for each; each returns 1 to stop early. 0, or -1 if the folder can't be
  * read. On DOS it never asks "Abort, Retry, Fail": a drive that isn't
  * ready just fails. */
 int  plat_dir(const char *dir, int (*each)(const Entry *e, void *ctx), void *ctx);
+/* One entry by its path, as plat_dir gives it (a root is a folder): 0, or
+ * -1 if there is nothing of that name. A link (on the host only: DOS has
+ * none) has FA_LINK, and FA_DIR only if it leads to a folder. */
+int  plat_stat(const char *path, Entry *e);
+int  plat_set_attr(const char *path, int attr);    /* FA_RDONLY, FA_HIDDEN, FA_SYSTEM; 0, or -1 */
+long long plat_free(const char *path);            /* bytes free on its drive, or -1 if unknown */
+int  plat_long_names(const char *path);           /* 1 if that drive takes long names */
 int  plat_drives(char *letters);            /* as fs_drives */
 void plat_cwd(char *out);                   /* the current folder, as a path */
 void plat_drive_dir(int letter, char *out); /* that drive's current folder, "C:\DOS" */
@@ -228,6 +250,11 @@ int  ui_list(const char *title, const char *const *items, int n, int sel, int r,
  * 8; ~X~ marks a hot key): returns the number of the one chosen, or -1
  * for Esc. */
 int  ui_ask(const char *title, const char *text, const char *buttons);
+/* The same with button def lit first, so Enter alone takes it. */
+int  ui_ask_def(const char *title, const char *text, const char *buttons, int def);
+/* The status row as "Copying D:\SRC\MAIN.C", shown at once, while file
+ * work goes on. Then, if Esc was pressed since, "Stop here?": 1 to stop. */
+int  ui_progress(const char *doing, const char *path);
 /* A line to type, in a box with a label above it: buf holds what is shown
  * first (all of it replaced by the first character typed) and what was
  * typed, at most max - 1 characters. 0 for Enter, -1 for Esc. */
@@ -235,6 +262,33 @@ int  ui_input(const char *title, const char *label, char *buf, int max);
 /* The manual (DS.TXT, built in as MANUAL.H): its contents, or the topic
  * of that title (such as "The keys") when topic isn't NULL. Until Esc. */
 void ui_manual(const char *topic);
+
+/* ---- file work: OPS.C (no screen code: it asks and reports through OpsAsk) -- */
+/* Copy and move put things into the folder dest; delete takes dest NULL.
+ * A file is written as dest\DS$TMP.nnn and given its name only once it is
+ * whole, so a failure never leaves half a file under a real name, and
+ * never touches the original. A move across drives deletes nothing until
+ * everything is copied with nothing skipped. ops_run returns 0 when done,
+ * 1 when the user stopped it, -1 when it failed: res->failed is the file
+ * (empty if nothing was started) and res->why a plain sentence. */
+enum { OP_COPY, OP_MOVE, OP_DELETE };
+enum { ANS_YES, ANS_SKIP, ANS_STOP, ANS_ALL };
+typedef struct {
+    int  (*exists)(const char *path);           /* already there: ANS_YES replaces, ANS_SKIP, ANS_STOP, ANS_ALL */
+    int  (*special)(const char *path, int attr);/* read-only, hidden or system, about to be replaced or deleted */
+    int  (*progress)(const char *path);         /* before each file: 1 stops here */
+} OpsAsk;
+typedef struct { int files, folders, skipped; char failed[DS_PATH]; char why[80]; } OpsResult;
+int  ops_count(const char *path, int *files, int *folders);  /* the path itself and all inside it; 0, or -1 */
+int  ops_run(int op, const char *const *paths, int n, const char *dest, const OpsAsk *ask, OpsResult *res);
+int  ops_rename(const char *path, const char *new_name);     /* 0, or -1 and ops_why */
+int  ops_mkdir(const char *dir, const char *name);           /* 0, or -1 and ops_why */
+int  ops_valid_name(const char *name);                       /* no \ / : * ? " < > | , not empty, not . or .. */
+int  ops_short_name(const char *name);                       /* an 8.3 name, for a drive without long names */
+extern char ops_why[80];                                     /* why ops_rename or ops_mkdir failed */
+#ifdef DS_TEST
+extern long ops_test_fail_after_bytes;                       /* >= 0: a copy fails after writing this much */
+#endif
 
 /* ---- what a file is: KIND.C ------------------------------------------------- */
 /* A kind comes from the name alone, but for K_PROJECT: a folder that
@@ -254,8 +308,8 @@ void        kind_icon(int r, int c, int kind, int a);
 /* The left column is the folder above (at a drive's root: the drives),
  * its cursor on the folder you are in; the middle one is where you are;
  * the right one shows what is selected (PREVIEW.C). mark holds one byte
- * for each entry (marking comes in a later task; a marked one is drawn in
- * A_SELECT). kind holds each entry's K_ kind once it is known, 0xFF before. */
+ * for each entry, 1 when it is marked (drawn in A_SELECT). kind holds
+ * each entry's K_ kind once it is known, 0xFF before. */
 typedef struct { char dir[DS_PATH]; Entry *e; int n, cur, top; unsigned char *mark, *kind; } List;
 extern List mid, left;
 int  panel_go(const char *dir);             /* 0, or -1 with the lists unchanged */
@@ -276,7 +330,20 @@ int  panel_visit(const char *path);
 /* A mouse event over the columns: 0 if it wasn't for them, 1 if they used
  * it, 2 if it asks to open the selection (a double press), as Enter. */
 int  panel_mouse(void);
-extern int panel_gen;                       /* goes up each time a folder is read into the lists */
+extern int panel_gen;
+/* File work on the shown folder. Marks belong to it and go when DS
+ * leaves it. What is carried (picked up with Ctrl+C or Ctrl+X) is a list
+ * of whole paths, and stays while DS goes elsewhere, until it is put
+ * down (a move) or dropped. */
+void panel_mark(void);                      /* Space: mark or unmark, and move down */
+void panel_mark_all(void);                  /* all marked; if they were already, none */
+void panel_pick(int move);                  /* Ctrl+C (0) or Ctrl+X (1) */
+void panel_drop(void);
+void panel_paste(void);                     /* Ctrl+V: into the shown folder */
+void panel_rename(void);                    /* F6 */
+void panel_newdir(void);                    /* F7 */
+void panel_delete(void);                    /* F8, Del */
+int  panel_carrying(int *move);             /* how many things are carried */                       /* goes up each time a folder is read into the lists */
 
 /* ---- the right column's inside: PREVIEW.C ------------------------------------ */
 /* Draws a preview of the selected entry into rows r to r + h - 1,

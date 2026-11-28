@@ -27,9 +27,17 @@ File > Exit (Alt+X) ends DS and leaves DOS in the folder DS showed.
 
 F10, or Alt with a menu's letter, opens the menus: the system menu (About
 DS, a DOS prompt), File, Edit, Go (up, the drives, a folder by name),
-View and Help. Each item shows its key. Some items (the file work in
-File and Edit, and the View settings) do nothing yet; they come later in
-0.1. The mouse selects and opens entries, scrolls with a wheel where the
+View and Help. Each item shows its key. The View settings do nothing
+yet; they come later in 0.1.
+
+Space marks entries. Ctrl+C or Ctrl+X picks up the marked ones (or the
+selected one) to copy or move, and Ctrl+V puts them down in the folder
+shown. F6 renames, F7 makes a folder, F8 or Del deletes, always after a
+question whose first answer is the one that does nothing. A copy is
+written under a temporary name and renamed only when whole; a move to
+another drive deletes nothing until all of it is copied.
+
+The mouse selects and opens entries, scrolls with a wheel where the
 mouse driver has one (CuteMouse), goes up from the left column, and
 works the menus and the key row. F1 shows the manual, `DS.TXT`, which is
 built into DS.

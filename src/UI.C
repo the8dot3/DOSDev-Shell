@@ -365,15 +365,19 @@ static int wrap(const char *s, int w, char lines[][72], int max)
 
 /* ---- a message and buttons -------------------------------------------------------- */
 
+static int boxed;                      /* a box was drawn since ui_progress last drew all */
+
 /* A text in a box with buttons (~X~ marks a button's hot key), until one
  * is chosen: returns its number, or -1 for Esc. Left, Right and Tab move
- * between them; Enter takes the one lit. */
-static int box_run(const char *title, const char *msgtext, const char *const *buttons, int nb)
+ * between them; Enter takes the one lit, button def at first. */
+static int box_run(const char *title, const char *msgtext, const char *const *buttons, int nb, int def)
 {
     char lines[12][72];
-    int n = wrap(msgtext, 52, lines, 12), w = 34, h, r, c, i, sel = 0, k, bw = 0, bx[8];
+    int n = wrap(msgtext, 52, lines, 12), w = 34, h, r, c, i, sel, k, bw = 0, bx[8];
     if (nb > 8)
         nb = 8;
+    sel = def >= 0 && def < nb ? def : 0;
+    boxed = 1;
     for (i = 0; i < n; i++)
         if ((int)strlen(lines[i]) + 6 > w)
             w = (int)strlen(lines[i]) + 6;
@@ -423,10 +427,15 @@ static int box_run(const char *title, const char *msgtext, const char *const *bu
 int ui_message(const char *title, const char *msgtext)
 {
     static const char *const ok[] = { "   OK   " };
-    return box_run(title, msgtext, ok, 1);
+    return box_run(title, msgtext, ok, 1, 0);
 }
 
 int ui_ask(const char *title, const char *msgtext, const char *buttons)
+{
+    return ui_ask_def(title, msgtext, buttons, 0);
+}
+
+int ui_ask_def(const char *title, const char *msgtext, const char *buttons, int def)
 {
     char names[8][32];
     const char *v[8];
@@ -440,7 +449,29 @@ int ui_ask(const char *title, const char *msgtext, const char *buttons)
         n++;
         s += end ? len + 1 : len;
     }
-    return n ? box_run(title, msgtext, v, n) : -1;
+    return n ? box_run(title, msgtext, v, n, def) : -1;
+}
+
+/* ---- the progress line ------------------------------------------------------------ */
+/* DS beneath is drawn again only after a question, so a long copy costs
+ * a status row a file. Keys pressed meanwhile are let go, but for Esc,
+ * which asks; a file being written is never stopped half way, as this is
+ * called only between files. */
+int ui_progress(const char *doing, const char *path)
+{
+    char s[DS_PATH + 40];
+    if (boxed) {
+        ds_paint();
+        boxed = 0;
+    }
+    snprintf(s, sizeof s, "%s %s", doing, path);
+    ui_status(s, "Esc stops");
+    show(0, 0, 0);
+    while (plat_pending())
+        if (plat_key() == DK_ESC
+            && ui_ask_def("Stop", "Stop here? What is done so far stays done.", "~S~top|~G~o on", 0) != 1)
+            return 1;
+    return 0;
 }
 
 /* ---- a short list ---------------------------------------------------------------- */
@@ -707,7 +738,7 @@ void ui_manual(const char *name)
             while (from < to && !MANUAL[from][0])
                 from++, n--;                    /* no blank lines at the start */
             snprintf(title, sizeof title, "%.50s  (%d of %d)", MANUAL[topics[topic]], topic + 1, ntopics);
-            page(title, " Esc Contents     Topics   PgUp PgDn ", &r, &c, &w, &h);
+            page(title, " Esc Contents   \x1b \x1a Topics   PgUp PgDn ", &r, &c, &w, &h);
             lh = h - 3;
             if (top > n - lh) top = n - lh;
             if (top < 0) top = 0;
