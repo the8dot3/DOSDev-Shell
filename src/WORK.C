@@ -17,7 +17,7 @@
 static char **carry;                   /* what is carried: whole paths */
 static int ncarry, carry_move;         /* how many; 1 to move them, 0 to copy them */
 
-int panel_marked(void)
+int work_marked(void)
 {
     int i, m = 0;
     for (i = 0; i < mid.n; i++)
@@ -35,7 +35,7 @@ static void carry_free(void)
     ncarry = 0;
 }
 
-int panel_carrying(int *move)
+int work_carrying(int *move)
 {
     if (move)
         *move = carry_move;
@@ -69,7 +69,7 @@ static int entry_path(const char *name, char *out)
 static int chosen(char ***out)
 {
     char p[DS_PATH], **v = NULL;
-    int i, n = 0, m = panel_marked();
+    int i, n = 0, m = work_marked();
     for (i = 0; i < mid.n; i++)
         if (m ? mid.mark[i] : i == mid.cur) {
             if (entry_path(mid.e[i].name, p)) {
@@ -84,7 +84,7 @@ static int chosen(char ***out)
     return n;
 }
 
-void panel_mark(void)
+void work_mark(void)
 {
     if (!mid.n)
         return;
@@ -92,14 +92,14 @@ void panel_mark(void)
     panel_move(mid.cur + 1);
 }
 
-void panel_mark_all(void)
+void work_mark_all(void)
 {
-    int all = mid.n && panel_marked() == mid.n;
+    int all = mid.n && work_marked() == mid.n;
     if (mid.n)
         memset(mid.mark, !all, mid.n);
 }
 
-void panel_pick(int move)
+void work_pick(int move)
 {
     char **v;
     int n = chosen(&v);
@@ -113,7 +113,7 @@ void panel_pick(int move)
         memset(mid.mark, 0, mid.n);    /* picked up: the marks have done their work */
 }
 
-void panel_drop(void)
+void work_drop(void)
 {
     carry_free();
 }
@@ -295,7 +295,7 @@ static void move_report(int st, const OpsResult *res, const unsigned char *state
 
 /* ---- the commands ---------------------------------------------------------------------- */
 
-void panel_paste(void)
+void work_paste(void)
 {
     OpsResult res;
     Entry e;
@@ -353,7 +353,7 @@ void panel_paste(void)
         carry_free();
 }
 
-void panel_delete(void)
+void work_delete(void)
 {
     char **v, s[DS_PATH + 160], inside[64] = "", what[64] = "";
     OpsResult res;
@@ -424,7 +424,7 @@ static void trim(char *s)
         s[--n] = 0;
 }
 
-void panel_rename(void)
+void work_rename(void)
 {
     char old[DS_PATH], p[DS_PATH], buf[DS_PATH], label[DS_PATH + 40], s[2 * DS_PATH + 120];
     if (!panel_sel())
@@ -446,7 +446,7 @@ void panel_rename(void)
     panel_select(&mid, buf);
 }
 
-void panel_newdir(void)
+void work_newdir(void)
 {
     char buf[DS_PATH] = "", s[DS_PATH + 120];
     if (ui_input("New folder", "The new folder's name:", buf, sizeof buf))

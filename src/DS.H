@@ -11,7 +11,7 @@
 #include <stddef.h>
 
 #define DS_NAME    "DOSDev Shell"
-#define DS_VERSION "0.1"
+#define DS_VERSION "0.2"
 #define DS_PATH    260
 
 /* ---- keys -------------------------------------------------------------- */
@@ -224,12 +224,11 @@ void show(int row, int col, int cursor);
 #define CH_BRR 0xBC
 #define CH_LT  0xC3
 #define CH_RT  0xB4
-#define CH_TRACK 0xB1
-#define CH_THUMB 0xFE
 #define CH_UP  0x18
 #define CH_DOWN 0x19
-#define CH_DOT 0xFA
-#define CH_SYSTEM 0xF0             /* the mark of the system menu, at the left of the bar */
+/* Two characters DS writes inside strings, so named as strings. */
+#define S_DOT    "\xFA"            /* between the parts of the status row: "C source \xFA 9,214 bytes" */
+#define S_SYSTEM "\xF0"            /* the mark of the system menu, at the left of the bar */
 
 /* ---- syntax colours: SYNTAX.C (DE's) -------------------------------------- */
 enum { L_TEXT, L_C, L_ASM, L_PASCAL, L_BASIC, L_BATCH, L_MAKE, L_INI, L_COUNT };
@@ -429,6 +428,10 @@ int  panel_visit(const char *path);
  * it, 2 if it asks to open the selection, as Enter: a double press whose
  * first press selected that row. */
 int  panel_mouse(void);
+/* Which column has the focus: the file list (0) or the preview (1). Tab
+ * moves it; the preview takes it only when it can scroll. While it has
+ * it, the keys that move scroll the preview instead. */
+extern int panel_focus;
 extern int panel_gen;                       /* goes up each time a folder is read into the lists */
 void panel_select(List *l, const char *name);   /* the entry called name (any case) selected, if l has one */
 void panel_move(int i);                     /* mid's selection to entry i, or the nearest there is */
@@ -439,22 +442,38 @@ void panel_move(int i);                     /* mid's selection to entry i, or th
  * carried (picked up with Ctrl+C or Ctrl+X) is a list of whole paths,
  * and stays while DS goes elsewhere, until it is put down (a move) or
  * dropped. */
-int  panel_marked(void);                    /* how many of mid's entries are marked */
-void panel_mark(void);                      /* Space: mark or unmark, and move down */
-void panel_mark_all(void);                  /* all marked; if they were already, none */
-void panel_pick(int move);                  /* Ctrl+C (0) or Ctrl+X (1) */
-void panel_drop(void);
-void panel_paste(void);                     /* Ctrl+V: into the shown folder */
-void panel_rename(void);                    /* F6 */
-void panel_newdir(void);                    /* F7 */
-void panel_delete(void);                    /* F8, Del */
-int  panel_carrying(int *move);             /* how many things are carried; *move 1 if to move them */
+int  work_marked(void);                     /* how many of mid's entries are marked */
+void work_mark(void);                       /* Space: mark or unmark, and move down */
+void work_mark_all(void);                   /* all marked; if they were already, none */
+void work_pick(int move);                   /* Ctrl+C (0) or Ctrl+X (1) */
+void work_drop(void);
+void work_paste(void);                      /* Ctrl+V: into the shown folder */
+void work_rename(void);                     /* F6 */
+void work_newdir(void);                     /* F7 */
+void work_delete(void);                     /* F8, Del */
+int  work_carrying(int *move);              /* how many things are carried; *move 1 if to move them */
 
 /* ---- the right column's inside: PREVIEW.C ------------------------------------ */
 /* Draws a preview of the selected entry into rows r to r + h - 1,
  * columns c to c + w - 1. A file or folder is read when the selection
  * changes to it, not on each draw. */
 void preview_draw(int r, int c, int h, int w);
+/* Reads the selection for a preview of h rows, if what is kept isn't for
+ * it, unless a key is waiting (with force, even then). 1 when what is
+ * kept is the selection's. */
+int  preview_ready(int h, int force);
+/* Scrolling, in lines (a file's lines, or a folder's entries). A preview
+ * can scroll when it holds more than fits; the facts of a program or any
+ * other file never do. The first scroll of a file reads the rest of its
+ * first 64 KB. */
+int  preview_can_scroll(void);
+int  preview_key(int k);                    /* Up, Down, PgUp, PgDn, Home, End: 1 if used */
+void preview_to(int top);                   /* that line at the top, kept between the start and the end */
+int  preview_top(void);
+int  preview_lines(void);                   /* how many lines there are */
+/* For the scroll bar: 1 if there is one, with the top line and the lines
+ * there are (for a file only partly read, more than fit). */
+int  preview_bar(int *top, int *n);
 
 /* ---- opening things: OPEN.C ------------------------------------------------- */
 /* Enter on a file opens it as its kind says (KIND.C): DE edits, a program

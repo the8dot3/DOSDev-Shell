@@ -4,7 +4,7 @@
 #   make test DE=/path/to/dosdev-editor
 #                 ... and checks that the files DS keeps identical to DE's
 #                 still are (test/shared.sh, SHARED.md)
-#   make package  build/ds-0.1.ddev, the package for DOSDev (Modules > Add
+#   make package  build/ds-VERSION.ddev (VERSION is DS.H's), the package for DOSDev (Modules > Add
 #                 a package), and build/DS.ZIP, the same in FreeDOS's layout
 #   make clean    removes the output folder
 # The compiler is found on PATH; name another with CC=. The output folder

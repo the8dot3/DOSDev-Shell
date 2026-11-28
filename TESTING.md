@@ -1,4 +1,4 @@
-# Testing DS 0.1 by hand
+# Testing DS 0.2 by hand
 
 These are the checks to do on a real desktop, with a real screen and a
 mouse, in DOSDev. The automatic tests can't judge how DS looks or how the
@@ -13,24 +13,74 @@ How keys are written here:
   same with Ctrl.
 - **Enter**, **Esc**, **Space**, **Backspace**, **Del**, **F1** to **F10**,
   **PgUp**, **PgDn**, **Home**, **End** and the arrow keys (**Up**,
-  **Down**, **Left**, **Right**) are the keys with those names.
+  **Down**, **Left**, **Right**) and **Tab** are the keys with those
+  names.
 - Type a name means type its letters, then press Enter.
 
-You need the file `ds-0.1.ddev`. Save it somewhere you can find it, such
+You need the file `ds-0.2.ddev`. Save it somewhere you can find it, such
 as your Downloads folder.
 
 Keep a note open beside DOSDev as you go. Write down anything that felt
 awkward, anything you had to look up in the manual, and anything that
 looks wrong.
 
+## What is new in 0.2
+
+If you have tested DS 0.1 before, these steps check what 0.2 adds: the
+preview on the right can be scrolled. Do part A (add the package) and
+step 4 (start DS) first, then these. When you write one down, call it
+"0.2 step 3", and so on, so it isn't taken for a step further down.
+
+1. Go into one of your projects and select a source file longer than the
+   right column, such as its biggest `.C` file. Press **Tab**.
+   You should see the frame of the right column take the colour the
+   middle column's had, and the middle one's go plain. The bottom row
+   shows **Tab List** instead of **Tab Preview**.
+2. Press **Down** a few times, then **PgDn**, **End**, **PgUp** and
+   **Home**.
+   You should see the preview scroll, not the list: the lit entry stays.
+   At **End**, the file's last line is on the last row. Comments that
+   start above the top row are still in the comment colour. Press
+   **Tab** (or **Left**, or **Esc**) to go back to the list.
+3. Make a text file bigger than 64 KB: open the first menu (the mark at
+   the left end of the bar), choose **DOS prompt**, type
+   `DIR /S C:\ > D:\BIG.TXT`, then `EXIT`.
+   In `D:\`, select `BIG.TXT` and check on the status line that it is
+   more than 65,536 bytes (if not, do it again with `>>` in place of
+   `>`). Press **Tab**, then **End**.
+   You should see, on the last rows, "(the first 64 KB; F4 opens it all
+   in DE)". Press **Tab**, then **F8** to delete `BIG.TXT`.
+4. Select a folder with more entries than fit, such as `E:\BIN`, or your
+   biggest project. Press **Tab**, then **PgDn** and **End**.
+   You should see its list of entries scroll, with "and ... more" on the
+   last row until the end. For a project, its Name and the other facts
+   at the top scroll away with the list.
+5. Select the long source file of step 1 again. Turn the mouse wheel
+   over the right column, then over the middle column, then over the
+   left column.
+   You should see the preview scroll three lines a step, then the list
+   scroll, then nothing at all.
+6. Click inside the right column, then press **Down**.
+   You should see the right column's frame lit and the preview scroll a
+   line. Click on the arrows at the ends of its scroll bar, and on its
+   track: it moves a screen, or to that part of the file. Click on an
+   entry in the middle column: the list has the focus again.
+7. Select a program (`.EXE`) and press **Tab**.
+   You should see nothing change: a program's facts don't scroll, and
+   the bottom row has no **Tab**.
+8. Press **Alt+F** to open the File menu. Double-click **F1 Help** on the
+   bottom row.
+   You should see the menu close, and nothing else: the manual does not
+   open. A single click on **F1 Help** then opens it; press **Esc**.
+
 ## A. Add the package
 
 1. Start DOSDev. In its menu, open **Modules**, then choose **Add a
-   package**. Pick `ds-0.1.ddev` where you saved it.
+   package**. Pick `ds-0.2.ddev` where you saved it.
    You should see a message: "Added DS, the DOSDev Shell."
 2. In **Modules**, look under **DOS tools**.
    You should see **DS, the DOSDev Shell**, marked "added", with version
-   0.1.
+   0.2.
 
 ## B. Start DS
 
@@ -78,7 +128,7 @@ looks wrong.
     item shows its key at the right.
 14. Open the first menu, the mark at the left end of the bar: press
     **F10**, then **Left**, then **Enter**. Choose **About DS**.
-    You should see DS's version, 0.1, and its licence. Press **Enter**.
+    You should see DS's version, 0.2, and its licence. Press **Enter**.
 
 ## D. How it looks in each theme
 

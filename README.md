@@ -5,7 +5,7 @@ full screen with menus, in the style of the Borland IDEs. It is part of
 DOSDev, a DOS development environment for Linux, and it also works on its
 own in any DOS system with a 386 or newer and a DPMI server (CWSDPMI).
 
-This is DS 0.1. The manual is `DS.TXT`. It is also inside DS: press F1.
+This is DS 0.2. The manual is `DS.TXT`. It is also inside DS: press F1.
 
 ## What it does
 
@@ -14,7 +14,8 @@ above on the left, the folder's entries in the middle, and a preview of the
 selected entry on the right. The preview shows the first lines of a source
 or text file (source in its syntax colours), the entries of a folder, what
 a DOSDev project's `project.ini` says, or the size, date and attributes of
-any other file. The status row says what the selected entry is, its size,
+any other file. When there is more than fits, Tab moves to the preview to
+scroll it (at most a file's first 64 KB), and Tab goes back. The status row says what the selected entry is, its size,
 and what Enter will do with it.
 
 - Moving: the arrow keys, PgUp, PgDn, Home and End. Right or Enter goes
@@ -36,14 +37,15 @@ and what Enter will do with it.
   when it is whole.
 - Menus: F10, or Alt with a menu's letter, opens them. File > Exit
   (Alt+X) ends DS and leaves DOS in the folder DS showed.
-- The mouse selects and opens entries, scrolls with a wheel where the
-  mouse driver has one (CuteMouse), and works the menus and the key row.
+- The mouse selects and opens entries, scrolls the column it is over
+  with a wheel where the mouse driver has one (CuteMouse), and works the
+  menus, the key row and the scroll bars.
 - Icons: in front of each name is an icon of its kind, drawn by giving a
   few characters new shapes, so the screen stays in text mode. View turns
   on 50 lines, the icons and hidden files; DS keeps these in `DS.INI`,
   beside `DS.EXE`.
 
-## What 0.1 does not do
+## What 0.2 does not do
 
 - It doesn't look inside ZIP files.
 - It doesn't search across folders: typing finds a name in the folder
@@ -67,7 +69,7 @@ such as the one in DOSDev's Terminal (Tools > Terminal):
 
     make            builds build/DS.EXE
     make test       runs the host tests
-    make package    builds build/ds-0.1.ddev and build/DS.ZIP
+    make package    builds build/ds-0.2.ddev and build/DS.ZIP
     make clean      removes the output folder
 
 `make CC=...` names another compiler. `make OUT=...` names another output
@@ -92,7 +94,7 @@ no network.
 with DE, the DOSDev Editor, are still the same as DE's. `SHARED.md` lists
 those files and what DS changed in the others.
 
-When `build/ds-0.1.ddev` is there, `make test` checks the package too
+When `build/ds-0.2.ddev` is there, `make test` checks the package too
 (`test/package.sh`). `TESTING.md` is the list of checks to do by hand, on a
 real screen, in DOSDev.
 
@@ -100,7 +102,7 @@ real screen, in DOSDev.
 
 `make package` makes two files in `build`:
 
-- `ds-0.1.ddev`, the package for DOSDev. Add it with Modules > Add a
+- `ds-0.2.ddev`, the package for DOSDev. Add it with Modules > Add a
   package. It puts `DS.EXE` in `E:\BIN`, which is on the Workbench's PATH,
   so `DS` starts it there. The manual, the licence and the source go to
   Folders > Docs & sources in DOSDev's menu (`~/DOSDev/docs`). It is
@@ -118,7 +120,7 @@ The names in the `.ddev` are sorted, and its owners, modes and times are
 fixed, so two packages made from the same `DS.EXE` and source are the
 same, byte for byte. To see what is in one before adding it:
 
-    dosdev inspect build/ds-0.1.ddev
+    dosdev inspect build/ds-0.2.ddev
 
 ## Layout
 
@@ -142,11 +144,11 @@ The source, file by file:
 | `src/DOS.C` | The DOS side: screen, keys, mouse, colours, running programs, character shapes, 50 lines |
 | `src/MAIN.C` | Starting, the main loop, the commands, small helpers |
 | `src/FS.C` | Folders, drives and files, on top of the platform |
-| `src/PANEL.C` | The three columns: reading, drawing, moving, typing to find, the mouse |
+| `src/PANEL.C` | The three columns: reading, drawing, moving, typing to find, the mouse, which column has the focus |
 | `src/WORK.C` | File work's questions and reports: marking, carrying, putting down, delete, rename, new folder |
 | `src/OPS.C` | File work itself: copy, move, delete, rename, new folder (no screen code) |
 | `src/KIND.C` | What a file is, from its name, and what Enter does with it |
-| `src/PREVIEW.C` | The right column's preview |
+| `src/PREVIEW.C` | The right column's preview, and its scrolling |
 | `src/OPEN.C` | Opening things: DE, running a program, building the project |
 | `src/UI.C` | The menus, the status and key rows, the boxes, the manual |
 | `src/ICONS.C` | The icons' pictures, and the characters that show them |

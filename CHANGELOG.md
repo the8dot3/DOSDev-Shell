@@ -1,5 +1,45 @@
 # Changelog
 
+## 0.2
+
+The preview scrolls.
+
+- Tab moves from the file list to the preview on the right, and back.
+  The frame of the column you are working in has a colour of its own.
+  While the preview has the focus, Up, Down, PgUp, PgDn, Home and End
+  scroll it; Tab, Left or Esc go back to the list; Enter and F4 open the
+  selected file, as from the list.
+- A source or text file scrolls by lines, still in its syntax colours. A
+  folder's preview scrolls its list of entries; a project's facts scroll
+  away with its list. The facts of a program or any other file don't
+  scroll, and Tab does nothing on them.
+- The preview still reads at most a file's first 64 KB. A new selection
+  is read only as far as the column needs, so moving through a folder is
+  as quick as before; the rest of the 64 KB is read the first time you
+  scroll. At the end of a longer file, the last line says "(the first 64
+  KB; F4 opens it all in DE)".
+- The mouse: the wheel scrolls the column it is over (the preview too;
+  over the left column, nothing). A click in the preview moves to it. The
+  preview has a scroll bar like the middle column's.
+- The bottom row shows Tab when the preview can scroll, where there is
+  room.
+
+Fixes
+
+- The bottom row takes a single click only: with a menu open, a double
+  click on one of its keys closed the menu and then ran the key.
+- A name whose extension holds a space, such as "a. c", read memory
+  before DS's list of extensions, and "x.C H" was taken for C source.
+  Such an extension is now no kind DS knows.
+- A setting written twice in DS.INI: DS read the last line but changed
+  only the first, so the next start brought the old value back. Every
+  line of it now gets the new value.
+- When a replace failed so badly that the old file was left under a
+  DS$TMP name, that file had lost its read-only attribute. It keeps it.
+- The manual now says which characters show as a dot while the icons are
+  on, and what a program gets when DOS had a number of lines other than
+  25 or 50.
+
 ## 0.1
 
 The first version. DS, the DOSDev Shell, is a text-mode file navigator for

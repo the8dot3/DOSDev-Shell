@@ -20,15 +20,18 @@ static void ext_of(const char *name, char *out)
     out[i] = 0;
 }
 
-/* Is the extension one of a list such as " C H CPP "? */
+/* Is the extension one of a list such as " C H CPP "? The list's words
+ * are between spaces, so an extension with a space in it ("a. c") is
+ * none of them; and a word is matched only after a space, so the search
+ * never looks before the list's start. */
 static int ext_in(const char *ext, const char *list)
 {
     const char *p = list;
     size_t n = strlen(ext);
-    if (!n)
+    if (!n || strchr(ext, ' '))
         return 0;
     while ((p = strstr(p, ext)) != NULL) {
-        if (p[-1] == ' ' && p[n] == ' ')
+        if (p > list && p[-1] == ' ' && p[n] == ' ')
             return 1;
         p++;
     }

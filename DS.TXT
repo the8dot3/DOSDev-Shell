@@ -1,7 +1,7 @@
 DS, the DOSDev Shell
 ====================
 
-Version 0.1. DS shows the folders and files of your disks on a full text
+Version 0.2. DS shows the folders and files of your disks on a full text
 screen, in three columns, with menus in the style of the Borland IDEs.
 It opens files in DE, the DOSDev Editor, runs programs, and builds
 DOSDev projects.
@@ -16,7 +16,7 @@ Type DS at the DOS prompt. DS starts in the folder you are in. If that
 folder can't be read, it starts at the root of its drive, or else on the
 first drive that can be read.
 
-In DOSDev, add the package ds-0.1.ddev (Modules > Add a package), then
+In DOSDev, add the package ds-0.2.ddev (Modules > Add a package), then
 type DS in the Workbench. DS.EXE is in E:\BIN, which is on its PATH.
 
 DS needs a 386 or newer, a text screen of at least 80 columns and 25
@@ -40,7 +40,11 @@ The top line is the menu bar. Below it are three columns:
   - On the right, a look at what is selected in the middle: the first
     lines of a source or text file, what a folder holds, what a DOSDev
     project's project.ini says, or the size, date and attributes of any
-    other file.
+    other file. When there is more than fits, Tab moves to it, to scroll
+    it: see "Scrolling the preview".
+
+The frame of the column you are working in has a colour of its own: the
+middle column's, or the right one's while you scroll the preview.
 
 A date is shown as "today", as a month and a day for this year, or as
 the year. A size is in bytes, or in K (1,024 bytes), M or G.
@@ -68,6 +72,35 @@ name that starts with them, without regard to capitals. The letters you
 typed are shown on the status line, as "Find: ma". Backspace takes the
 last letter off. The letters are forgotten after a second without a key,
 or when you press any other key. A space is never part of them.
+
+Scrolling the preview
+---------------------
+
+When the preview holds more than fits, such as a long source file or a
+big folder, it has a scroll bar on its right edge, and Tab moves to it.
+The bottom line then shows "Tab Preview", where there is room. While the
+preview has the focus, its frame has the colour the middle column's had,
+and these keys scroll it:
+
+  Up, Down          A line up or down
+  PgUp, PgDn        A screen up or down, less a line
+  Home, End         The start or the end
+  Tab, Left, Esc    Back to the file list
+
+Enter and F4 open the selected file, as they do from the list, and the
+menus and the other keys work as from the list. Letters don't find a
+name there, and Space, Backspace and Right do nothing.
+
+A source or text file scrolls by lines, in its colours. The preview
+shows at most a file's first 64 KB: at the end of a longer file, the
+last line says "(the first 64 KB; F4 opens it all in DE)". A folder's
+preview scrolls its list of entries; a project's facts are above the
+list and scroll away with it. The facts of a program or any other file
+don't scroll, and Tab does nothing on them.
+
+When another entry is selected, its preview starts at the top. To keep
+moving through a folder quick, DS reads only the start of a file to show
+it; the rest of its first 64 KB is read the first time you scroll it.
 
 What Enter does
 ---------------
@@ -246,10 +279,16 @@ The mouse
 ---------
 
 A click on an entry in the middle column selects it; a double click
-opens it, as Enter does. The wheel scrolls the middle column, three
-lines at a time, where the mouse driver reports a wheel (CuteMouse
-does). A click on the scroll bar's arrows moves a screen; a click on its
-track goes to that part of the folder, and so does dragging along it.
+opens it, as Enter does. The wheel scrolls the column the mouse is over,
+three lines at a time, where the mouse driver reports a wheel (CuteMouse
+does): the middle column, or the preview on the right. Over the left
+column it does nothing. A click on the scroll bar's arrows moves a
+screen; a click on its track goes to that part of the folder, and so
+does dragging along it.
+
+A click in the preview moves to it, as Tab does, when it can scroll. Its
+scroll bar works as the middle column's, in lines. A click in the middle
+column goes back to the file list.
 
 The left column lists the folder above the one you are in. A click on
 an entry there goes up one folder, so that the middle column shows the
@@ -258,7 +297,8 @@ into the entry you clicked. At the root of a drive, the left column
 lists the drives, and a click on a drive goes to it.
 
 A click on a menu's name opens it; press on an item and let go to
-choose it. A click on a key on the bottom line does what the key does.
+choose it. A click on a key on the bottom line does what the key does;
+the second click of a double click does nothing more.
 
 How DS looks
 ------------
@@ -274,8 +314,13 @@ mode. An icon takes the colour of its name, in every theme.
 The icons need a VGA. On a display that can't change the shapes of
 characters, or with View > Icons off, DS shows plain characters instead:
 a small arrow in front of a folder, a project or a drive, and nothing in
-front of a file. While the icons are shown, a character in a name or in
-a file that is one of the icons' characters is shown as a dot.
+front of a file.
+
+The characters DS gives new shapes are 16 of code page 437's
+box-drawing characters; on another code page, some of them are accented
+letters. While the icons are on, those characters are shown as a dot
+wherever they are in a name or in a preview, so they never look like an
+icon. With View > Icons off, they are shown as themselves.
 
 DS puts the characters' own shapes back when it ends, before it runs a
 program, and if it crashes.
@@ -289,7 +334,9 @@ a colour of its own.
 smaller 8x8 characters, so the columns show 25 more entries. Choose it
 again to go back to 25. It needs a VGA in the usual 80-column text mode;
 on another screen, DS says it can't. A program DS runs gets the number
-of lines DOS had, and so does DOS when DS ends.
+of lines DOS had, 25 or 50, and so does DOS when DS ends. When DOS had
+another number, such as 43, DS keeps it; once View > 50 lines has
+changed it, a program and DOS get 50.
 
 Hidden files. View > Hidden files shows the files and folders marked
 hidden, in the columns and in a folder's preview, and counts them. When
@@ -324,25 +371,26 @@ The keys
   Alt+X       Leave DS, in the folder it shows
   Enter       Go into a folder, or open a file
   Right       Go into a folder
-  Left        Up a folder
+  Left        Up a folder; in the preview, back to the list
   Backspace   Up a folder; while finding, take a letter off
-  Up, Down    Move the selection
+  Up, Down    Move the selection, or scroll the preview
   PgUp, PgDn  A screen up or down
   Home, End   The first or the last entry
+  Tab         To the preview, to scroll it, and back to the list
   Letters     Find a name by its first letters
   Space       Mark or unmark, and move down
   Ctrl+C      Pick up to copy
   Ctrl+X      Pick up to move
   Ctrl+V      Put down here what is carried
   Ctrl+R      Read the folder again
-  Esc         Close a menu, a box or the manual
+  Esc         Close a menu, a box or the manual; leave the preview
 
 Ctrl+Break doesn't stop DS, and Ctrl+C is Copy.
 
-What 0.1 does not do
+What 0.2 does not do
 --------------------
 
-DS 0.1 is a first version. These are things it does not do:
+DS 0.2 is an early version. These are things it does not do:
 
   - It doesn't look inside ZIP files. A ZIP file is a file like any
     other: DS says what it is, and can copy, move or delete it.

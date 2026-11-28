@@ -23,6 +23,14 @@ check() { # what command...
 # The version is the same everywhere it is written.
 lsm="$(tr -d '\r' < "$R/DS.LSM" | awk '$1 == "Version:" { print $2; exit }')"
 check "DS.LSM's version ($lsm) is DS.H's ($VERSION)" [ "$lsm" = "$VERSION" ]
+readme="$(sed -n 's/^This is DS \([0-9.]*\)\..*/\1/p' "$R/README.md")"
+check "README.md's version ($readme) is DS.H's ($VERSION)" [ "$readme" = "$VERSION" ]
+news="$(sed -n 's/^## \([0-9.]*\)$/\1/p' "$R/CHANGELOG.md" | head -n 1)"
+check "CHANGELOG.md's first entry ($news) is DS.H's version ($VERSION)" [ "$news" = "$VERSION" ]
+testing="$(sed -n '1s/^# Testing DS \([0-9.]*\) by hand$/\1/p' "$R/TESTING.md")"
+check "TESTING.md is for DS.H's version ($testing)" [ "$testing" = "$VERSION" ]
+manual="$(tr -d '\r' < "$R/DS.TXT" | sed -n 's/^Version \([0-9.]*\)\. .*/\1/p' | head -n 1)"
+check "DS.TXT's version ($manual) is DS.H's ($VERSION)" [ "$manual" = "$VERSION" ]
 
 # The .ddev: module.ini first, the checksums second, all inside ds/.
 tar -tzf "$PKG" > "$W/list"

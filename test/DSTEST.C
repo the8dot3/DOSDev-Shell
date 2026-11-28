@@ -36,6 +36,7 @@ extern int t_nruns, t_run_status, t_chdirs;
 extern char t_chdir_last[DS_PATH], t_path[1024];
 extern void (*t_run_hook)(const char *cmd);
 extern int (*t_command_hook)(int cmd);     /* MAIN.C, in the tests: sees each command first */
+extern const char *t_key_row(int i);       /* MAIN.C, in the tests: the key row's item i, or NULL */
 
 /* The manual as DS has it built in: the same file UI.C includes. */
 #include "MANUAL.H"
@@ -969,16 +970,20 @@ static void test_kinds(void)
         { "D:\\PROJ", "notes.doc", 0, K_OTHER, "File", "" },
         { "D:\\PROJ", "README.OLD", 0, K_OTHER, "File", "" },
         { "D:\\PROJ", "C", 0, K_OTHER, "File", "" },
+        { "D:\\PROJ", "a. c", 0, K_OTHER, "File", "" },     /* an extension with a space is none of DS's */
+        { "D:\\PROJ", "x.C H", 0, K_OTHER, "File", "" },
         { "D:\\PROJ", "LIBS", FA_DIR, K_FOLDER, "Folder", "Enter goes in" },
         { "D:\\PROJ", "src.c", FA_DIR, K_FOLDER, "Folder", "Enter goes in" },
         { "D:\\", "WIRE", FA_DIR, K_PROJECT, "DOSDev project", "Enter goes in" },
         { "", "C:", FA_DIR, K_DRIVE, "Drive", "Enter goes in" },
     };
-    static const int enter[K_COUNT] = { E_ENTER, E_ENTER, E_EDIT, E_EDIT, E_RUN, E_ASK, E_SHOW, E_ENTER };
+    /* one for each kind: a kind added to KIND.C fails the check below until it is added here */
+    static const int enter[] = { E_ENTER, E_ENTER, E_EDIT, E_EDIT, E_RUN, E_ASK, E_SHOW, E_ENTER };
     int i, ok;
     char what[200];
     puts("What a file is");
     reset();
+    CHECK(sizeof enter / sizeof enter[0] == K_COUNT, "the test knows what Enter does for every kind (K_COUNT of them)");
     for (i = 0; i < (int)(sizeof v / sizeof v[0]); i++) {
         Entry e;
         int k;
@@ -989,7 +994,7 @@ static void test_kinds(void)
         snprintf(what, sizeof what, "%s: \"%s\", \"%s\"", v[i].name, v[i].kname, v[i].enter);
         CHECK(k == v[i].kind && !strcmp(kind_name(k, e.name), v[i].kname) && !strcmp(kind_enter_text(k), v[i].enter), what);
     }
-    for (i = 0, ok = 1; i < K_COUNT; i++)
+    for (i = 0, ok = 1; i < K_COUNT && i < (int)(sizeof enter / sizeof enter[0]); i++)
         if (kind_enter(i) != enter[i])
             ok = 0;
     CHECK(ok, "kind_enter: folders, projects and drives go in; source and text edit; programs run; batch files ask; others show");
@@ -1029,7 +1034,8 @@ static void test_preview_text(void)
     CHECK(!strcmp(pv_row(5), "int main(void)") && attr_at(5, PV_COL) == attr[A_TYPE] && attr_at(5, PV_COL + 4) == attr[A_TEXT],
           "...and after the comment ends, a type in the type colour");
     CHECK(!strcmp(pv_row(7), "    return 0;") && attr_at(7, PV_COL + 4) == attr[A_KEYWORD], "...a tab is 4 spaces");
-    CHECK(char_at(3, 78) == ' ' && char_at(3, 79) == CH_V, "...and a long line stops before the frame");
+    CHECK(char_at(3, 78) == ' ' && attr_at(3, 79) == attr[A_SCROLL],
+          "...and a long line stops before the column's edge (here its scroll bar: MAIN.C is longer than the column)");
 
     reset();
     start_in("D/TEXTS", "t<Esc><Alt-X>");
@@ -1590,7 +1596,7 @@ static void test_command_work(void)
 
     reset();
     start_in("D/PROJ", "<F10><Left><Enter>a<Snap>\n<Alt-X>");
-    CHECK(snap_has(" About DS ") && snap_has("DOSDev Shell 0.1") && snap_has("GNU General Public License"),
+    CHECK(snap_has(" About DS ") && snap_has("DOSDev Shell 0.2") && snap_has("GNU General Public License"),
           "About DS: its name, version and licence");
     run_reset();
     unsetenv("COMSPEC");
@@ -1829,6 +1835,368 @@ static void test_mouse(void)
     CHECK(col_of(1, " E:\\ ") == 17, "a press on a drive in the F2 list goes to it");
 }
 
+/* ---- DS 0.2: scrolling the preview ---------------------------------------------- */
+/* A folder made for these tests, and removed after them:
+ *   D/SCROLL/MANY/     E00.TXT ... E49.TXT
+ *   D/SCROLL/PRJ/      a project ("Scroll test"): P00.TXT ... P39.TXT, project.ini
+ *   D/SCROLL/BIG.TXT   2,000 lines of 41 bytes, so longer than 64 KB
+ *   D/SCROLL/LONG.C    100 lines; lines 30 to 33 are one comment
+ *   D/SCROLL/SHORT.TXT 3 lines
+ *   D/SCROLL/TOOL.EXE  a program: its facts only
+ * In the middle column: MANY on row 2, PRJ 3, BIG.TXT 4, LONG.C 5,
+ * SHORT.TXT 6, TOOL.EXE 7. The preview's scroll bar is column 79: its
+ * arrows on rows 2 and 21, its track between. */
+static void make_scroll(void)
+{
+    char name[64], s[64];
+    FILE *f;
+    int i;
+    mkdir(at("D/SCROLL"), 0755);
+    mkdir(at("D/SCROLL/MANY"), 0755);
+    mkdir(at("D/SCROLL/PRJ"), 0755);
+    for (i = 0; i < 50; i++) {
+        snprintf(name, sizeof name, "D/SCROLL/MANY/E%02d.TXT", i);
+        make_file(name, 0, 0);
+    }
+    for (i = 0; i < 40; i++) {
+        snprintf(name, sizeof name, "D/SCROLL/PRJ/P%02d.TXT", i);
+        make_file(name, 0, 0);
+    }
+    make_text("D/SCROLL/PRJ/project.ini", "[project]\nname = Scroll test\n", 0, 0);
+    f = fopen(at("D/SCROLL/BIG.TXT"), "wb");
+    for (i = 1; f && i <= 2000; i++)
+        fprintf(f, "line %04d %-30s\n", i, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx");
+    if (f)
+        fclose(f);
+    f = fopen(at("D/SCROLL/LONG.C"), "wb");
+    for (i = 1; f && i <= 100; i++) {
+        if (i == 1) fputs("/* LONG.C */\n", f);
+        else if (i == 30) fputs("/* a comment\n", f);
+        else if (i == 31) fputs(" still the comment\n", f);
+        else if (i == 32) fputs(" and still\n", f);
+        else if (i == 33) fputs(" */ int after;\n", f);
+        else {
+            snprintf(s, sizeof s, "int v%03d;\n", i);
+            fputs(s, f);
+        }
+    }
+    if (f)
+        fclose(f);
+    make_text("D/SCROLL/SHORT.TXT", "one\ntwo\nthree\n", 0, 0);
+    make_file("D/SCROLL/TOOL.EXE", 1000, 0);
+}
+
+#define PV_BAR 79
+
+/* The frames' colours on row 1: is the middle column's the active one
+ * (and the right one's not), or the right one's? */
+static int list_active(void)
+{
+    return attr_at(1, 16) != attr[A_FRAME] && attr_at(1, 46) == attr_at(1, 16) && attr_at(1, 47) == attr[A_FRAME]
+           && attr_at(1, 0) == attr[A_FRAME];
+}
+
+static int preview_active(void)
+{
+    return attr_at(1, 47) != attr[A_FRAME] && attr_at(12, 47) == attr_at(1, 47) && attr_at(1, 16) == attr[A_FRAME]
+           && attr_at(1, 46) == attr[A_FRAME] && attr_at(1, 0) == attr[A_FRAME];
+}
+
+static void test_preview_scroll(void)
+{
+    char script[400];
+    int i, reads, thumb, r;
+    long bytes;
+    puts("Scrolling the preview");
+    make_scroll();
+
+    reset();
+    start_in("D/SCROLL", "lo<Alt-X>");
+    CHECK(!strcmp(sel_name(), "LONG.C") && !strcmp(pv_row(2), "/* LONG.C */") && !strcmp(pv_row(21), "int v020;"),
+          "a long source file: its first lines, as many as fit");
+    CHECK(list_active(), "the file list has the focus: its frame is in the active colour, the others not");
+    CHECK(char_at(2, PV_BAR) == CH_UP && char_at(21, PV_BAR) == CH_DOWN && char_at(3, PV_BAR) == 0xDB
+          && attr_at(3, PV_BAR) == attr[A_SCROLL], "...and the preview has a scroll bar, its thumb at the top");
+    CHECK(screen_has(24, "Tab Preview"), "...and the key row offers Tab");
+
+    reset();
+    start_in("D/SCROLL", "lo<Tab><Alt-X>");
+    CHECK(preview_active() && !strcmp(sel_name(), "LONG.C"), "Tab gives the preview the focus: its frame is the active one");
+    CHECK(screen_has(24, "Tab List") && !screen_has(24, "Tab Preview"), "...and the key row says Tab goes back");
+    reset();
+    start_in("D/SCROLL", "lo<Tab><Down><Alt-X>");
+    CHECK(!strcmp(pv_row(2), "int v002;") && !strcmp(pv_row(21), "int v021;") && !strcmp(sel_name(), "LONG.C"),
+          "Down scrolls the preview a line; the selection stays");
+    reset();
+    start_in("D/SCROLL", "lo<Tab><Down><Down><Up><Alt-X>");
+    CHECK(!strcmp(pv_row(2), "int v002;"), "...Up scrolls back");
+    reset();
+    start_in("D/SCROLL", "lo<Tab><Up><Alt-X>");
+    CHECK(!strcmp(pv_row(2), "/* LONG.C */"), "...not past the top");
+    reset();
+    start_in("D/SCROLL", "lo<Tab><PgDn><Alt-X>");
+    CHECK(!strcmp(pv_row(2), "int v020;"), "PgDn scrolls a screen, less one line");
+    reset();
+    start_in("D/SCROLL", "lo<Tab><PgDn><PgDn><PgUp><Alt-X>");
+    CHECK(!strcmp(pv_row(2), "int v020;"), "...PgUp back");
+    reset();
+    start_in("D/SCROLL", "lo<Tab><End><Alt-X>");
+    CHECK(!strcmp(pv_row(2), "int v081;") && !strcmp(pv_row(21), "int v100;"), "End shows the last lines");
+    for (r = 3, thumb = 0; r < 21; r++)
+        thumb += char_at(r, PV_BAR) != ' ';
+    CHECK(char_at(20, PV_BAR) == 0xDB && thumb == 1, "...the thumb at the end of the track");
+    reset();
+    start_in("D/SCROLL", "lo<Tab><End><Down><Alt-X>");
+    CHECK(!strcmp(pv_row(21), "int v100;"), "...and Down there does nothing");
+    reset();
+    start_in("D/SCROLL", "lo<Tab><End><Home><Alt-X>");
+    CHECK(!strcmp(pv_row(2), "/* LONG.C */") && attr_at(2, PV_COL) == attr[A_COMMENT], "Home goes back to the first line");
+
+    /* the colours when scrolled: line 31 is inside a comment that starts on line 30 */
+    reset();
+    strcpy(script, "lo<Tab>");
+    for (i = 0; i < 30; i++)
+        strcat(script, "<Down>");
+    strcat(script, "<Alt-X>");
+    start_in("D/SCROLL", script);
+    CHECK(!strcmp(pv_row(2), " still the comment") && attr_at(2, PV_COL + 1) == attr[A_COMMENT],
+          "scrolled into a comment, its lines are still in the comment colour");
+    CHECK(!strcmp(pv_row(4), " */ int after;") && attr_at(4, PV_COL + 1) == attr[A_COMMENT]
+          && attr_at(4, PV_COL + 4) == attr[A_TYPE], "...and after it ends, the code is coloured as code");
+    reset();
+    start_in("D/SCROLL", "lo<Tab><End><Home><PgDn><Alt-X>");
+    CHECK(!strcmp(pv_row(12), "/* a comment") && attr_at(13, PV_COL + 1) == attr[A_COMMENT]
+          && attr_at(2, PV_COL) == attr[A_TYPE], "...after End and Home too");
+
+    /* the focus goes back */
+    reset();
+    start_in("D/SCROLL", "lo<Tab><Down><Tab><Down><Alt-X>");
+    CHECK(list_active() && !strcmp(sel_name(), "SHORT.TXT"), "Tab again gives the focus back to the list");
+    reset();
+    start_in("D/SCROLL", "lo<Tab><Left><Down><Alt-X>");
+    CHECK(list_active() && !strcmp(sel_name(), "SHORT.TXT") && screen_has(1, " D:\\SCROLL "), "...so does Left, without going up");
+    reset();
+    start_in("D/SCROLL", "lo<Tab><Esc><Down><Alt-X>");
+    CHECK(list_active() && !strcmp(sel_name(), "SHORT.TXT"), "...and Esc");
+    reset();
+    start_in("D/SCROLL", "lo<Tab><Down><Down><Tab><Down><Up><Alt-X>");
+    CHECK(!strcmp(sel_name(), "LONG.C") && !strcmp(pv_row(2), "/* LONG.C */"), "selecting another file and back: the preview is at its top again");
+
+    /* other keys while the preview has the focus */
+    reset();
+    start_in("D/SCROLL", "lo<Tab>sh<Alt-X>");
+    CHECK(!strcmp(sel_name(), "LONG.C") && !screen_has(23, "Find:") && preview_active(), "letters don't start a find");
+    reset();
+    start_in("D/SCROLL", "lo<Tab><Space><Bksp><Right><Alt-X>");
+    CHECK(!strcmp(sel_name(), "LONG.C") && !screen_has(23, "marked") && screen_has(1, " D:\\SCROLL ") && preview_active(),
+          "...nor do Space, Backspace and Right do anything");
+    run_reset();
+    start_in("D/SCROLL", "lo<Tab>\n<Alt-X>");
+    CHECK(t_nruns == 1 && ran(0, "DE LONG.C", 0, "D:\\SCROLL"), "Enter opens the selected file, as from the list");
+    run_reset();
+    start_in("D/SCROLL", "lo<Tab><Down><Down><F4><Alt-X>");
+    CHECK(t_nruns == 1 && ran(0, "DE LONG.C", 0, "D:\\SCROLL"), "...and F4");
+    CHECK(preview_active() && !strcmp(pv_row(2), "int v003;"), "...and after DE, the preview keeps the focus and its place");
+    reset();
+    ncmds = 0;
+    t_command_hook = record_command;
+    start_in("D/SCROLL", "lo<Tab><F1><Alt-X>");
+    t_command_hook = NULL;
+    CHECK(ncmds >= 1 && cmds[0] == C_MANUAL, "...and F1 the manual");
+    reset();
+    start_in("D/SCROLL", "lo<Tab><Alt-F><Snap><Esc><Alt-X>");
+    CHECK(snap_has("Build project"), "...and Alt+F the File menu");
+
+    /* what doesn't scroll */
+    reset();
+    start_in("D/SCROLL", "to<Tab><Alt-X>");
+    CHECK(!strcmp(sel_name(), "TOOL.EXE") && list_active() && col_of(23, "Program") == 1 && !screen_has(24, "Tab"),
+          "a program's facts don't scroll: Tab does nothing, and the key row has no Tab");
+    CHECK(char_at(3, PV_BAR) == CH_V, "...and its preview has no scroll bar");
+    reset();
+    start_in("D/SCROLL", "to<Tab><Up><Alt-X>");
+    CHECK(!strcmp(sel_name(), "SHORT.TXT"), "...so Up still moves the selection");
+    reset();
+    start_in("D/SCROLL", "sh<Tab><Alt-X>");
+    CHECK(list_active() && !screen_has(24, "Tab") && char_at(3, PV_BAR) == CH_V, "a text that fits doesn't scroll either");
+
+    /* a folder and a project */
+    reset();
+    start_in("D/SCROLL", "<Alt-X>");
+    CHECK(!strcmp(sel_name(), "MANY") && !strcmp(pv_row(20), "  E18.TXT") && !strcmp(pv_row(21), "and 31 more")
+          && screen_has(24, "Tab Preview"), "a big folder's preview: as many as fit, how many more, and Tab offered");
+    reset();
+    start_in("D/SCROLL", "<Tab><PgDn><Alt-X>");
+    CHECK(!strcmp(pv_row(2), "  E19.TXT") && !strcmp(pv_row(20), "  E37.TXT") && !strcmp(pv_row(21), "and 12 more"),
+          "...scrolled a screen: the next entries, and how many are left");
+    reset();
+    start_in("D/SCROLL", "<Tab><End><Alt-X>");
+    CHECK(!strcmp(pv_row(2), "  E30.TXT") && !strcmp(pv_row(21), "  E49.TXT"), "...at the end, the last entry on the last row");
+    reset();
+    start_in("D/SCROLL", "pr<Alt-X>");
+    CHECK(!strcmp(sel_name(), "PRJ") && !strcmp(pv_row(2), "DOSDev project") && !strcmp(pv_row(3), "Name      Scroll test")
+          && !strcmp(pv_row(5), "  P00.TXT"), "a project's preview: its facts, then its entries");
+    reset();
+    start_in("D/SCROLL", "pr<Tab><Down><Down><Down><Alt-X>");
+    CHECK(!strcmp(pv_row(2), "  P00.TXT") && pv_find("DOSDev project") < 0, "...the facts scroll away with the list");
+    reset();
+    start_in("D/SCROLL", "pr<Tab><End><Alt-X>");
+    CHECK(!strcmp(pv_row(20), "  P39.TXT") && !strcmp(pv_row(21), "  project.ini"), "...to its last entry");
+
+    /* the 64 KB rule */
+    reset();
+    t_file_reads = 0;
+    t_file_bytes = 0;
+    start_in("D/SCROLL", "bi<Alt-X>");
+    reads = t_file_reads;
+    bytes = t_file_bytes;
+    CHECK(!strcmp(sel_name(), "BIG.TXT") && !strncmp(pv_row(2), "line 0001", 9), "a file over 64 KB: its first lines");
+    reset();
+    t_file_reads = 0;
+    t_file_bytes = 0;
+    start_in("D/SCROLL", "bi<Tab><Alt-X>");
+    CHECK(t_file_reads == reads && t_file_bytes == bytes, "...Tab alone reads nothing more");
+    reset();
+    t_file_reads = 0;
+    t_file_bytes = 0;
+    start_in("D/SCROLL", "bi<Tab><Down><Alt-X>");
+    CHECK(t_file_reads == reads + 1 && t_file_bytes == bytes + 65536, "...the first scroll reads the rest of its first 64 KB, once");
+    reset();
+    t_file_reads = 0;
+    t_file_bytes = 0;
+    start_in("D/SCROLL", "bi<Tab><Down><End><Home><PgDn><Up><End><Alt-X>");
+    CHECK(t_file_reads == reads + 1 && t_file_bytes == bytes + 65536, "...and scrolling on reads nothing more");
+    CHECK(!strcmp(pv_row(20), "(the first 64 KB; F4 opens it") && !strcmp(pv_row(21), "all in DE)"),
+          "at the end: (the first 64 KB; F4 opens it all in DE)");
+    CHECK(!strcmp(pv_row(19), "line 1599 xxxxxxxx"), "...after the part of a line where the 64 KB end");
+    reset();
+    start_in("D/TEXTS", "<Alt-X>");
+    CHECK(!strcmp(sel_name(), "HUGE.TXT") && !strcmp(pv_row(3), "(the first 64 KB; F4 opens it") && !strcmp(pv_row(4), "all in DE)"),
+          "a file of one line over 64 KB says so at once, under its line");
+
+    /* the mouse */
+    reset();
+    keys("lo");
+    wheel_ev(10, 60, 1);
+    start_in("D/SCROLL", "<Alt-X>");
+    CHECK(!strcmp(pv_row(2), "int v004;") && !strcmp(sel_name(), "LONG.C") && list_active(),
+          "the wheel over the right column scrolls the preview 3 lines, without moving the focus");
+    reset();
+    keys("lo");
+    wheel_ev(10, 60, 1);
+    wheel_ev(10, 60, 1);
+    wheel_ev(10, 60, -1);
+    start_in("D/SCROLL", "<Alt-X>");
+    CHECK(!strcmp(pv_row(2), "int v004;"), "...and back up");
+    reset();
+    keys("lo");
+    wheel_ev(10, 5, 1);
+    start_in("D/SCROLL", "<Alt-X>");
+    CHECK(!strcmp(pv_row(2), "/* LONG.C */") && !strcmp(sel_name(), "LONG.C") && !strcmp(cells(2, MID_NAME, 12), "MANY"),
+          "the wheel over the left column does nothing");
+    reset();
+    keys("to");
+    wheel_ev(10, 60, 1);
+    start_in("D/SCROLL", "<Alt-X>");
+    CHECK(!strcmp(sel_name(), "TOOL.EXE") && !strcmp(cells(2, MID_NAME, 12), "MANY"), "...and over facts that don't scroll, nothing");
+    reset();
+    keys("lo");
+    mouse_ev(M_PRESS, 10, 60);
+    mouse_ev(M_RELEASE, 10, 60);
+    start_in("D/SCROLL", "<Down><Alt-X>");
+    CHECK(preview_active() && !strcmp(pv_row(2), "int v002;") && !strcmp(sel_name(), "LONG.C"),
+          "a press in the preview gives it the focus");
+    reset();
+    keys("to");
+    mouse_ev(M_PRESS, 10, 60);
+    start_in("D/SCROLL", "<Up><Alt-X>");
+    CHECK(list_active() && !strcmp(sel_name(), "SHORT.TXT"), "...unless it can't scroll");
+    reset();
+    keys("lo<Tab>");
+    mouse_ev(M_PRESS, 5, 25);
+    start_in("D/SCROLL", "<Down><Alt-X>");
+    CHECK(list_active() && !strcmp(sel_name(), "SHORT.TXT"), "a press in the middle column gives the focus back to the list");
+    reset();
+    keys("lo");
+    mouse_ev(M_PRESS, 21, PV_BAR);
+    start_in("D/SCROLL", "<Alt-X>");
+    CHECK(!strcmp(pv_row(2), "int v020;") && preview_active(), "a press on the preview's down arrow scrolls a screen, and gives it the focus");
+    reset();
+    keys("lo<Tab><End>");
+    mouse_ev(M_PRESS, 2, PV_BAR);
+    start_in("D/SCROLL", "<Alt-X>");
+    CHECK(!strcmp(pv_row(2), "int v062;"), "...its up arrow, a screen up");
+    reset();
+    keys("lo");
+    mouse_ev(M_PRESS, 20, PV_BAR);
+    start_in("D/SCROLL", "<Alt-X>");
+    CHECK(!strcmp(pv_row(21), "int v100;"), "...the track's last cell, the end");
+    reset();
+    keys("lo<Tab><End>");
+    mouse_ev(M_PRESS, 3, PV_BAR);
+    start_in("D/SCROLL", "<Alt-X>");
+    CHECK(!strcmp(pv_row(2), "/* LONG.C */"), "...its first, the start");
+    reset();
+    keys("lo");
+    mouse_ev(M_PRESS, 11, PV_BAR);
+    mouse_ev(M_DRAG, 12, PV_BAR);
+    start_in("D/SCROLL", "<Alt-X>");
+    CHECK(!strcmp(pv_row(2), "int v043;"), "...between, a place in proportion, and dragging on it jumps there");
+
+    /* the key row's Tab */
+    reset();
+    start_in("D/SCROLL", "lo<Alt-X>");
+    i = col_of(24, "Tab Preview");
+    reset();
+    keys("lo");
+    mouse_ev(M_PRESS, 24, i + 1);
+    start_in("D/SCROLL", "<Down><Alt-X>");
+    CHECK(i > 0 && preview_active() && !strcmp(pv_row(2), "int v002;"), "a press on Tab Preview in the key row gives the preview the focus");
+
+    /* in another theme, the active frame still stands out */
+    reset();
+    setenv("DOSDEV_PALETTE", PAL_MIDNIGHT, 1);
+    start_in("D/SCROLL", "lo<Tab><Alt-X>");
+    CHECK(preview_active(), "...in Midnight too");
+    unsetenv("DOSDEV_PALETTE");
+    theme_set(0);
+
+    {
+        char cmd[600];
+        snprintf(cmd, sizeof cmd, "rm -rf '%s'", at("D/SCROLL"));
+        if (system(cmd))
+            fprintf(stderr, "test: couldn't clear D/SCROLL\n");
+    }
+}
+
+/* With a menu open, a double click on the key row: the first press closes
+ * the menu; the second (a double press) must not run the key. */
+static void test_key_row_double(void)
+{
+    int i;
+    puts("The key row and a double press");
+    reset();
+    start_in("D/PROJ", "<Alt-X>");
+    i = col_of(24, "F1 Help");
+    reset();
+    ncmds = 0;
+    t_command_hook = record_command;
+    keys("<Alt-F>");
+    mouse_ev(M_PRESS, 24, i + 1);
+    mouse_ev(M_PRESS, 24, i + 1);
+    start_in("D/PROJ", "<Alt-X>");
+    t_command_hook = NULL;
+    CHECK(ncmds == 1 && cmds[0] == C_EXIT, "with a menu open, a double click on F1 Help closes the menu and runs nothing");
+    reset();
+    ncmds = 0;
+    t_command_hook = record_command;
+    wait_ms(1000);
+    mouse_ev(M_PRESS, 24, i + 1);
+    start_in("D/PROJ", "<Alt-X>");
+    t_command_hook = NULL;
+    CHECK(ncmds >= 1 && cmds[0] == C_MANUAL, "...while a single press on it still opens the manual");
+}
+
 /* The manual: DS.TXT, built into DS. */
 static char ds_txt[600];
 
@@ -1843,8 +2211,7 @@ static int topic_line(const char *title)
 
 static void test_manual(void)
 {
-    static const char *const row_keys[] = { "F1", "Enter", "F2", "F4", "F9", "F10", "Alt+X" };
-    char line[300];
+    char line[300], key_name[32];
     FILE *f;
     int i, same = 1, wide = 0, t, ok, k;
     puts("The manual");
@@ -1880,24 +2247,25 @@ static void test_manual(void)
     start_in("D/PROJ", "<Alt-H>k<Snap><Esc><Esc><Alt-X>");
     CHECK(topic_line("The keys") > 0 && snap_has(" The keys "), "Help > The keys opens the manual at its keys");
 
+    /* every item the key row can show (MAIN.C's own table): its key, the
+     * part before the first space, has a line in the keys table */
     t = topic_line("The keys");
-    for (i = 0, ok = t > 0; ok && i < (int)(sizeof row_keys / sizeof row_keys[0]); i++) {
-        int j, found = 0, n = (int)strlen(row_keys[i]);
+    for (i = 0, ok = t > 0; ok && t_key_row(i); i++) {
+        int j, found = 0, n;
+        snprintf(key_name, sizeof key_name, "%s", t_key_row(i));
+        if (strchr(key_name, ' '))
+            *strchr(key_name, ' ') = 0;
+        n = (int)strlen(key_name);
         for (j = t + 2; MANUAL[j] && !(MANUAL[j + 1] && MANUAL[j + 1][0] == '-' && MANUAL[j][0]); j++)
-            if (!strncmp(MANUAL[j], "  ", 2) && !strncmp(MANUAL[j] + 2, row_keys[i], n)
+            if (!strncmp(MANUAL[j], "  ", 2) && !strncmp(MANUAL[j] + 2, key_name, n)
                 && (MANUAL[j][2 + n] == ' ' || MANUAL[j][2 + n] == ','))
                 found = 1;
         if (!found) {
-            printf("  (the keys table has no line for %s)\n", row_keys[i]);
+            printf("  (the keys table has no line for %s)\n", key_name);
             ok = 0;
         }
     }
-    reset();
-    start_in("D/BATP", "<Alt-X>");
-    for (i = 0; ok && i < (int)(sizeof row_keys / sizeof row_keys[0]); i++)
-        if (!screen_has(24, row_keys[i]))
-            ok = 0;
-    CHECK(ok, "the manual's keys table names every key the key row shows");
+    CHECK(ok && i >= 10, "the manual's keys table names every key the key row can show");
 }
 
 /* ---- Task 6: file work ------------------------------------------------------------ */
@@ -2613,6 +2981,16 @@ static void test_ops_failing(void)
     CHECK(st == -1 && !strcmp(res.why, "Not renamed: the new copy is DS$TMP.000, the old file DS$TMP.001.")
           && holds("D/OPS/B/DS$TMP.000", "hello") && holds("D/OPS/B/DS$TMP.001", "old"),
           "...and if the old one can't go back either, the message names both temporary files, which hold them");
+    make_ops();
+    make_text("D/OPS/B/ONE.TXT", "old", 0, 0);
+    chmod(at("D/OPS/B/ONE.TXT"), 0444);
+    answers(ANS_YES, ANS_YES, ANS_YES, ANS_YES);
+    fs_test_rename_fail_at = 2;
+    fs_test_rename_fails = 2;
+    st = run1(OP_COPY, "D:\\OPS\\A\\ONE.TXT", "D:\\OPS\\B", &res);
+    fs_test_rename_fail_at = fs_test_rename_fails = 0;
+    CHECK(st == -1 && holds("D/OPS/B/DS$TMP.001", "old") && (fs_attr("D:\\OPS\\B\\DS$TMP.001") & FA_RDONLY),
+          "...the old one kept under its temporary name is read-only again, as it was");
 
     /* replacing: the file replaced can't be removed after */
     make_ops();
@@ -2895,7 +3273,7 @@ static void test_work_marks(void)
     reset();
     start_in("D/OPS/A", "<Down><Ctrl-C><Alt-E>d<Alt-X>");
     CHECK(!screen_has(23, "Carrying"), "Edit > Drop what is being carried empties it");
-    panel_drop();
+    work_drop();
     reset();
     start_in("D/OPS/A", "<Ctrl-V><Snap>\n<Alt-X>");
     CHECK(snap_has("Nothing is being carried."), "Ctrl+V with nothing carried says how to pick things up");
@@ -2921,7 +3299,7 @@ static void test_work_paste(void)
     reset();
     start_in("D/OPS/B", "<Ctrl-V>r<Alt-X>");
     CHECK(holds("D/OPS/B/ONE.TXT", "hello") && temps("D/OPS/B") == 0, "...R replaces it");
-    panel_drop();
+    work_drop();
 
     make_ops();
     reset();
@@ -2934,7 +3312,7 @@ static void test_work_paste(void)
     reset();
     start_in("D/OPS/A", "<Down><Ctrl-C><Ctrl-V><Alt-X>");
     CHECK(holds("D/OPS/A/Copy of ONE.TXT", "hello"), "Ctrl+V in the folder it came from makes \"Copy of ONE.TXT\"");
-    panel_drop();
+    work_drop();
 
     make_ops();
     reset();
@@ -2951,13 +3329,13 @@ static void test_work_paste(void)
     ops_test_fail_after_bytes = -1;
     CHECK(snap_has("Stopped at D:\\OPS\\A\\ONE.TXT: The drive is full. 0") && snap_has("done, 1 not.") && !there("D/OPS/B/ONE.TXT")
           && temps("D/OPS/B") == 0, "a failure says where it stopped, why, and how many were done");
-    panel_drop();
+    work_drop();
 
     make_ops();
     reset();
     start_in("D/OPS/A", "<Ctrl-C><Right><Ctrl-V><Snap>\n<Alt-X>");
     CHECK(snap_has("A folder can't be put inside itself.") && !there("D/OPS/A/T/T"), "a folder put down inside itself: refused, plainly");
-    panel_drop();
+    work_drop();
 
     /* Esc between files */
     make_ops();
@@ -2967,7 +3345,7 @@ static void test_work_paste(void)
     t_batch = 0;
     CHECK(snap_has("Stop here?") && !there("D/OPS/B/ONE.TXT") && !there("D/OPS/B/TWO.TXT"),
           "Esc while it works asks \"Stop here?\"; Enter stops it, before the next file");
-    panel_drop();
+    work_drop();
 }
 
 static int hook_vanish_two(int cmd)
@@ -3007,7 +3385,7 @@ static void test_work_kept(void)
           && snap_has("This original is where it was:") && !snap_has("not reached"),
           "a move that replaced a file and couldn't remove the old one says the copy is there, and names the old one");
     CHECK(holds("C/OPSC/ONE.TXT", "hello") && holds("C/OPSC/DS$TMP.001", "old") && holds("D/OPS/A/ONE.TXT", "hello"), "...as the files are");
-    panel_drop();
+    work_drop();
 
     /* a move refused before anything is touched: the plain reason only */
     make_ops();
@@ -3015,7 +3393,7 @@ static void test_work_kept(void)
     start_in("D/OPS/A", "<Ctrl-X><Right><Ctrl-V><Snap>\n<Alt-X>");
     CHECK(snap_has("A folder can't be put inside itself.") && !snap_has("Nothing was moved") && there("D/OPS/A/T/U")
           && !there("D/OPS/A/T/T"), "a move refused before it starts gives only the reason");
-    panel_drop();
+    work_drop();
 
     /* a copy DS finds gone when it comes to remove the original */
     make_ops();
@@ -3028,7 +3406,7 @@ static void test_work_kept(void)
           "a copy DS found gone is named as perhaps not complete, never \"copied whole\"");
     CHECK(holds("D/OPS/A/ONE.TXT", "hello") && holds("D/OPS/A/TWO.TXT", "second") && !there("C/OPSC/ONE.TXT")
           && holds("C/OPSC/TWO.TXT", "second"), "...as the files are");
-    panel_drop();
+    work_drop();
 
     /* two gone, neither original nor copy found: "of them", not "of it" */
     make_ops();
@@ -3038,7 +3416,7 @@ static void test_work_kept(void)
     ops_test_before_removal = NULL;
     CHECK(snap_has("2 are no longer where they were, and DS can't find") && snap_has("a copy of them.") && !snap_has("of it."),
           "two that DS can't find anywhere: \"a copy of them\"");
-    panel_drop();
+    work_drop();
 
     /* an original left under a temporary name */
     make_ops();
@@ -3050,7 +3428,7 @@ static void test_work_kept(void)
     fs_test_rename_fail_at = fs_test_rename_fails = fs_test_remove_fail_at = 0;
     CHECK(snap_has("ONE.TXT is now DS$TMP.000, in the same folder.") && !snap_has("partly removed")
           && holds("D/OPS/A/DS$TMP.000", "hello") && holds("C/OPSC/ONE.TXT", "hello"), "an original left under a temporary name is named");
-    panel_drop();
+    work_drop();
 
     /* many names, or one too long to list: counted, singular or plural */
     make_ops();
@@ -3062,7 +3440,7 @@ static void test_work_kept(void)
     reset();
     start_in("D/OPS/A", "LL<Ctrl-X><Alt-G>gC:\\OPSC\n<Ctrl-V>\n<Snap>\n<Alt-X>");
     CHECK(snap_has("1 original is where it was.") && !snap_has("1 originals"), "one original whose name is too long to list: \"1 original\"");
-    panel_drop();
+    work_drop();
     make_ops();
     make_text("D/OPS/A/F1.TXT", "1", 0, 0);
     make_text("D/OPS/A/F2.TXT", "2", 0, 0);
@@ -3072,7 +3450,7 @@ static void test_work_kept(void)
     start_in("D/OPS/A", "<Alt-E>a<Ctrl-X><Alt-G>gC:\\OPSC\n<Ctrl-V>\n<Snap>\n<Alt-X>");
     CHECK(snap_has("6 originals are where they were.") && there("D/OPS/A/F1.TXT") && !there("C/OPSC/F1.TXT"),
           "...and many: \"6 originals are where they were.\"");
-    panel_drop();
+    work_drop();
 
     /* after a move that moved some: what moved is no longer carried */
     make_ops();
@@ -3080,8 +3458,8 @@ static void test_work_kept(void)
     t_batch = 1;
     start_in("D/OPS/A", "<Down><Space><Space><Ctrl-X><Alt-G>gD:\\OPS\\B\n<Ctrl-V><Esc><Right>\n<Esc>\n\n<Alt-X>");
     t_batch = 0;
-    CHECK(panel_carrying(NULL) == 1 && there("D/OPS/B/ONE.TXT"), "after a move that moved one of two, one is carried");
-    panel_drop();
+    CHECK(work_carrying(NULL) == 1 && there("D/OPS/B/ONE.TXT"), "after a move that moved one of two, one is carried");
+    work_drop();
 
     /* a skip on a name already there, across drives */
     make_ops();
@@ -3095,7 +3473,7 @@ static void test_work_kept(void)
           && holds("D/OPS/A/TWO.TXT", "second") && screen_has(23, "Carrying 2 to move"),
           "...and that is how the files are: the user's own ONE.TXT there untouched; both originals; still carried");
     CHECK(!snap_has("copies are in"), "...it never calls the user's file a copy");
-    panel_drop();
+    work_drop();
 
     /* stopped at the question about a read-only original: nothing touched */
     make_ops();
@@ -3106,13 +3484,13 @@ static void test_work_kept(void)
           && !snap_has("copied"), "stopped at the question about a read-only original: nothing moved, nothing copied");
     CHECK(holds("D/OPS/A/ONE.TXT", "hello") && holds("D/OPS/A/TWO.TXT", "second") && !there("C/OPSC/ONE.TXT")
           && !there("C/OPSC/TWO.TXT") && temps("C/OPSC") == 0, "...and nothing was touched");
-    panel_drop();
+    work_drop();
     reset();
     make_ops();
     chmod(at("D/OPS/A/TWO.TXT"), 0444);
     start_in("D/OPS/A", "<Down><Space><Space><Ctrl-X><Alt-G>gC:\\OPSC\n<Ctrl-V><Snap>\n\n<Alt-X>");
     CHECK(snap_has("TWO.TXT is read-only.") && snap_has("Move it anyway?") && snap_has(" Move "), "...the question says Move");
-    panel_drop();
+    work_drop();
 
     /* stopped half way */
     make_ops();
@@ -3124,7 +3502,7 @@ static void test_work_kept(void)
           && snap_has("1 was not reached.") && snap_has("ONE.TXT, TWO.TXT"), "a move stopped half way gives the exact counts");
     CHECK(holds("D/OPS/A/ONE.TXT", "hello") && holds("D/OPS/A/TWO.TXT", "second") && holds("C/OPSC/ONE.TXT", "hello")
           && !there("C/OPSC/TWO.TXT") && screen_has(23, "Carrying 2 to move"), "...as the files are");
-    panel_drop();
+    work_drop();
 
     /* stopped half way on one drive: what was renamed is moved */
     make_ops();
@@ -3135,7 +3513,7 @@ static void test_work_kept(void)
     CHECK(snap_has("1 was moved.") && snap_has("1 was not reached.") && snap_has("This original is where it was:") && snap_has(" TWO.TXT ") && !snap_has("copied"),
           "...on one drive, 1 moved and 1 not reached, nothing called a copy");
     CHECK(there("D/OPS/B/ONE.TXT") && !there("D/OPS/A/ONE.TXT") && there("D/OPS/A/TWO.TXT"), "...as the files are");
-    panel_drop();
+    work_drop();
 
     /* a removal that fails half way */
     make_ops();
@@ -3148,7 +3526,7 @@ static void test_work_kept(void)
           "a removal that fails half way gives the exact numbers");
     CHECK(holds("C/OPSC/T/U/V/deep.txt", "deep") && holds("C/OPSC/ONE.TXT", "hello") && holds("C/OPSC/TWO.TXT", "second")
           && there("D/OPS/A/T") && holds("D/OPS/A/ONE.TXT", "hello") && holds("D/OPS/A/TWO.TXT", "second"), "...as the files are");
-    panel_drop();
+    work_drop();
 
     make_ops();
     reset();
@@ -3157,7 +3535,7 @@ static void test_work_kept(void)
     t_command_hook = NULL;
     CHECK(snap_has("1 of what you picked up isn't there any more.") && holds("D/OPS/B/ONE.TXT", "hello"),
           "putting down when some of it is gone says how many, and puts down the rest");
-    panel_drop();
+    work_drop();
 
     make_ops();
     reset();
@@ -3272,7 +3650,7 @@ static void test_work_double(void)
     reset();
     start_in("D/OPS/A", "<Down><Space><Space><Ctrl-C><Alt-G>gD:\\OPS\\B\n<Ctrl-V><Snap><Esc><Esc><Alt-X>");
     CHECK(snap_at("Replace", "Stop", &r, &c) == 0, "(the Replace button, found)");
-    panel_drop();
+    work_drop();
     reset();
     keys("<Down><Space><Space><Ctrl-C><Alt-G>gD:\\OPS\\B\n<Ctrl-V>");
     mouse_ev(M_PRESS, r, c + 1);
@@ -3283,7 +3661,7 @@ static void test_work_double(void)
     CHECK(holds("D/OPS/B/ONE.TXT", "hello") && holds("D/OPS/B/TWO.TXT", "old2"),
           "a double press on Replace replaces one file, not the next one too");
     CHECK(snap_has("TWO.TXT is already there."), "...the second question waits for its own answer");
-    panel_drop();
+    work_drop();
 
     /* Delete, then the second press lands on the list under the box */
     make_ops();
@@ -3451,6 +3829,20 @@ static void test_icons(void)
             if (t_shape_dots[(i + 1) * 16 + r] & 1)
                 ok = 0;                /* the right half's last column: the gap before the name */
     CHECK(ok, "...and each right half leaves its last column blank");
+    {
+        /* the same for the 8-row pictures, given at 50 lines; then DS as
+         * at first again, for the checks below */
+        look_reset();
+        start_in("D/LOOK", "<Alt-V>5<Alt-X>");
+        ok = t_shape_height == 8 && t_shape_n == 2 * K_COUNT;
+        for (i = 0; i < 2 * K_COUNT; i += 2)
+            for (r = 0; r < 8; r++)
+                if (t_shape_dots[(i + 1) * 8 + r] & 1)
+                    ok = 0;
+        CHECK(ok, "...in the 8-row pictures for 50 lines too");
+        look_reset();
+        start_in("D/LOOK", "<Alt-X>");
+    }
     CHECK(n >= 2 && !strcmp(got + n - 2, "SD"), "leaving DS puts the shapes back, then the screen");
     CHECK(!t_shapes_live, "...so none of DS's shapes are left");
     r = mid_row("SUB");
@@ -3691,6 +4083,16 @@ static void test_settings(void)
     start_as("C:\\CFG\\DS.EXE", "D/PROJ", "<Alt-V>5<Alt-X>");
     CHECK(SR == 25 && strstr(read_ini(), "lines = 25\r\n"), "...and View > 50 lines goes back to 25 and says so");
 
+    write_ini("icons = yes\nicons = no\n");
+    look_reset();
+    start_as("C:\\CFG\\DS.EXE", "D/PROJ", "<Alt-X>");
+    CHECK(!icons_on, "a key written twice: the last line counts");
+    look_reset();
+    start_as("C:\\CFG\\DS.EXE", "D/PROJ", "<Alt-V>i<Alt-X>");
+    look_reset();
+    start_as("C:\\CFG\\DS.EXE", "D/PROJ", "<Alt-X>");
+    CHECK(icons_on && !strstr(read_ini(), "icons = no"), "...and a change is written to every line of it, so it lasts");
+
     write_ini("lines = 7\nicons = maybe\nhidden = what\n");
     look_reset();
     start_as("C:\\CFG\\DS.EXE", "D/PROJ", "<Alt-X>");
@@ -3800,6 +4202,8 @@ int main(int argc, char **argv)
     test_input();
     test_double();
     test_mouse();
+    test_preview_scroll();
+    test_key_row_double();
     test_manual();
     test_ops_copy();
     test_ops_safety();
