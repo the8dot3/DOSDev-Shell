@@ -32,6 +32,10 @@ extern TRun t_runs[16];
 extern int t_nruns, t_run_status, t_chdirs;
 extern char t_chdir_last[DS_PATH], t_path[1024];
 extern void (*t_run_hook)(const char *cmd);
+extern int (*t_command_hook)(int cmd);     /* MAIN.C, in the tests: sees each command first */
+
+/* The manual as DS has it built in: the same file UI.C includes. */
+#include "MANUAL.H"
 
 /* The script's own keys, which DS never sees (HOSTPLAT.C). */
 #define T_SNAP 0x10000
@@ -128,6 +132,13 @@ static void wait_ms(int ms)
 {
     key(T_WAIT);
     key(ms);
+}
+
+/* A step of the mouse wheel: dir -1 up, +1 down. */
+static void wheel_ev(int row, int col, int dir)
+{
+    mouse_ev(M_WHEEL, row, col);
+    key(dir);
 }
 
 /* Forget what the last script left: keys, counts, the screen. */
@@ -246,7 +257,7 @@ static void test_start(void)
     c = col_of(24, "F1 Help");
     CHECK(c >= 0 && attr_at(24, c) == attr[A_STATUSKEY] && attr_at(24, c + 3) == attr[A_STATUS],
           "a key is drawn in the key colour, what it does in the row's");
-    CHECK(screen_has(24, "Alt-X Exit"), "the key row says how to leave");
+    CHECK(screen_has(24, "Alt+X Exit"), "the key row says how to leave");
     CHECK(attr_at(23, 0) == attr[A_STATUS], "the row above it is the status row");
     blank = 1;
     for (r = 1; r < 23; r++)
@@ -860,7 +871,20 @@ static void test_drives(void)
     puts("The drives (F2)");
     reset();
     start_in("D/PROJ", "<F2><Snap><Up>\n<Alt-X>");
-    CHECK(snap_has(" C: ") && snap_has(" D:  Your projects ") && snap_has(" E: "), "F2 lists the drives");
+    CHECK(snap_has(" C: ") && snap_has(" D: ") && snap_has(" E: "), "F2 lists the drives");
+    CHECK(!snap_has("Your projects"), "...outside DOSDev, D: is listed plainly");
+    reset();
+    setenv("DOSDEV_THEME", "midnight", 1);
+    start_in("D/PROJ", "<F2><Snap><Esc><Alt-X>");
+    CHECK(snap_has(" D:  Your projects "), "...in DOSDev (DOSDEV_THEME set), D: is Your projects");
+    unsetenv("DOSDEV_THEME");
+    reset();
+    setenv("DOSDEV_PALETTE", PAL_BORLAND, 1);
+    start_in("D/PROJ", "<F2><Snap><Esc><Alt-X>");
+    CHECK(snap_has(" D:  Your projects "), "...or DOSDEV_PALETTE set");
+    unsetenv("DOSDEV_PALETTE");
+    reset();
+    start_in("D/PROJ", "<F2><Snap><Up>\n<Alt-X>");
     CHECK(col_of(1, " C:\\ ") == 17 && col_of(1, " Drives ") == 1, "Enter on C: goes to C:\\");
     CHECK(!strcmp(cells(2, LEFT_NAME, 11), "C:") && char_at(2, 1) == 0x10, "...and the drives are on the left");
     reset();
@@ -1339,11 +1363,485 @@ static void test_build(void)
     CHECK(t_nruns == 0 && snap_has("BUILD.BAT"), "a project with no DOS build and no BUILD.BAT: a message");
 }
 
+
+/* ---- Task 5: menus, the mouse and the manual -------------------------------------- */
+
+/* Read the screen kept by <Snap> (or when the keys ran out) as the last
+ * one shown, so row_text() and the rest look at it. */
+static void use_snap(void)
+{
+    memcpy(t_screen, t_snap, sizeof t_snap[0] * 132 * 60);
+}
+
+/* The commands DS was given, in order, as do_command saw them. The hook
+ * keeps them from being done, but for C_EXIT, so a script still ends. */
+static int cmds[64], ncmds;
+
+static int record_command(int cmd)
+{
+    if (ncmds < 64)
+        cmds[ncmds++] = cmd;
+    return cmd != C_EXIT;
+}
+
+/* The command a script of keys leads to, with the hook on. */
+static int command_of(const char *script)
+{
+    char s[200];
+    reset();
+    ncmds = 0;
+    t_command_hook = record_command;
+    snprintf(s, sizeof s, "%s<Esc><Alt-X>", script);
+    start_in("D/PROJ", s);
+    t_command_hook = NULL;
+    return ncmds > 0 ? cmds[0] : -1;
+}
+
+static void test_menus(void)
+{
+    int r, c;
+    puts("The menu bar and its menus");
+    reset();
+    start_in("D/PROJ", "<Alt-V><Snap><Esc><Alt-X>");
+    CHECK(snap_has(" 50 lines ") && snap_has(" Icons ") && snap_has(" Hidden files ") && snap_has(" Read the folder again "),
+          "Alt+V opens View, with its four items");
+    CHECK(snap_has("Ctrl+R"), "...each with its key at the right");
+    CHECK(screen_has(1, " D:\\PROJ "), "Esc closes it, and DS is as it was");
+
+    reset();
+    start_in("D/PROJ", "<Alt-F><Snap><Esc><Alt-X>");
+    use_snap();
+    r = screen_find("Exit ");
+    c = r > 0 ? col_of(r, "Exit ") : -1;
+    CHECK(r > 0 && screen_has(r, "Alt+X") && col_of(r, "Alt+X") > c + 10, "File > Exit shows Alt+X at its right");
+    r = screen_find("Open ");
+    CHECK(r > 0 && screen_has(r, "Enter") && screen_find("Build project") > r && screen_has(screen_find("Build project"), "F9"),
+          "...Open shows Enter, Build project F9");
+    CHECK(screen_find("New folder") > 0 && screen_has(screen_find("New folder"), "F7")
+          && screen_has(screen_find("Rename"), "F6") && screen_has(screen_find("Delete"), "F8"),
+          "...New folder F7, Rename F6, Delete F8");
+
+    reset();
+    start_in("D/PROJ", "<F10><Snap><Esc><Alt-X>");
+    use_snap();
+    c = col_of(0, "File");
+    CHECK(c > 0 && attr_at(0, c) != attr[A_MENU] && attr_at(0, c) != attr[A_MENUHOT] && !snap_has("Build project"),
+          "F10 lights File on the bar, and opens no menu yet");
+    reset();
+    start_in("D/PROJ", "<F10><Right><Right><Enter><Enter><Alt-X>");
+    CHECK(col_of(1, " D:\\ ") == 17 && !strcmp(sel_name(), "PROJ"), "F10, Right, Right, Enter opens Go; Enter takes Up, and DS goes up");
+    run_reset();
+    start_in("D/PROJ", "<F10><Enter><Up><Enter>");
+    CHECK(t_extra == 0 && !strcmp(t_chdir_last, "D:\\PROJ"), "F10, Enter, Up, Enter is File > Exit: DS ends, in the shown folder");
+    reset();
+    start_in("D/PROJ", "<Alt-F><Right><Snap><Esc><Alt-X>");
+    CHECK(snap_has("Drop what is being carried"), "Right in an open menu opens the next one");
+    reset();
+    start_in("D/PROJ", "<Alt-G><Snap><Esc><Alt-X>");
+    CHECK(!snap_has("Your projects") && snap_has(" Up ") && snap_has(" C: ") && snap_has(" E: ")
+          && snap_has("Go to a folder by name"), "Go lists Up, each drive, and Go to a folder by name");
+    reset();
+    setenv("DOSDEV_THEME", "midnight", 1);
+    start_in("D/PROJ", "<Alt-G><Snap><Esc><Alt-X>");
+    CHECK(snap_has(" Your projects "), "...and Your projects, in DOSDev");
+    unsetenv("DOSDEV_THEME");
+    reset();
+    start_in("D/PROJ", "<Alt-H><Snap><Esc><Alt-X>");
+    CHECK(snap_has("The manual") && snap_has("The keys"), "Help: The manual and The keys");
+    reset();
+    start_in("D/PROJ", "<F10><Left><Enter><Snap><Esc><Alt-X>");
+    CHECK(snap_has(" About DS ") && snap_has(" DOS prompt "), "the system menu: About DS and DOS prompt");
+    reset();
+    start_in("D/PROJ", "<Alt-F>n<Alt-E>c<Alt-V>i<Alt-X>");
+    CHECK(t_extra == 0 && screen_has(1, " D:\\PROJ "), "an item whose work comes later does nothing, and shows nothing");
+}
+
+static void test_commands(void)
+{
+    static const struct { const char *keys; int cmd; } v[] = {
+        { "<Alt-F>o", C_OPEN }, { "<Alt-F>e", C_EDIT }, { "<Alt-F>r", C_RUN }, { "<Alt-F>b", C_BUILD },
+        { "<Alt-F>n", C_NEWDIR }, { "<Alt-F>m", C_RENAME }, { "<Alt-F>d", C_DELETE }, { "<Alt-F>x", C_EXIT },
+        { "<Alt-E>m", C_MARK }, { "<Alt-E>a", C_MARKALL }, { "<Alt-E>c", C_COPY }, { "<Alt-E>t", C_CUT },
+        { "<Alt-E>p", C_PASTE }, { "<Alt-E>d", C_DROP },
+        { "<Alt-G>u", C_UP }, { "<Alt-G>c", C_DRIVE + 2 }, { "<Alt-G>d", C_DRIVE + 3 }, { "<Alt-G>e", C_DRIVE + 4 },
+        { "<Alt-G>g", C_GOTO },
+        { "<Alt-V>5", C_LINES50 }, { "<Alt-V>i", C_ICONS }, { "<Alt-V>h", C_HIDDEN }, { "<Alt-V>r", C_REREAD },
+        { "<Alt-H>m", C_MANUAL }, { "<Alt-H>k", C_KEYS },
+        { "<F10><Left><Enter>a", C_ABOUT }, { "<F10><Left><Enter>d", C_SHELL },
+        { "<F10><Enter><Up><Enter>", C_EXIT }, { "<F10><Right><Right><Enter><Enter>", C_UP },
+        { "<Alt-G><Down><Down><Enter>", C_DRIVE + 3 }, { "<Alt-H><End><Enter>", C_KEYS },
+        /* the keys beside the items */
+        { "gf\n", C_OPEN }, { "<F4>", C_EDIT }, { "<F9>", C_BUILD }, { "<F7>", C_NEWDIR }, { "<F6>", C_RENAME },
+        { "<F8>", C_DELETE }, { "<Space>", C_MARK }, { "<Ctrl-C>", C_COPY }, { "<Ctrl-X>", C_CUT },
+        { "<Ctrl-V>", C_PASTE }, { "<Ctrl-R>", C_REREAD }, { "<F1>", C_MANUAL },
+    };
+    char what[200];
+    int i, got;
+    puts("Every menu item gives its command");
+    for (i = 0; i < (int)(sizeof v / sizeof v[0]); i++) {
+        got = command_of(v[i].keys);
+        snprintf(what, sizeof what, "%s gives command %d (got %d)", v[i].keys, v[i].cmd, got);
+        CHECK(got == v[i].cmd, what);
+    }
+    setenv("DOSDEV_THEME", "midnight", 1);
+    got = command_of("<Alt-G>y");
+    CHECK(got == C_PROJECTS, "<Alt-G>y gives C_PROJECTS, in DOSDev");
+    unsetenv("DOSDEV_THEME");
+    got = command_of("<Alt-G>y");
+    CHECK(got == C_EXIT, "...and outside DOSDev there is no such item");
+    got = command_of("<Alt-X>");
+    CHECK(got == C_EXIT, "Alt+X gives C_EXIT");
+}
+
+/* Before Read the folder again: a new file in D:\PROJ. */
+static int hook_new_file(int cmd)
+{
+    if (cmd == C_REREAD)
+        make_file("D/PROJ/AAA.TXT", 1, 0);
+    return 0;
+}
+
+static void test_command_work(void)
+{
+    puts("What the commands do");
+    reset();
+    start_in("D/PROJ", "<Alt-G>c<Alt-X>");
+    CHECK(col_of(1, " C:\\ ") == 17, "Go > C: goes to drive C:");
+    reset();
+    setenv("DOSDEV_THEME", "midnight", 1);
+    start_in("D/PROJ/LIBS", "<Alt-G>y<Alt-X>");
+    unsetenv("DOSDEV_THEME");
+    CHECK(col_of(1, " D:\\ ") == 17, "Go > Your projects goes to D:\\");
+    reset();
+    start_in("D/TEXTS", "<Alt-G>gD:\\PROJ\n<Alt-X>");
+    CHECK(screen_has(1, " D:\\PROJ ") && col_of(1, " D:\\PROJ ") == 17, "Go to a folder by name: D:\\PROJ typed, DS goes there");
+    reset();
+    start_in("D/TEXTS", "<Alt-G>g<Snap><Esc><Alt-X>");
+    CHECK(snap_has("Go to a folder") && snap_has("D:\\TEXTS"), "...the box shows the folder DS is in, to be typed over");
+    reset();
+    start_in("D/TEXTS", "<Alt-G>gD:\\NOPE\n<Snap>\n<Alt-X>");
+    CHECK(snap_has("D:\\NOPE can't be read.") && screen_has(1, " D:\\TEXTS "), "...a folder that isn't there: a message, and DS stays");
+    reset();
+    start_in("D/PROJ", "<Alt-G>gLIBS\n<Alt-X>");
+    CHECK(screen_has(1, " D:\\PROJ\\LIBS "), "...a name alone is taken from the shown folder");
+    reset();
+    start_in("D/PROJ/LIBS", "<Alt-G>g..\n<Alt-X>");
+    CHECK(screen_has(1, " D:\\PROJ ") && !screen_has(1, "LIBS "), "...and .. is the folder above");
+    reset();
+    start_in("D/PROJ/LIBS", "<Alt-G>g\\TEXTS\n<Alt-X>");
+    CHECK(screen_has(1, " D:\\TEXTS "), "...a path from \\ is on the shown drive");
+    reset();
+    start_in("D/PROJ", "<Alt-G>gd:/texts/<Esc><Alt-X>");
+    CHECK(screen_has(1, " D:\\PROJ "), "...Esc goes nowhere");
+    reset();
+    start_in("D/PROJ", "<Alt-G>g d:/TEXTS/ \n<Alt-X>");
+    CHECK(screen_has(1, " D:\\TEXTS "), "...spaces around it, a small drive letter, / and a \\ at the end are fine");
+
+    reset();
+    start_in("D/PROJ", "<F10><Left><Enter>a<Snap>\n<Alt-X>");
+    CHECK(snap_has(" About DS ") && snap_has("DOSDev Shell 0.1") && snap_has("GNU General Public License"),
+          "About DS: its name, version and licence");
+    run_reset();
+    unsetenv("COMSPEC");
+    start_in("D/PROJ", "<F10><Left><Enter>d<Alt-X>");
+    CHECK(t_nruns == 1 && ran(0, "COMMAND.COM", PR_SHELL, "D:\\PROJ"), "DOS prompt: COMMAND.COM, in the shown folder, saying how to come back");
+    run_reset();
+    setenv("COMSPEC", "C:\\FDOS\\BIN\\COMMAND.COM", 1);
+    start_in("D/PROJ", "<F10><Left><Enter>d<Alt-X>");
+    CHECK(t_nruns == 1 && ran(0, "C:\\FDOS\\BIN\\COMMAND.COM", PR_SHELL, "D:\\PROJ"), "...or COMSPEC, when it is set");
+    unsetenv("COMSPEC");
+    run_reset();
+    start_in("D/RUNS", "bu<Alt-F>r<Alt-X>");
+    CHECK(t_nruns == 1 && ran(0, "BUILD.BAT", PR_PAUSE, "D:\\RUNS"), "File > Run on a batch file runs it, with no question");
+    run_reset();
+    start_in("D/RUNS", "main.e<Alt-F>r<Alt-X>");
+    CHECK(t_nruns == 1 && ran(0, "MAIN.EXE", PR_PAUSE, "D:\\RUNS"), "...on a program, runs it");
+    run_reset();
+    start_in("D/RUNS", "ma<Alt-F>r<Snap>\n<Alt-X>");
+    CHECK(t_nruns == 0 && snap_has("MAIN.C isn't a program"), "...on anything else, a message");
+    run_reset();
+    start_in("D/RUNS", "ma<Alt-F>o<Alt-X>");
+    CHECK(t_nruns == 1 && ran(0, "DE MAIN.C", 0, "D:\\RUNS"), "File > Open is Enter");
+    run_reset();
+    start_in("D", "bat<Alt-F>o<Alt-X>");
+    CHECK(t_nruns == 0 && screen_has(1, " D:\\BATP "), "...on a folder, it goes in");
+    run_reset();
+    start_in("D/RUNS", "da<Alt-F>e<Alt-X>");
+    CHECK(t_nruns == 1 && ran(0, "DE DATA.BIN", 0, "D:\\RUNS"), "File > Edit is F4");
+    run_reset();
+    start_in("D/BATP/SRC", "<Alt-F>b<Alt-X>");
+    CHECK(t_nruns == 1 && ran(0, "BUILD.BAT", PR_PAUSE, "D:\\BATP"), "File > Build project is F9");
+    run_reset();
+    start_in("D/RUNS", "<Alt-F>x");
+    CHECK(t_extra == 0 && !strcmp(t_chdir_last, "D:\\RUNS"), "File > Exit ends DS in the shown folder");
+    reset();
+    t_command_hook = hook_new_file;
+    start_in("D/PROJ", "<End><Ctrl-R><Alt-X>");
+    t_command_hook = NULL;
+    unlink(at("D/PROJ/AAA.TXT"));
+    CHECK(mid_row("AAA.TXT") > 0 && !strcmp(sel_name(), "README.TXT"), "Ctrl+R reads the folder again, keeping the selection");
+}
+
+static void test_input(void)
+{
+    char b[20];
+    int r;
+    puts("A line to type");
+    reset();
+    scr_init();
+    theme_set(0);
+    strcpy(b, "D:\\OLD");
+    keys("new\n");
+    CHECK(ui_input("Go", "Folder:", b, sizeof b) == 0 && !strcmp(b, "new"), "the first character typed replaces what was shown; Enter: 0");
+    strcpy(b, "D:\\OLD");
+    keys("<End>X<Left><Left><Bksp>\n");
+    CHECK(ui_input("Go", "Folder:", b, sizeof b) == 0 && !strcmp(b, "D:\\ODX"), "...after a key that moves, typing edits it");
+    strcpy(b, "abc");
+    keys("<Esc>");
+    CHECK(ui_input("Go", "Folder:", b, sizeof b) == -1, "Esc: -1");
+    strcpy(b, "");
+    keys("0123456789012345678901234\n");
+    CHECK(ui_input("Go", "Folder:", b, sizeof b) == 0 && strlen(b) == sizeof b - 1, "it holds no more than max - 1 characters");
+    strcpy(b, "here");
+    keys("");
+    ui_input("Go to", "Type a folder:", b, sizeof b);
+    r = screen_find("Type a folder:");
+    CHECK(r > 0 && screen_has(r + 1, "here") && screen_has(r - 2, " Go to "), "the title on the frame, the label, then the line");
+    CHECK(t_cursor == 1 && t_crow == r + 1, "...and the cursor is on the line");
+    t_nkeys = t_kpos = t_extra = 0;
+}
+
+static void test_double(void)
+{
+    int a, b, c, d, e;
+    puts("Double presses");
+    reset();
+    a = mouse_press(5, 5);
+    b = mouse_press(5, 5);
+    c = mouse_press(5, 5);
+    t_ms += 500;
+    d = mouse_press(5, 5);
+    e = mouse_press(5, 6);
+    CHECK(a == M_PRESS && b == M_DOUBLE, "a second press on the same cell soon after is a double press");
+    CHECK(c == M_PRESS, "...a third is a single press again");
+    CHECK(d == M_PRESS, "...one 400 ms or more after is single");
+    CHECK(e == M_PRESS, "...and so is one on another cell");
+    t_ms += 1000;
+}
+
+static void test_mouse(void)
+{
+    int r, i;
+    puts("The mouse");
+    reset();
+    start_in("D/PROJ", "<Alt-X>");
+    r = mid_row("GFX.C");
+    reset();
+    mouse_ev(M_PRESS, r, 25);
+    mouse_ev(M_RELEASE, r, 25);
+    start_in("D/PROJ", "<Alt-X>");
+    CHECK(!strcmp(sel_name(), "GFX.C") && screen_has(1, " D:\\PROJ "), "a press on GFX.C's row selects it");
+    reset();
+    mouse_ev(M_PRESS, 4, 25);
+    mouse_ev(M_PRESS, 4, 25);
+    start_in("D/PROJ", "<Alt-X>");
+    CHECK(screen_has(1, " D:\\PROJ\\LIBS "), "a double press on a folder goes in");
+    reset();
+    mouse_ev(M_PRESS, 4, 25);
+    wait_ms(600);
+    mouse_ev(M_PRESS, 4, 25);
+    start_in("D/PROJ", "<Alt-X>");
+    CHECK(screen_has(1, " D:\\PROJ ") && !strcmp(sel_name(), "LIBS"), "...two presses far apart only select it");
+    run_reset();
+    start_in("D/RUNS", "<Alt-X>");
+    r = mid_row("MAIN.C");
+    run_reset();
+    mouse_ev(M_PRESS, r, 25);
+    mouse_ev(M_PRESS, r, 25);
+    start_in("D/RUNS", "<Alt-X>");
+    CHECK(t_nruns == 1 && ran(0, "DE MAIN.C", 0, "D:\\RUNS"), "a double press on a file opens it, as Enter");
+    reset();
+    mouse_ev(M_PRESS, 20, 25);
+    start_in("D/PROJ", "<Alt-X>");
+    CHECK(!strcmp(sel_name(), "A_VERY_LONG_"), "a press below the last entry does nothing");
+
+    reset();
+    wheel_ev(10, 25, 1);
+    start_in("D/BIG", "<Alt-X>");
+    CHECK(!strcmp(cells(2, MID_NAME, 12), "F0003.TXT") && !strcmp(sel_name(), "F0003.TXT"),
+          "the wheel down scrolls BIG by 3 rows (the selection kept in view)");
+    reset();
+    wheel_ev(10, 25, 1);
+    wheel_ev(10, 25, 1);
+    wheel_ev(10, 25, -1);
+    start_in("D/BIG", "<Alt-X>");
+    CHECK(!strcmp(cells(2, MID_NAME, 12), "F0003.TXT"), "...and up by 3");
+    reset();
+    wheel_ev(10, 25, -1);
+    start_in("D/BIG", "<Down><Down><Alt-X>");
+    CHECK(!strcmp(cells(2, MID_NAME, 12), "F0000.TXT") && !strcmp(sel_name(), "F0002.TXT"), "...not past the top");
+    reset();
+    wheel_ev(10, 60, 1);
+    start_in("D/BIG", "<Alt-X>");
+    CHECK(!strcmp(cells(2, MID_NAME, 12), "F0000.TXT"), "...only over the middle column");
+
+    reset();
+    mouse_ev(M_PRESS, 21, 46);
+    start_in("D/BIG", "<Alt-X>");
+    CHECK(!strcmp(sel_name(), "F0020.TXT"), "a press on the scroll bar's down arrow is PgDn");
+    reset();
+    keys("<End>");
+    mouse_ev(M_PRESS, 2, 46);
+    start_in("D/BIG", "<Alt-X>");
+    CHECK(!strcmp(sel_name(), "F4979.TXT"), "...on its up arrow, PgUp");
+    reset();
+    mouse_ev(M_PRESS, 20, 46);
+    start_in("D/BIG", "<Alt-X>");
+    CHECK(!strcmp(sel_name(), "F4999.TXT"), "...on the track's last cell, the end");
+    reset();
+    keys("<End>");
+    mouse_ev(M_PRESS, 3, 46);
+    start_in("D/BIG", "<Alt-X>");
+    CHECK(!strcmp(sel_name(), "F0000.TXT"), "...on its first, the start");
+    reset();
+    mouse_ev(M_PRESS, 11, 46);
+    mouse_ev(M_DRAG, 12, 46);
+    start_in("D/BIG", "<Alt-X>");
+    i = atoi(sel_name() + 1);
+    CHECK(i > 2300 && i < 2800, "...between, a place in proportion, and dragging on it jumps there");
+
+    reset();
+    start_in("D/PROJ/LIBS", "<Alt-X>");
+    for (r = 2, i = -1; r < 22; r++)
+        if (!strcmp(cells(r, LEFT_NAME, 11), "EMPTY"))
+            i = r;
+    reset();
+    mouse_ev(M_PRESS, i, 6);
+    start_in("D/PROJ/LIBS", "<Alt-X>");
+    CHECK(i > 0 && screen_has(1, " D:\\PROJ ") && !strcmp(sel_name(), "EMPTY"),
+          "a press in the left column goes up, with that entry selected");
+    reset();
+    keys("<Bksp>");
+    mouse_ev(M_PRESS, 2, 6);
+    start_in("D/PROJ", "<Alt-X>");
+    CHECK(col_of(1, " C:\\ ") == 17, "...at a root, a press on a drive goes to it");
+    reset();
+    mouse_ev(M_PRESS, 5, 60);
+    start_in("D/PROJ", "<Alt-X>");
+    CHECK(screen_has(1, " D:\\PROJ ") && !strcmp(sel_name(), "A_VERY_LONG_"), "a press in the right column does nothing");
+
+    reset();
+    start_in("D/PROJ", "<Alt-X>");
+    i = col_of(0, "Go");
+    reset();
+    mouse_ev(M_PRESS, 0, i);
+    mouse_ev(M_RELEASE, 0, i);
+    keys("<Snap>");
+    mouse_ev(M_PRESS, 2, i + 2);
+    mouse_ev(M_RELEASE, 2, i + 2);
+    start_in("D/PROJ", "<Alt-X>");
+    CHECK(snap_has("Go to a folder by name") && col_of(1, " D:\\ ") == 17,
+          "a press on Go in the bar opens it; a press and release on Up goes up");
+    reset();
+    start_in("D/PROJ", "<Alt-X>");
+    i = col_of(24, "F1 Help");
+    reset();
+    mouse_ev(M_PRESS, 24, i + 1);
+    start_in("D/PROJ", "<Snap><Esc><Alt-X>");
+    CHECK(snap_has(MANUAL[0]), "a press on F1 Help in the key row opens the manual");
+    reset();
+    start_in("D/PROJ", "<Alt-X>");
+    i = col_of(24, "Alt+X Exit");
+    run_reset();
+    mouse_ev(M_PRESS, 24, i + 2);
+    start_in("D/RUNS", "");
+    CHECK(t_extra == 0 && !strcmp(t_chdir_last, "D:\\RUNS"), "...and on Alt+X Exit, DS ends");
+    reset();
+    keys("<F2>");
+    mouse_ev(M_PRESS, 5, 22);              /* the list's third row: E: */
+    start_in("D/PROJ", "<Alt-X>");
+    CHECK(col_of(1, " E:\\ ") == 17, "a press on a drive in the F2 list goes to it");
+}
+
+/* The manual: DS.TXT, built into DS. */
+static char ds_txt[600];
+
+static int topic_line(const char *title)
+{
+    int i;
+    for (i = 0; MANUAL[i]; i++)
+        if (!strcmp(MANUAL[i], title) && MANUAL[i + 1] && MANUAL[i + 1][0] == '-')
+            return i;
+    return -1;
+}
+
+static void test_manual(void)
+{
+    static const char *const row_keys[] = { "F1", "Enter", "F2", "F4", "F9", "F10", "Alt+X" };
+    char line[300];
+    FILE *f;
+    int i, same = 1, wide = 0, t, ok, k;
+    puts("The manual");
+    f = fopen(ds_txt, "rb");
+    for (i = 0; f && fgets(line, sizeof line, f); i++) {
+        size_t n = strlen(line);
+        while (n && (line[n - 1] == '\n' || line[n - 1] == '\r'))
+            line[--n] = 0;
+        if (!MANUAL[i] || strcmp(MANUAL[i], line))
+            same = 0;
+        if (n > 78)
+            wide = 1;
+        for (k = 0; line[k]; k++)
+            if ((unsigned char)line[k] < 32 || (unsigned char)line[k] > 126)
+                wide = 1;
+    }
+    CHECK(f && same && !MANUAL[i], "src/MANUAL.H is DS.TXT as it is now (make makes it)");
+    CHECK(f && !wide, "DS.TXT is plain text of at most 78 columns");
+    if (f)
+        fclose(f);
+
+    reset();
+    start_in("D/PROJ", "<F1><Snap><Esc><Alt-X>");
+    CHECK(snap_has(MANUAL[0]), "F1 shows the manual, its first line at the top");
+    CHECK(screen_has(1, " D:\\PROJ ") && screen_find(MANUAL[0]) < 0, "...and Esc goes back to the columns");
+    for (i = 0; MANUAL[i] && !(MANUAL[i + 1] && MANUAL[i + 1][0] == '-' && MANUAL[i][0]); i++)
+        ;
+    snprintf(line, sizeof line, " %s  (1 of", MANUAL[i] ? MANUAL[i] : "?");
+    reset();
+    start_in("D/PROJ", "<F1>\n<Snap><Esc><Esc><Alt-X>");
+    CHECK(MANUAL[i] && snap_has(line), "Enter on the first topic in the contents shows it");
+    reset();
+    start_in("D/PROJ", "<Alt-H>k<Snap><Esc><Esc><Alt-X>");
+    CHECK(topic_line("The keys") > 0 && snap_has(" The keys "), "Help > The keys opens the manual at its keys");
+
+    t = topic_line("The keys");
+    for (i = 0, ok = t > 0; ok && i < (int)(sizeof row_keys / sizeof row_keys[0]); i++) {
+        int j, found = 0, n = (int)strlen(row_keys[i]);
+        for (j = t + 2; MANUAL[j] && !(MANUAL[j + 1] && MANUAL[j + 1][0] == '-' && MANUAL[j][0]); j++)
+            if (!strncmp(MANUAL[j], "  ", 2) && !strncmp(MANUAL[j] + 2, row_keys[i], n)
+                && (MANUAL[j][2 + n] == ' ' || MANUAL[j][2 + n] == ','))
+                found = 1;
+        if (!found) {
+            printf("  (the keys table has no line for %s)\n", row_keys[i]);
+            ok = 0;
+        }
+    }
+    reset();
+    start_in("D/BATP", "<Alt-X>");
+    for (i = 0; ok && i < (int)(sizeof row_keys / sizeof row_keys[0]); i++)
+        if (!screen_has(24, row_keys[i]))
+            ok = 0;
+    CHECK(ok, "the manual's keys table names every key the key row shows");
+}
+
 int main(int argc, char **argv)
 {
     t_rows = 25;
     t_cols = 80;
     snprintf(dir, sizeof dir, "%s", argc > 1 ? argv[1] : "/tmp/dstest");
+    snprintf(ds_txt, sizeof ds_txt, "%s", argc > 2 ? argv[2] : "DS.TXT");
+    unsetenv("DOSDEV_THEME");          /* DS outside DOSDev, unless a test says */
+    unsetenv("DOSDEV_PALETTE");
     mkdir(dir, 0755);
     make_tree();
     if (chdir(at("D/PROJ")))
@@ -1370,6 +1868,13 @@ int main(int argc, char **argv)
     test_open();
     test_after_run();
     test_build();
+    test_menus();
+    test_commands();
+    test_command_work();
+    test_input();
+    test_double();
+    test_mouse();
+    test_manual();
     printf("\n%d passed, %d failed\n", passes, fails);
     return fails != 0;
 }

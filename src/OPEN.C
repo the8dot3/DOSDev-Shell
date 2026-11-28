@@ -1,5 +1,6 @@
 /* DS - opening things: Enter on a file, F4 (edit in DE), F9 (build the
- * project), and leaving DOS in the shown folder at the end.
+ * project), File > Run, the DOS prompt, and leaving DOS in the shown
+ * folder at the end.
  *
  * Every program is run in the shown folder, by its name, so a command is
  * short: "DE MAIN.C", "MAIN.EXE". DOS takes commands of at most 126
@@ -223,6 +224,33 @@ void open_build(void)
     snprintf(s, sizeof s, "DS has nothing to build %s with. Its project.ini doesn't give a DOS build "
              "(build_on = dos and a build command), and it has no BUILD.BAT.", dir);
     ui_message("Build", s);
+}
+
+/* File > Run: a program or a batch file, run with no question. */
+void open_run(void)
+{
+    const Entry *e = panel_sel();
+    int kind = panel_sel_kind();
+    char s[DS_PATH + 80];
+    if (!e)
+        return;
+    if (kind == K_PROGRAM || kind == K_BATCH) {
+        run_file(e);
+        return;
+    }
+    snprintf(s, sizeof s, "%s isn't a program or a batch file, so it can't be run.", e->name);
+    ui_message("Run", s);
+}
+
+/* The DOS prompt: COMSPEC (else COMMAND.COM) in the shown folder, with no
+ * pause after; EXIT comes back to DS. */
+void open_shell(void)
+{
+    const char *shell = getenv("COMSPEC");
+    if (!shell || !shell[0])
+        shell = "COMMAND.COM";
+    if (mid.dir[0] && fits(shell, "start the DOS prompt"))
+        run_in(mid.dir, shell, PR_SHELL);
 }
 
 void open_leave(void)

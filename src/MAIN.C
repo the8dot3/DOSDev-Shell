@@ -68,34 +68,167 @@ void commas(long v, char *out)
     out[j] = 0;
 }
 
+int in_dosdev(void)
+{
+    const char *t = getenv("DOSDEV_THEME"), *p = getenv("DOSDEV_PALETTE");
+    return (t && t[0]) || (p && p[0]);
+}
+
+/* ---- the mouse ---------------------------------------------------------------------- */
+
+/* The last press, to tell a double press from two single ones. */
+static int press_row = -1, press_col = -1;
+static long press_ms;
+
+int mouse_press(int row, int col)
+{
+    long now = plat_ms();
+    if (row == press_row && col == press_col && now - press_ms < DOUBLE_MS) {
+        press_row = press_col = -1;    /* a third press is a single one */
+        return M_DOUBLE;
+    }
+    press_row = row;
+    press_col = col;
+    press_ms = now;
+    return M_PRESS;
+}
+
+/* ---- commands ----------------------------------------------------------------------- */
+
+#ifdef DS_TEST
+int (*t_command_hook)(int cmd);        /* the tests see each command first; 1 keeps it from being done */
+#endif
+
+void do_command(int cmd)
+{
+#ifdef DS_TEST
+    if (t_command_hook && t_command_hook(cmd))
+        return;
+#endif
+    if (cmd >= C_DRIVE && cmd < C_DRIVE + 26) {
+        panel_drive('A' + cmd - C_DRIVE);
+        return;
+    }
+    switch (cmd) {
+    case C_OPEN:                       /* as Enter: a folder is gone into, a file opened */
+        if (!panel_key(DK_ENTER))
+            open_enter();
+        break;
+    case C_EDIT: open_edit(); break;
+    case C_RUN: open_run(); break;
+    case C_BUILD: open_build(); break;
+    case C_EXIT:
+        open_leave();
+        running = 0;
+        break;
+    case C_UP: panel_up(); break;
+    case C_PROJECTS: panel_visit("D:\\"); break;
+    case C_GOTO: {
+        char p[DS_PATH];
+        snprintf(p, sizeof p, "%s", mid.dir);
+        if (!ui_input("Go to a folder", "The folder's path, or a name in this one:", p, sizeof p))
+            panel_visit(p);
+        break;
+    }
+    case C_REREAD: panel_reread(); break;
+    case C_MANUAL: ui_manual(NULL); break;
+    case C_KEYS: ui_manual("The keys"); break;
+    case C_ABOUT:
+        ui_message("About DS", DS_NAME " " DS_VERSION "\n\nA text-mode file navigator for DOS, part of DOSDev."
+                   "\n\nFree software under the GNU General Public License, version 2 or later.");
+        break;
+    case C_SHELL: open_shell(); break;
+    /* File work (Task 6): */
+    case C_NEWDIR: break;
+    case C_RENAME: break;
+    case C_DELETE: break;
+    case C_MARK: break;
+    case C_MARKALL: break;
+    case C_COPY: break;
+    case C_CUT: break;
+    case C_PASTE: break;
+    case C_DROP: break;
+    /* The view (Task 7): */
+    case C_LINES50: break;
+    case C_ICONS: break;
+    case C_HIDDEN: break;
+    default: break;
+    }
+}
+
+/* The keys shown beside the menus' items. The columns take theirs first
+ * (moving, typing to find, Enter on a folder, Backspace, F2). */
+static const struct { int key, cmd; } shortcuts[] = {
+    { DK_ENTER, C_OPEN }, { DK_F4, C_EDIT }, { DK_F9, C_BUILD }, { DK_F7, C_NEWDIR },
+    { DK_F6, C_RENAME }, { DK_F8, C_DELETE }, { DK_DEL, C_DELETE }, { KM_ALT | 'X', C_EXIT },
+    { ' ', C_MARK }, { KM_CTRL | 'C', C_COPY }, { KM_CTRL | 'X', C_CUT }, { KM_CTRL | 'V', C_PASTE },
+    { KM_CTRL | 'R', C_REREAD }, { DK_F1, C_MANUAL }, { 0, 0 }
+};
+
 /* ---- the screen and the main loop -------------------------------------------------- */
+
+/* The key row: each item, its key, and whether it is shown only when
+ * there is a project to build. A press on an item is its key. */
+static const struct { const char *text; int key, project; } key_row[] = {
+    { "F1 Help", DK_F1, 0 }, { "Enter Open", DK_ENTER, 0 }, { "F2 Drives", DK_F2, 0 },
+    { "F4 Edit", DK_F4, 0 }, { "F9 Build", DK_F9, 1 }, { "F10 Menu", DK_F10, 0 }, { "Alt+X Exit", KM_ALT | 'X', 0 },
+};
+#define NKEYROW ((int)(sizeof key_row / sizeof key_row[0]))
+static int key_shown[NKEYROW], nkey_shown;
 
 void ds_paint(void)
 {
-    char p[DS_PATH];
+    char p[DS_PATH], spec[160] = "";
+    int i, project;
     ui_bar();
     fill(DESK_TOP, 0, DESK_ROWS, SC, ' ', attr[A_TEXT]);
     panel_draw();
     panel_status();
-    ui_keys(open_project(p) ? "F1 Help|Enter Open|F2 Drives|F4 Edit|F9 Build|Alt-X Exit"
-                            : "F1 Help|Enter Open|F2 Drives|F4 Edit|Alt-X Exit");
+    project = open_project(p);
+    for (i = nkey_shown = 0; i < NKEYROW; i++)
+        if (!key_row[i].project || project) {
+            if (spec[0])
+                strcat(spec, "|");
+            strcat(spec, key_row[i].text);
+            key_shown[nkey_shown++] = key_row[i].key;
+        }
+    ui_keys(spec);
 }
 
-/* The columns take the keys they move by (and Enter on a folder); the
- * rest are DS's. */
+/* A mouse event outside the menus: the key row, or the columns. */
+static void ds_mouse(void)
+{
+    if (mouse.row == ROW_KEYS) {
+        int i = M_PRESSED(mouse.event) ? ui_key_at(mouse.col) : -1;
+        if (i >= 0 && i < nkey_shown)
+            ds_key(key_shown[i]);
+        return;
+    }
+    if (panel_mouse() == 2)
+        do_command(C_OPEN);
+}
+
+/* The menus first (F10, Alt+F ...), then the columns (the keys they move
+ * by, and Enter on a folder), then the keys of the menus' items. */
 void ds_key(int k)
 {
-    if (k == (KM_ALT | 'X')) {
-        open_leave();
-        running = 0;
-    } else if (!panel_key(k)) {
-        if (k == DK_ENTER)
-            open_enter();
-        else if (k == DK_F4)
-            open_edit();
-        else if (k == DK_F9)
-            open_build();
+    int cmd = ui_menu_key(k), i;
+    if (cmd >= 0) {                    /* the menus had the key */
+        if (cmd != C_NONE)
+            do_command(cmd);
+        return;
     }
+    if (k == DK_MOUSE) {
+        ds_mouse();
+        return;
+    }
+    if (panel_key(k))
+        return;
+    for (i = 0; shortcuts[i].key; i++)
+        if (shortcuts[i].key == k) {
+            do_command(shortcuts[i].cmd);
+            return;
+        }
 }
 
 /* DS starts in the current folder; if that can't be read, at its
@@ -128,7 +261,8 @@ void ds_step(void)
 }
 
 /* DS from start to end: take the screen, set DOSDev's colours if it gave
- * some, run until Alt+X, then put both back. Returns the exit status. */
+ * some, run until File > Exit (Alt+X), then put both back. Returns the
+ * exit status. */
 int ds_main(int argc, char **argv)
 {
     (void)argc;

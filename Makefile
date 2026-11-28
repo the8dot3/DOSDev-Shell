@@ -17,15 +17,28 @@ SRC    = $(addprefix src/,MAIN.C UI.C FS.C PANEL.C KIND.C PREVIEW.C OPEN.C SYNTA
 
 all: $(OUT)/DS.EXE
 
-$(OUT)/DS.EXE: $(SRC) src/DS.H src/DE.H
+$(OUT)/DS.EXE: $(SRC) src/DS.H src/DE.H $(OUT)/MANUAL.H
 > mkdir -p $(OUT)
+> cmp -s $(OUT)/MANUAL.H src/MANUAL.H || cp $(OUT)/MANUAL.H src/MANUAL.H
 > $(CC) $(CFLAGS) -o $@ -x c $(SRC)
 
-test:
+# The manual inside DS (F1) is DS.TXT, as C strings, as DE does it.
+# src/MANUAL.H is kept in the repository, so BUILD.BAT, in DOS, has it
+# too. It is made in OUT and copied over src/MANUAL.H only when its
+# content differs, so building from a source folder that can't be
+# written (or whose files have any times at all) never touches it.
+$(OUT)/MANUAL.H: DS.TXT
+> mkdir -p $(OUT)
+> awk 'BEGIN { print "/* Made from DS.TXT by make: change DS.TXT, not this. */"; print "static const char *const MANUAL[] = {" } { gsub(/\r/, ""); gsub(/\\/, "\\\\"); gsub(/"/, "\\\""); print "    \"" $$0 "\"," } END { print "    0"; print "};" }' DS.TXT > $@
+
+# The tests check that src/MANUAL.H is DS.TXT as it is now.
+test: $(OUT)/MANUAL.H
+> cmp -s $(OUT)/MANUAL.H src/MANUAL.H || cp $(OUT)/MANUAL.H src/MANUAL.H
 > sh test/run.sh
 > if [ -n "$(DE)" ]; then sh test/shared.sh "$(DE)"; fi
 
 clean:
 > rm -rf $(OUT)
+# src/MANUAL.H stays: BUILD.BAT needs it, and the build makes it again when DS.TXT changes.
 
 .PHONY: all test clean

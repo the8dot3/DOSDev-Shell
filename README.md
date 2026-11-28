@@ -23,8 +23,16 @@ Enter says what it is. F4 opens any file in DE. F9 builds the DOSDev
 project you are in: with the `build` command from `project.ini` when its
 `build_on` is `dos`, else with the project's `BUILD.BAT`. Each runs in the
 shown folder (F9: the project's), and the folder is read again after.
-Alt+X ends DS and leaves DOS in the folder DS showed. The menus are drawn
-but do not open yet.
+File > Exit (Alt+X) ends DS and leaves DOS in the folder DS showed.
+
+F10, or Alt with a menu's letter, opens the menus: the system menu (About
+DS, a DOS prompt), File, Edit, Go (up, the drives, a folder by name),
+View and Help. Each item shows its key. Some items (the file work in
+File and Edit, and the View settings) do nothing yet; they come later in
+0.1. The mouse selects and opens entries, scrolls with a wheel where the
+mouse driver has one (CuteMouse), goes up from the left column, and
+works the menus and the key row. F1 shows the manual, `DS.TXT`, which is
+built into DS.
 
 ## Building
 
@@ -40,6 +48,11 @@ On Linux, with a DJGPP cross compiler (`i586-pc-msdosdjgpp-gcc`) on `PATH`:
 folder (`build` by default).
 
 In DOS, with DJGPP, run `BUILD.BAT`. It builds `BUILD\DS.EXE` from `src\`.
+
+The manual inside DS is `DS.TXT`. `make` turns it into `src/MANUAL.H`,
+which is kept in the repository so that `BUILD.BAT` has it too. Change
+`DS.TXT`, not `MANUAL.H`; `make` or `make test` brings `MANUAL.H` up to
+date.
 
 ## Tests
 
@@ -57,6 +70,7 @@ those files and what DS changed in the others.
 
     src/        the source
     test/       the host tests
+    DS.TXT      the manual (F1 in DS)
     BUILD.BAT   the build in DOS
     project.ini the DOSDev project
     SHARED.md   the files that came from DE

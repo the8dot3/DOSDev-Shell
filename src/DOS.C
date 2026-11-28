@@ -43,6 +43,7 @@ static unsigned short user[MAXCELLS];  /* the DOS screen, as DS found it */
 static int user_rows, user_cols, user_ok;
 static unsigned short *shown;          /* what's on the screen now */
 static int rows, cols, srow, scol, shape = -1, has_mouse, buttons, mrow = -1, mcol = -1;
+static int has_wheel, wheel_left;      /* a wheel the driver reports, and steps not yet given */
 static int crow = -1, ccol = -1;
 static int mode;                       /* the BIOS video mode DS found, and keeps */
 
@@ -196,8 +197,16 @@ static void take_screen(void)
     blink(0);
     pal_show(1);
     has_mouse = (mouse_call(0, NULL, NULL, NULL) & 0xFFFF) == 0xFFFF;
-    if (has_mouse)
+    has_wheel = wheel_left = 0;
+    if (has_mouse) {
+        /* CuteMouse's wheel: function 11h answers 574Dh ("WM") when the
+         * driver has it, and CX bit 0 when the mouse has a wheel; from
+         * then on function 3 gives the wheel's steps in BH. Other drivers
+         * don't answer, and the wheel is never reported. */
+        int bx = 0, cx = 0, dx = 0;
+        has_wheel = (mouse_call(0x11, &bx, &cx, &dx) & 0xFFFF) == 0x574D && (cx & 1);
         mouse_call(1, NULL, NULL, NULL);
+    }
     buttons = 0;
 }
 
@@ -449,15 +458,19 @@ int plat_key(void)
         if (has_mouse) {
             int b = 0, x = 0, y = 0, row, col;
             mouse_call(3, &b, &x, &y);
+            if (has_wheel)
+                wheel_left += (signed char)(b >> 8);   /* down is positive */
+            b &= 0xFF;
             row = y / 8;
             col = x / 8;
+            mouse.wheel = 0;
             if ((b & 1) != (buttons & 1)) {
                 buttons = b;
                 mrow = row;
                 mcol = col;
                 mouse.row = row;
                 mouse.col = col;
-                mouse.event = (b & 1) ? M_PRESS : M_RELEASE;
+                mouse.event = (b & 1) ? mouse_press(row, col) : M_RELEASE;
                 return DK_MOUSE;
             }
             if ((b & 1) && (row != mrow || col != mcol)) {
@@ -466,6 +479,14 @@ int plat_key(void)
                 mouse.row = row;
                 mouse.col = col;
                 mouse.event = M_DRAG;
+                return DK_MOUSE;
+            }
+            if (wheel_left) {          /* one step at a time */
+                mouse.row = row;
+                mouse.col = col;
+                mouse.event = M_WHEEL;
+                mouse.wheel = wheel_left > 0 ? 1 : -1;
+                wheel_left -= mouse.wheel;
                 return DK_MOUSE;
             }
         }
@@ -520,6 +541,8 @@ int plat_run(const char *cmd, int flags)
     if (strlen(cmd) > CMD_MAX)
         return -1;
     leave_screen();
+    if (flags & PR_SHELL)
+        fputs("\r\nType EXIT to come back to DS.\r\n", stdout);
     fflush(stdout);
     st = system(cmd);
     keep_user_screen();                /* what DOS shows when DS ends: the program's last screen */

@@ -1,6 +1,7 @@
 /* DS - the three columns: the folder above on the left, the folder you
  * are in in the middle, and what is selected on the right. Moving, going
- * in and up, typing to find, and the drives (F2).
+ * in and up, typing to find, the drives (F2), a folder by name, and the
+ * mouse over the columns.
  *
  * A folder is read once, when DS goes to it, and kept sorted in its List;
  * keys only move the cursor, and only the rows on the screen are drawn,
@@ -183,6 +184,16 @@ void panel_reread(void)
     }
 }
 
+/* The selection to entry i, or the nearest there is. */
+static void move_to(int i)
+{
+    if (i > mid.n - 1)
+        i = mid.n - 1;
+    if (i < 0)
+        i = 0;
+    mid.cur = i;
+}
+
 /* ---- going places --------------------------------------------------------------------- */
 
 static void cant_read(const char *path)
@@ -210,7 +221,7 @@ static void go_in(void)
     go(p);
 }
 
-static void go_up(void)
+void panel_up(void)
 {
     char up[DS_PATH], name[DS_PATH];
     if (!mid.dir[0] || fs_is_root(mid.dir))
@@ -221,15 +232,93 @@ static void go_up(void)
         select_name(&mid, name);
 }
 
+/* ---- the mouse ------------------------------------------------------------------------ */
+/* Where the columns are on the screen: a column's list rows start a row
+ * below its frame's top; the middle one's scroll bar is on its right
+ * edge. */
+
+/* Scroll the middle column by d rows, the selection kept in view. */
+static void scroll_by(int d)
+{
+    int rows = list_rows();
+    mid.top += d;
+    if (mid.top > mid.n - rows)
+        mid.top = mid.n - rows;
+    if (mid.top < 0)
+        mid.top = 0;
+    if (mid.cur < mid.top)
+        mid.cur = mid.top;
+    if (mid.cur > mid.top + rows - 1)
+        mid.cur = mid.top + rows - 1;
+    if (mid.cur > mid.n - 1)
+        mid.cur = mid.n - 1;
+    if (mid.cur < 0)
+        mid.cur = 0;
+}
+
+int panel_mouse(void)
+{
+    int rows = list_rows(), r0 = DESK_TOP + 1, row = mouse.row - r0, col = mouse.col;
+    int bar = LEFT_W + MID_W - 1, pressed = M_PRESSED(mouse.event);
+    if (mouse.row < DESK_TOP || mouse.row >= DESK_TOP + DESK_ROWS)
+        return 0;
+    if (col >= LEFT_W && col < LEFT_W + MID_W) {
+        nfind = 0;
+        if (mouse.event == M_WHEEL) {
+            scroll_by(3 * mouse.wheel);
+            return 1;
+        }
+        if (col == bar && mid.n > rows && row >= 0 && row < rows) {
+            /* the scroll bar: its arrows a page, its track a place in proportion */
+            if (pressed && row == 0)
+                move_to(mid.cur - rows);
+            else if (pressed && row == rows - 1)
+                move_to(mid.cur + rows);
+            else if ((pressed || mouse.event == M_DRAG) && row > 0 && row < rows - 1)
+                move_to(rows > 3 ? (int)((long)(row - 1) * (mid.n - 1) / (rows - 3)) : 0);
+            return 1;                  /* panel_draw brings the selection into view */
+        }
+        if (!pressed || row < 0 || row >= rows || col == LEFT_W || col >= bar || mid.top + row >= mid.n)
+            return 1;
+        mid.cur = mid.top + row;
+        return mouse.event == M_DOUBLE ? 2 : 1;
+    }
+    if (col < LEFT_W) {
+        /* the folder above: a press there goes up to it, with that entry selected */
+        char name[DS_PATH];
+        if (mouse.event != M_PRESS || row < 0 || row >= rows || col == 0 || col == LEFT_W - 1
+            || left.top + row >= left.n)
+            return 1;
+        snprintf(name, sizeof name, "%s", left.e[left.top + row].name);
+        if (!left.dir[0])
+            panel_drive(name[0]);      /* at a root: the drives */
+        else if (!go(left.dir))
+            select_name(&mid, name);
+        return 1;
+    }
+    return 1;                          /* the preview: nothing yet */
+}
+
+void panel_drive(int letter)
+{
+    char p[DS_PATH], root[4];
+    plat_drive_dir(letter, p);
+    snprintf(root, sizeof root, "%c:\\", letter);
+    if (!panel_go(p) || (strcmp(p, root) && !panel_go(root)))
+        return;
+    cant_read(root);
+}
+
 /* F2: the drives in a short list; Enter goes to the drive's current
- * folder, or its root if that can't be read. */
+ * folder, or its root if that can't be read. In DOSDev, D: is "Your
+ * projects". */
 static void pick_drive(void)
 {
-    char letters[27], items[26][24], p[DS_PATH], root[4];
+    char letters[27], items[26][24];
     const char *v[26];
-    int n = fs_drives(letters), i, sel = 0, k;
+    int n = fs_drives(letters), i, sel = 0, k, dosdev = in_dosdev();
     for (i = 0; i < n; i++) {
-        snprintf(items[i], sizeof items[i], "%c:%s", letters[i], letters[i] == 'D' ? "  Your projects" : "");
+        snprintf(items[i], sizeof items[i], "%c:%s", letters[i], dosdev && letters[i] == 'D' ? "  Your projects" : "");
         v[i] = items[i];
         if (letters[i] == mid.dir[0])
             sel = i;
@@ -237,13 +326,53 @@ static void pick_drive(void)
     if (!n)
         return;
     k = ui_list("Drives", v, n, sel, DESK_TOP + 1, LEFT_W + 2);
-    if (k < 0)
-        return;
-    plat_drive_dir(letters[k], p);
-    snprintf(root, sizeof root, "%c:\\", letters[k]);
-    if (!panel_go(p) || (strcmp(p, root) && !panel_go(root)))
-        return;
-    cant_read(root);
+    if (k >= 0)
+        panel_drive(letters[k]);
+}
+
+/* A typed path made whole: from the shown folder when it isn't, with "."
+ * and ".." taken out, / as \, and no spaces around it. */
+static void whole_path(const char *in, char *out)
+{
+    char t[DS_PATH], *s, *part, *next;
+    size_t n;
+    while (*in == ' ')
+        in++;
+    snprintf(t, sizeof t, "%s", in);
+    n = strlen(t);
+    while (n && t[n - 1] == ' ')
+        t[--n] = 0;
+    for (s = t; *s; s++)
+        if (*s == '/')
+            *s = '\\';
+    if (isalpha((unsigned char)t[0]) && t[1] == ':')
+        snprintf(out, DS_PATH, "%c:\\", toupper((unsigned char)t[0]));
+    else if (mid.dir[0])
+        snprintf(out, DS_PATH, t[0] == '\\' ? "%.2s\\" : "%s", mid.dir);
+    else
+        snprintf(out, DS_PATH, "C:\\");
+    part = isalpha((unsigned char)t[0]) && t[1] == ':' ? t + 2 : t;
+    for (; part; part = next) {
+        next = strchr(part, '\\');
+        if (next)
+            *next++ = 0;
+        if (!part[0] || !strcmp(part, "."))
+            continue;
+        if (!strcmp(part, "..")) {
+            fs_parent(out, out);
+        } else {
+            char q[DS_PATH];
+            fs_join(out, part, q);
+            snprintf(out, DS_PATH, "%s", q);
+        }
+    }
+}
+
+int panel_visit(const char *path)
+{
+    char p[DS_PATH];
+    whole_path(path, p);
+    return go(p);
 }
 
 /* ---- keys ----------------------------------------------------------------------------- */
@@ -284,15 +413,6 @@ static void find_key(int k)
     mid.cur = i;
 }
 
-static void move_to(int i)
-{
-    if (i > mid.n - 1)
-        i = mid.n - 1;
-    if (i < 0)
-        i = 0;
-    mid.cur = i;
-}
-
 int panel_key(int k)
 {
     int rows = list_rows();
@@ -324,7 +444,7 @@ int panel_key(int k)
         go_in();
         break;
     case DK_LEFT:
-    case DK_BACKSPACE: go_up(); break;
+    case DK_BACKSPACE: panel_up(); break;
     case DK_F2: pick_drive(); break;
     default: return 0;
     }

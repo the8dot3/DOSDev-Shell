@@ -34,9 +34,17 @@ enum {
 #define KBASE(k) ((k) & 0x0FFF)
 
 /* ---- the mouse (filled in by the platform before it returns DK_MOUSE) --- */
-enum { M_PRESS = 1, M_RELEASE, M_DRAG };
-typedef struct { int row, col, event; } Mouse;
+/* M_DOUBLE is a second press on the same cell within 400 ms of the first;
+ * M_WHEEL a step of the wheel, wheel being -1 (up) or +1 (down). */
+enum { M_PRESS = 1, M_RELEASE, M_DRAG, M_WHEEL, M_DOUBLE };
+typedef struct { int row, col, event, wheel; } Mouse;
 extern Mouse mouse;
+#define M_PRESSED(ev) ((ev) == M_PRESS || (ev) == M_DOUBLE)
+/* The platforms call this for each press of the button: M_DOUBLE when it
+ * is the second press on that cell within 400 ms (plat_ms), else M_PRESS.
+ * A third press is a single one again. In MAIN.C. */
+int  mouse_press(int row, int col);
+#define DOUBLE_MS 400
 
 /* ---- the platform: DOS.C on DOS, test/HOSTPLAT.C in the tests ----------- */
 int  plat_init(void);          /* 0: ready */
@@ -91,7 +99,9 @@ void plat_drive_dir(int letter, char *out); /* that drive's current folder, "C:\
  * under "Press a key to go back to DS.", until a key. Returns the
  * program's exit status, or -1 if it couldn't be run. A command must be
  * shorter than 127 characters, as DOS takes no more. */
-enum { PR_PAUSE = 1 };
+/* PR_SHELL: "Type EXIT to come back to DS." is written first, for a DOS
+ * prompt. */
+enum { PR_PAUSE = 1, PR_SHELL = 2 };
 #define CMD_MAX 126
 int  plat_run(const char *cmd, int flags);
 int  plat_chdir(const char *path);          /* DOS's current drive and folder; 0, or -1 */
@@ -105,6 +115,9 @@ char *xstrdup(const char *s);
 int   eq_nocase(const char *a, const char *b);
 const char *base_name(const char *path);   /* the name after the last \ / or : */
 void commas(long v, char *out);            /* 9214 as "9,214"; out holds 32 */
+/* 1 when DS runs inside DOSDev: DOSDev sets DOSDEV_THEME or DOSDEV_PALETTE.
+ * Only then is D: called "Your projects". */
+int  in_dosdev(void);
 
 /* ---- the screen and colours: SCREEN.C (DE's) ------------------------------ */
 /* The colour roles are DE's; DS draws with the ones that fit its parts. */
@@ -179,8 +192,27 @@ int  is_word_char(int lang, int c);
 #define DESK_TOP    1
 #define DESK_ROWS   (SR - 3)
 
+/* ---- commands: what the menus, and the keys beside their items, do ---------- */
+/* C_DRIVE + 0 is A:, C_DRIVE + 2 is C: ... Some are done in later tasks;
+ * until then do_command does nothing for them. */
+enum {
+    C_NONE, C_OPEN, C_EDIT, C_RUN, C_BUILD, C_NEWDIR, C_RENAME, C_DELETE, C_EXIT,
+    C_MARK, C_MARKALL, C_COPY, C_CUT, C_PASTE, C_DROP, C_UP, C_PROJECTS, C_GOTO,
+    C_LINES50, C_ICONS, C_HIDDEN, C_REREAD, C_MANUAL, C_KEYS, C_ABOUT, C_SHELL,
+    C_DRIVE
+};
+void do_command(int cmd);                           /* MAIN.C */
+
 /* ---- the menu bar, rows and dialogs: UI.C ----------------------------------- */
 void ui_bar(void);                                  /* draws row 0 */
+/* F10 (the bar, File lit), Alt+F, Alt+E, Alt+G, Alt+V, Alt+H (that menu,
+ * open) or a press on a menu's name in the bar: runs the menus until one
+ * of their items is chosen and returns its command, or C_NONE for none.
+ * For any other key it returns -1 and does nothing. */
+int  ui_menu_key(int k);
+/* The key row's item at that column (counting from 0, as in the spec
+ * ui_keys last drew), or -1. */
+int  ui_key_at(int col);
 void ui_status(const char *left, const char *right);   /* draws the status row */
 /* Draws the key row from a spec such as "F1 Help|Enter Open|Alt-X Exit":
  * each item is a key, a space, and what it does. Items that don't fit are
@@ -196,6 +228,13 @@ int  ui_list(const char *title, const char *const *items, int n, int sel, int r,
  * 8; ~X~ marks a hot key): returns the number of the one chosen, or -1
  * for Esc. */
 int  ui_ask(const char *title, const char *text, const char *buttons);
+/* A line to type, in a box with a label above it: buf holds what is shown
+ * first (all of it replaced by the first character typed) and what was
+ * typed, at most max - 1 characters. 0 for Enter, -1 for Esc. */
+int  ui_input(const char *title, const char *label, char *buf, int max);
+/* The manual (DS.TXT, built in as MANUAL.H): its contents, or the topic
+ * of that title (such as "The keys") when topic isn't NULL. Until Esc. */
+void ui_manual(const char *topic);
 
 /* ---- what a file is: KIND.C ------------------------------------------------- */
 /* A kind comes from the name alone, but for K_PROJECT: a folder that
@@ -226,6 +265,17 @@ int  panel_key(int k);                      /* 1 if it used the key */
 const Entry *panel_sel(void);               /* NULL in an empty folder */
 int  panel_sel_kind(void);                  /* its K_ kind; -1 in an empty folder */
 void panel_reread(void);                    /* keeps the selection by name when it can */
+void panel_up(void);                        /* up a folder, the one left selected */
+/* To a drive: its current folder, or its root if that can't be read; a
+ * message if neither can. */
+void panel_drive(int letter);
+/* To a folder, or a message saying it can't be read: 0, or -1 (and the
+ * lists unchanged). A path that isn't whole ("LIBS", "..", "\DOS") is
+ * taken from the shown folder. */
+int  panel_visit(const char *path);
+/* A mouse event over the columns: 0 if it wasn't for them, 1 if they used
+ * it, 2 if it asks to open the selection (a double press), as Enter. */
+int  panel_mouse(void);
 extern int panel_gen;                       /* goes up each time a folder is read into the lists */
 
 /* ---- the right column's inside: PREVIEW.C ------------------------------------ */
@@ -243,6 +293,8 @@ void open_enter(void);
 void open_edit(void);                       /* F4 */
 void open_build(void);                      /* F9 */
 void open_leave(void);                      /* Alt+X: DOS is left in the shown folder */
+void open_run(void);                        /* File > Run: a program or batch file, no question */
+void open_shell(void);                      /* the DOS prompt (COMSPEC), in the shown folder */
 /* The project F9 builds: the selected project folder, else the nearest
  * folder at or above the shown one that holds project.ini. 1 and its path
  * in out (DS_PATH long), or 0. */
@@ -252,7 +304,7 @@ int  open_project(char *out);
 extern int running;                /* the main loop goes on while this is set */
 int  ds_main(int argc, char **argv);   /* all of DS; main() calls it */
 void ds_paint(void);               /* draw everything into scr */
-void ds_key(int k);                /* act on one key */
+void ds_key(int k);                /* act on one key (or mouse event) */
 void ds_step(void);                /* the main loop, once: draw (unless keys wait), then a key */
 
 #endif

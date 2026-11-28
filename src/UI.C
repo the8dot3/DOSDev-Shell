@@ -1,27 +1,263 @@
-/* DS - the menu bar, the status and key rows, and dialogs. A dialog runs
- * its own little loop until it has an answer, drawing DS beneath it.
+/* DS - the menu bar and its menus, the status and key rows, dialogs, and
+ * the manual. Each of the menus, dialogs and the manual runs its own
+ * little loop until it has an answer, drawing DS beneath it.
  *
- * This file began as DE's DIALOG.C (the DOSDev Editor's); see SHARED.md. */
+ * This file began as DE's DIALOG.C and HELP.C (the DOSDev Editor's); see
+ * SHARED.md. */
 #include <ctype.h>
 #include <stdio.h>
 #include <string.h>
 #include "DS.H"
+#include "MANUAL.H"
 
-/* ---- the menu bar ---------------------------------------------------------------- */
-/* The menus open from Task 5 on; for now the bar is only drawn. The first
- * is the system menu, shown as its mark. */
+/* ---- the menu bar and its menus ------------------------------------------------- */
+/* The first menu is the system menu, shown as its mark. Each item has a
+ * label (~X~ marks its letter), the key that does the same, and its
+ * command. The Go menu's drives, and Your projects (in DOSDev only), are
+ * added when it opens. */
 
-static const char *const bar_names[] = { "\xF0", "~F~ile", "~E~dit", "~G~o", "~V~iew", "~H~elp" };
-#define NMENUS ((int)(sizeof bar_names / sizeof bar_names[0]))
+typedef struct { const char *label; const char *keys; int cmd; } Item;
+#define SEP { NULL, NULL, 0 }
+#define END { NULL, NULL, -1 }
+
+static const Item m_system[] = {
+    { "~A~bout DS", "", C_ABOUT }, { "~D~OS prompt", "", C_SHELL }, END
+};
+static const Item m_file[] = {
+    { "~O~pen", "Enter", C_OPEN }, { "~E~dit", "F4", C_EDIT }, { "~R~un", "", C_RUN },
+    { "~B~uild project", "F9", C_BUILD }, SEP, { "~N~ew folder", "F7", C_NEWDIR },
+    { "Rena~m~e", "F6", C_RENAME }, { "~D~elete", "F8", C_DELETE }, SEP, { "E~x~it", "Alt+X", C_EXIT }, END
+};
+static const Item m_edit[] = {
+    { "~M~ark", "Space", C_MARK }, { "Mark ~a~ll", "", C_MARKALL }, SEP, { "~C~opy", "Ctrl+C", C_COPY },
+    { "Cu~t~", "Ctrl+X", C_CUT }, { "~P~aste", "Ctrl+V", C_PASTE }, { "~D~rop what is being carried", "", C_DROP }, END
+};
+#define DRIVES { NULL, NULL, C_DRIVE }   /* where the drives go */
+static const Item m_go[] = {
+    { "~U~p", "Backspace", C_UP }, SEP, DRIVES, SEP, { "~G~o to a folder by name", "", C_GOTO }, END
+};
+static const Item m_view[] = {
+    { "~5~0 lines", "", C_LINES50 }, { "~I~cons", "", C_ICONS }, { "~H~idden files", "", C_HIDDEN }, SEP,
+    { "~R~ead the folder again", "Ctrl+R", C_REREAD }, END
+};
+static const Item m_help[] = {
+    { "The ~m~anual", "F1", C_MANUAL }, { "The ~k~eys", "", C_KEYS }, END
+};
+static const struct { const char *name; const Item *items; } menus[] = {
+    { "\xF0", m_system }, { "~F~ile", m_file }, { "~E~dit", m_edit }, { "~G~o", m_go },
+    { "~V~iew", m_view }, { "~H~elp", m_help },
+};
+#define NMENUS ((int)(sizeof menus / sizeof menus[0]))
+#define MAXITEMS 40
+
+static int bar_x[NMENUS], bar_w[NMENUS];
+static char dyn[MAXITEMS][32];
 
 void ui_bar(void)
 {
     int i, c = 0;
     fill(ROW_BAR, 0, 1, SC, ' ', attr[A_MENU]);
     for (i = 0; i < NMENUS; i++) {
-        hot(ROW_BAR, c + 1, bar_names[i], attr[A_MENU], attr[A_MENUHOT]);
-        c += hotlen(bar_names[i]) + 2;
+        bar_x[i] = c;
+        bar_w[i] = hotlen(menus[i].name) + 2;
+        hot(ROW_BAR, c + 1, menus[i].name, attr[A_MENU], attr[A_MENUHOT]);
+        c += bar_w[i];
     }
+}
+
+/* The menu whose name is at that column of the bar, or -1. */
+static int menu_at(int col)
+{
+    int i;
+    ui_bar();
+    for (i = 0; i < NMENUS; i++)
+        if (col >= bar_x[i] && col < bar_x[i] + bar_w[i])
+            return i;
+    return -1;
+}
+
+/* The menu Alt and this letter opens, or -1. */
+static int menu_for_key(int k)
+{
+    int i, base = KBASE(k);
+    if (base >= 'a' && base <= 'z')
+        base -= 32;
+    for (i = 0; i < NMENUS; i++)
+        if (hotkey(menus[i].name) && hotkey(menus[i].name) == base)
+            return i;
+    return -1;
+}
+
+/* A menu's items as they are now. In Go, the drives, each with its
+ * letter (unless an item of Go has that letter already), then Your
+ * projects when DS is inside DOSDev. */
+static int build(int m, Item *out)
+{
+    const Item *it = menus[m].items;
+    int n = 0, i;
+    for (; it->cmd != -1; it++) {
+        if (it->label || it->cmd != C_DRIVE)
+            out[n++] = *it;
+        else {
+            char letters[27];
+            int nd = fs_drives(letters);
+            for (i = 0; i < nd && n < MAXITEMS - 4; i++) {
+                int taken = letters[i] == 'U' || letters[i] == 'G' || letters[i] == 'Y';
+                snprintf(dyn[n], sizeof dyn[n], taken ? "%c:" : "~%c~:", letters[i]);
+                out[n].label = dyn[n];
+                out[n].keys = "F2";
+                out[n].cmd = C_DRIVE + letters[i] - 'A';
+                n++;
+            }
+            if (in_dosdev()) {
+                out[n].label = "~Y~our projects";
+                out[n].keys = "";
+                out[n].cmd = C_PROJECTS;
+                n++;
+            }
+        }
+    }
+    return n;
+}
+
+/* The bar with menu m lit (on: in the open menu's colours). */
+static void bar_lit(int m)
+{
+    ui_bar();
+    fill(ROW_BAR, bar_x[m], 1, bar_w[m], ' ', attr[A_MENUSEL]);
+    hot(ROW_BAR, bar_x[m] + 1, menus[m].name, attr[A_MENUSEL], attr[A_MENUSELHOT]);
+}
+
+/* Menu m, open, until an item is chosen (its command) or none (C_NONE).
+ * Left and Right open the menu beside it; a letter chooses an item; the
+ * mouse chooses by a press and release on an item. */
+static int menu_run(int m)
+{
+    int sel = 0, k, i;
+    Item items[MAXITEMS];
+    for (;;) {
+        int n = build(m, items), w = 20, r = DESK_TOP, c, h;
+        for (i = 0; i < n; i++)
+            if (items[i].label) {
+                int iw = hotlen(items[i].label) + (int)strlen(items[i].keys) + 7;
+                if (iw > w)
+                    w = iw;
+            }
+        if (sel >= n)
+            sel = 0;
+        while (!items[sel].label)
+            sel = (sel + 1) % n;
+        h = n + 2;
+        ds_paint();
+        bar_lit(m);
+        c = bar_x[m];
+        if (c + w + 2 > SC)
+            c = SC - w - 2;
+        box(r, c, h, w, attr[A_MENU], 0);
+        for (i = 0; i < n; i++) {
+            int row = r + 1 + i, on = i == sel;
+            if (!items[i].label) {
+                put(row, c, CH_LT, attr[A_MENU]);
+                fill(row, c + 1, 1, w - 2, CH_H, attr[A_MENU]);
+                put(row, c + w - 1, CH_RT, attr[A_MENU]);
+                continue;
+            }
+            fill(row, c + 1, 1, w - 2, ' ', attr[on ? A_MENUSEL : A_MENU]);
+            hot(row, c + 2, items[i].label, attr[on ? A_MENUSEL : A_MENU], attr[on ? A_MENUSELHOT : A_MENUHOT]);
+            text(row, c + w - 2 - (int)strlen(items[i].keys), items[i].keys, attr[on ? A_MENUSEL : A_MENU], -1);
+        }
+        shadow(r, c, h, w);
+        show(0, 0, 0);
+        k = plat_key();
+        if (k == DK_ESC || k == DK_F10)
+            return C_NONE;
+        if (k == DK_ENTER)
+            return items[sel].cmd;
+        if (k == DK_LEFT || k == DK_RIGHT) {
+            m = (m + (k == DK_LEFT ? NMENUS - 1 : 1)) % NMENUS;
+            sel = 0;
+            continue;
+        }
+        if (k == DK_UP || k == DK_DOWN || k == DK_HOME || k == DK_END) {
+            int d = k == DK_UP || k == DK_END ? -1 : 1;
+            if (k == DK_HOME) sel = n - 1;
+            if (k == DK_END) sel = 0;
+            do
+                sel = (sel + d + n) % n;
+            while (!items[sel].label);
+            continue;
+        }
+        if (k == DK_MOUSE) {
+            int row = mouse.row - r - 1;
+            if (mouse.row == ROW_BAR) {
+                int mm = menu_at(mouse.col);
+                if (M_PRESSED(mouse.event) && mm == m)
+                    return C_NONE;
+                if (mm >= 0 && mm != m) {
+                    m = mm;
+                    sel = 0;
+                }
+                continue;
+            }
+            if (mouse.col > c && mouse.col < c + w - 1 && row >= 0 && row < n && items[row].label) {
+                sel = row;
+                if (mouse.event == M_RELEASE)
+                    return items[sel].cmd;      /* press, then let go on it */
+                continue;
+            }
+            if (M_PRESSED(mouse.event))
+                return C_NONE;
+            continue;
+        }
+        if ((k & KM_ALT) && menu_for_key(k) >= 0) {
+            m = menu_for_key(k);
+            sel = 0;
+            continue;
+        }
+        if (k >= 32 && k < 127) {
+            int ch = toupper(k);
+            for (i = 0; i < n; i++)
+                if (items[i].label && hotkey(items[i].label) == ch)
+                    return items[i].cmd;
+        }
+    }
+}
+
+/* F10: the bar alone, File lit. Left and Right move along it; Enter, Down
+ * or a menu's letter opens one. */
+static int bar_run(void)
+{
+    int m = 1, k;
+    for (;;) {
+        ds_paint();
+        bar_lit(m);
+        show(0, 0, 0);
+        k = plat_key();
+        if (k == DK_ESC || k == DK_F10)
+            return C_NONE;
+        if (k == DK_LEFT || k == DK_RIGHT)
+            m = (m + (k == DK_LEFT ? NMENUS - 1 : 1)) % NMENUS;
+        else if (k == DK_ENTER || k == DK_DOWN || k == DK_UP)
+            return menu_run(m);
+        else if (k == DK_MOUSE) {
+            int mm = mouse.row == ROW_BAR ? menu_at(mouse.col) : -1;
+            if (M_PRESSED(mouse.event))
+                return mm >= 0 ? menu_run(mm) : C_NONE;
+        } else if (!(k & (KM_SHIFT | KM_CTRL)) && KBASE(k) < 256 && menu_for_key(k) >= 0)
+            return menu_run(menu_for_key(k));
+    }
+}
+
+int ui_menu_key(int k)
+{
+    int m;
+    if (k == DK_F10)
+        return bar_run();
+    if ((k & KM_ALL) == KM_ALT && (m = menu_for_key(k)) >= 0)
+        return menu_run(m);
+    if (k == DK_MOUSE && mouse.row == ROW_BAR && M_PRESSED(mouse.event) && (m = menu_at(mouse.col)) >= 0)
+        return menu_run(m);
+    return -1;
 }
 
 /* ---- the status row and the key row ----------------------------------------------- */
@@ -43,11 +279,24 @@ void ui_status(const char *left, const char *right)
         text(r, 1, left, attr[A_STATUS], lw);
 }
 
+/* Where each item of the key row was drawn, for the mouse. */
+static int key_from[16], key_to[16], nkeys_drawn;
+
+int ui_key_at(int col)
+{
+    int i;
+    for (i = 0; i < nkeys_drawn; i++)
+        if (col >= key_from[i] && col < key_to[i])
+            return i;
+    return -1;
+}
+
 void ui_keys(const char *spec)
 {
     int r = ROW_KEYS, c = 0;
     const char *s = spec;
     fill(r, 0, 1, SC, ' ', attr[A_STATUS]);
+    nkeys_drawn = 0;
     while (*s) {
         const char *end = strchr(s, '|');
         int n = end ? (int)(end - s) : (int)strlen(s);
@@ -61,6 +310,10 @@ void ui_keys(const char *spec)
         text(r, c + 1, s, attr[A_STATUSKEY], k);
         text(r, c + 1 + k, s + k, attr[A_STATUS], n - k);
         put(r, c + 1 + n, ' ', attr[A_STATUS]);
+        if (nkeys_drawn < 16) {
+            key_from[nkeys_drawn] = c;
+            key_to[nkeys_drawn++] = c + w;
+        }
         c += w;
         s += end ? n + 1 : n;
     }
@@ -154,7 +407,7 @@ static int box_run(const char *title, const char *msgtext, const char *const *bu
         else if (k == DK_RIGHT || k == DK_TAB)
             sel = (sel + 1) % nb;
         else if (k == DK_MOUSE) {
-            if (mouse.event == M_PRESS && mouse.row == r + h - 3)
+            if (M_PRESSED(mouse.event) && mouse.row == r + h - 3)
                 for (i = 0; i < nb; i++)
                     if (mouse.col >= bx[i] && mouse.col < bx[i] + hotlen(buttons[i]) + 4)
                         return i;
@@ -240,10 +493,252 @@ int ui_list(const char *title, const char *const *items, int n, int sel, int r, 
             sel = 0;
         else if (k == DK_END || k == DK_PGDN)
             sel = n - 1;
-        else if (k > ' ' && k < 256) {
+        else if (k == DK_MOUSE && M_PRESSED(mouse.event)) {
+            int at = mouse.row - r - 1;
+            if (at >= 0 && at < rows && mouse.col > c && mouse.col < c + w - 1)
+                return top + at;
+            if (mouse.row < r || mouse.row >= r + h || mouse.col < c || mouse.col >= c + w)
+                return -1;
+        } else if (k > ' ' && k < 256) {
             for (i = 0; i < n; i++)
                 if (toupper((unsigned char)items[i][0]) == toupper(k))
                     return i;
+        }
+    }
+}
+
+/* ---- a line of text to type ------------------------------------------------------ */
+/* DE's input box. What is shown first is lit, and the first character
+ * typed (or Backspace, or Del) replaces all of it; after a key that moves,
+ * typing edits it. */
+
+int ui_input(const char *title, const char *label, char *buf, int max)
+{
+    int w = SC - 16 > 64 ? 64 : SC - 16, h = 8, r = (SR - h) / 2, c = (SC - w) / 2;
+    int len = (int)strlen(buf), pos = len, fresh = 1, off = 0, fw = w - 6, k, i;
+    int okx = c + w / 2 - 11, cax = c + w / 2 + 1;
+    if (len > max - 1) {
+        len = pos = max - 1;
+        buf[len] = 0;
+    }
+    for (;;) {
+        if (pos < off) off = pos;
+        if (pos >= off + fw) off = pos - fw + 1;
+        ds_paint();
+        frame(r, c, h, w, title);
+        text(r + 2, c + 3, label, attr[A_DIALOG], w - 6);
+        fill(r + 3, c + 3, 1, fw, ' ', attr[A_INPUT]);
+        for (i = 0; i < fw && off + i < len; i++)
+            put(r + 3, c + 3 + i, (unsigned char)buf[off + i], attr[fresh && len ? A_SELECT : A_INPUT]);
+        button(r + 5, okx, "    OK    ", 1);
+        button(r + 5, cax, "  Cancel  ", 0);
+        show(r + 3, c + 3 + pos - off, 1);
+        k = plat_key();
+        if (k == DK_ENTER)
+            return 0;
+        if (k == DK_ESC)
+            return -1;
+        if (k == DK_MOUSE) {
+            if (M_PRESSED(mouse.event) && mouse.row == r + 5) {
+                if (mouse.col >= okx && mouse.col < okx + 12) return 0;
+                if (mouse.col >= cax && mouse.col < cax + 12) return -1;
+            }
+            if (M_PRESSED(mouse.event) && mouse.row == r + 3 && mouse.col >= c + 3 && mouse.col < c + 3 + fw) {
+                pos = off + mouse.col - c - 3;
+                if (pos > len) pos = len;
+                fresh = 0;
+            }
+            continue;
+        }
+        switch (k) {
+        case DK_LEFT: if (pos > 0) pos--; break;
+        case DK_RIGHT: if (pos < len) pos++; break;
+        case DK_HOME: pos = 0; break;
+        case DK_END: pos = len; break;
+        case DK_BACKSPACE:
+            if (fresh) {
+                len = pos = 0;
+                buf[0] = 0;
+            } else if (pos > 0) {
+                memmove(buf + pos - 1, buf + pos, len - pos + 1);
+                pos--;
+                len--;
+            }
+            break;
+        case DK_DEL:
+            if (fresh) {
+                len = pos = 0;
+                buf[0] = 0;
+            } else if (pos < len) {
+                memmove(buf + pos, buf + pos + 1, len - pos);
+                len--;
+            }
+            break;
+        default:
+            if (k >= 32 && k <= 255) {
+                if (fresh) {
+                    len = pos = 0;
+                    buf[0] = 0;
+                }
+                if (len < max - 1) {
+                    memmove(buf + pos + 1, buf + pos, len - pos + 1);
+                    buf[pos++] = (char)k;
+                    len++;
+                }
+            }
+            break;
+        }
+        fresh = 0;
+    }
+}
+
+/* ---- the manual ------------------------------------------------------------------ */
+/* DE's manual viewer (HELP.C). The manual is DS.TXT, built in as MANUAL.H
+ * by make: a line underlined with dashes starts a topic. The contents
+ * show the manual's first paragraph, then the topics. */
+
+#define MAXTOPICS 40
+
+static int topics[MAXTOPICS], ntopics, nlines;
+
+static int is_rule(const char *s, char ch)
+{
+    int n = 0;
+    for (; *s; s++, n++)
+        if (*s != ch)
+            return 0;
+    return n >= 3;
+}
+
+static void index_manual(void)
+{
+    int i;
+    if (nlines)
+        return;
+    for (i = 0; MANUAL[i]; i++)
+        if (MANUAL[i + 1] && MANUAL[i][0] && is_rule(MANUAL[i + 1], '-') && ntopics < MAXTOPICS)
+            topics[ntopics++] = i;
+    nlines = i;
+}
+
+static int topic_end(int t)
+{
+    int e = t + 1 < ntopics ? topics[t + 1] : nlines;
+    while (e > topics[t] + 2 && !MANUAL[e - 1][0])
+        e--;                                    /* no blank lines at the end */
+    return e;
+}
+
+/* The manual's window, over DS, with its keys on the frame's bottom. */
+static void page(const char *title, const char *keys, int *r, int *c, int *w, int *h)
+{
+    char t[80];
+    *w = SC - 4 > 76 ? 76 : SC - 4;
+    *h = SR - 2;
+    *r = 1;
+    *c = (SC - *w) / 2;
+    ds_paint();
+    box(*r, *c, *h, *w, attr[A_HELPHEAD], 1);
+    fill(*r + 1, *c + 1, *h - 2, *w - 2, ' ', attr[A_HELP]);
+    snprintf(t, sizeof t, " %.70s ", title);
+    text(*r, *c + (*w - (int)strlen(t)) / 2, t, attr[A_HELPHEAD], *w - 4);
+    hot(*r + *h - 1, *c + 2, keys, attr[A_HELPHEAD], attr[A_HELPHEAD]);
+    shadow(*r, *c, *h, *w);
+}
+
+void ui_manual(const char *name)
+{
+    int topic = -1, sel = 0, top = 0, k, i;
+    index_manual();
+    for (i = 0; name && i < ntopics; i++)
+        if (!strcmp(MANUAL[topics[i]], name))
+            topic = sel = i;
+    for (;;) {
+        int r, c, w, h, lh;
+        if (topic < 0) {
+            /* the contents: the introduction's first paragraph, then the topics */
+            int intro_end = ntopics ? topics[0] : nlines, row;
+            page(MANUAL[0], " Enter Read   Esc Close ", &r, &c, &w, &h);
+            row = r + 2;
+            for (i = 3; i < intro_end && MANUAL[i][0] && row < r + h - 3 - ntopics; i++)
+                text(row++, c + 2, MANUAL[i], attr[A_HELP], w - 4);
+            row++;
+            lh = r + h - 1 - row;
+            if (lh < 1)
+                lh = 1;
+            if (sel < top) top = sel;
+            if (sel >= top + lh) top = sel - lh + 1;
+            for (i = 0; i < lh && top + i < ntopics; i++) {
+                char t[80];
+                int on = top + i == sel;
+                snprintf(t, sizeof t, " %2d  %.60s ", top + i + 1, MANUAL[topics[top + i]]);
+                fill(row + i, c + 2, 1, w - 4, ' ', attr[A_HELP]);
+                text(row + i, c + 4, t, attr[on ? A_LISTSEL : A_HELPHEAD], w - 8);
+            }
+            show(0, 0, 0);
+            k = plat_key();
+            if (k == DK_ESC || k == DK_F1)
+                return;
+            if (k == DK_UP && sel > 0) sel--;
+            else if (k == DK_DOWN && sel < ntopics - 1) sel++;
+            else if (k == DK_HOME) sel = 0;
+            else if (k == DK_END) sel = ntopics - 1;
+            else if ((k == DK_ENTER || k == DK_RIGHT) && ntopics)
+                topic = sel;
+            else if (k == DK_MOUSE && M_PRESSED(mouse.event)) {
+                int at = mouse.row - row;
+                if (at >= 0 && at < lh && top + at < ntopics)
+                    topic = sel = top + at;
+                else if (mouse.row < r || mouse.row >= r + h)
+                    return;
+            } else if (k == DK_MOUSE && mouse.event == M_WHEEL) {
+                sel += mouse.wheel;
+                if (sel < 0) sel = 0;
+                if (sel > ntopics - 1) sel = ntopics - 1;
+            }
+            if (topic >= 0)
+                top = 0;
+            continue;
+        }
+        /* a topic */
+        {
+            int from = topics[topic] + 2, to = topic_end(topic), n = to - from;
+            char title[80];
+            while (from < to && !MANUAL[from][0])
+                from++, n--;                    /* no blank lines at the start */
+            snprintf(title, sizeof title, "%.50s  (%d of %d)", MANUAL[topics[topic]], topic + 1, ntopics);
+            page(title, " Esc Contents     Topics   PgUp PgDn ", &r, &c, &w, &h);
+            lh = h - 3;
+            if (top > n - lh) top = n - lh;
+            if (top < 0) top = 0;
+            for (i = 0; i < lh && top + i < n; i++)
+                text(r + 1 + i, c + 2, MANUAL[from + top + i], attr[A_HELP], w - 4);
+            show(0, 0, 0);
+            k = plat_key();
+            switch (k) {
+            case DK_UP: top--; break;
+            case DK_DOWN: top++; break;
+            case DK_PGUP: top -= lh - 1; break;
+            case DK_PGDN: case ' ': top += lh - 1; break;
+            case DK_HOME: top = 0; break;
+            case DK_END: top = n; break;
+            case DK_LEFT: if (topic > 0) { topic--; top = 0; } break;
+            case DK_RIGHT: if (topic < ntopics - 1) { topic++; top = 0; } break;
+            case DK_ESC: case DK_BACKSPACE: case DK_F1:
+                sel = topic;
+                topic = -1;
+                top = 0;
+                break;
+            case DK_MOUSE:
+                if (mouse.event == M_WHEEL)
+                    top += 3 * mouse.wheel;
+                else if (M_PRESSED(mouse.event) && (mouse.row < r || mouse.row >= r + h)) {
+                    sel = topic;
+                    topic = -1;
+                    top = 0;
+                }
+                break;
+            }
         }
     }
 }

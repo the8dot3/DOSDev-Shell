@@ -73,9 +73,11 @@ void plat_show(const unsigned short *cells, int row, int col, int cursor)
     t_cursor = cursor;
 }
 
-/* A mouse event is DK_MOUSE followed by its event, row and column. When
- * the script has run out, Esc closes whatever is still open; a program
- * that keeps asking after that is stuck, and the tests stop. */
+/* A mouse event is DK_MOUSE followed by its event, row and column, and for
+ * M_WHEEL its direction (-1 or +1). A press goes through mouse_press, as
+ * on DOS, so two quick ones on a cell are M_DOUBLE. When the script has
+ * run out, Esc closes whatever is still open; a program that keeps asking
+ * after that is stuck, and the tests stop. */
 int plat_key(void)
 {
     while (t_kpos < t_nkeys) {
@@ -93,6 +95,9 @@ int plat_key(void)
             mouse.event = t_keys[t_kpos++];
             mouse.row = t_keys[t_kpos++];
             mouse.col = t_keys[t_kpos++];
+            mouse.wheel = mouse.event == M_WHEEL ? t_keys[t_kpos++] : 0;
+            if (mouse.event == M_PRESS)
+                mouse.event = mouse_press(mouse.row, mouse.col);
         }
         return k;
     }
