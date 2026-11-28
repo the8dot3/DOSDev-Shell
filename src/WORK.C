@@ -271,8 +271,9 @@ static void move_report(int st, const OpsResult *res, const unsigned char *state
             addl(s, sizeof s, t);
         }
     if (res->gone)
-        addf(s, sizeof s, "%d %s no longer where %s, and DS can't find a copy of it.", res->gone, res->gone == 1 ? "is" : "are",
-             res->gone == 1 ? "it was" : "they were");
+        addf(s, sizeof s, res->gone == 1 ? "%d is no longer where it was, and DS can't find a copy of it.%s%s"
+                                         : "%d are no longer where they were, and DS can't find a copy of them.%s%s",
+             res->gone, "", "");
     for (i = 0; i < ncarry; i++)
         if (state[i] == OS_COPIED || state[i] == OS_PART || state[i] == OS_NOTCOPIED || state[i] == OS_UNREACHED) {
             const char *nm = base_name(carry[i]);

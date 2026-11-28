@@ -2982,6 +2982,16 @@ static void spoil_copy(void)
     unlink(at("C/OPSC/ONE.TXT"));
 }
 
+/* Before a move's originals are removed: both originals and both
+ * copies gone, so DS can find neither. */
+static void lose_all(void)
+{
+    unlink(at("D/OPS/A/ONE.TXT"));
+    unlink(at("D/OPS/A/TWO.TXT"));
+    unlink(at("C/OPSC/ONE.TXT"));
+    unlink(at("C/OPSC/TWO.TXT"));
+}
+
 static void test_work_kept(void)
 {
     char longname[260], rel[300];
@@ -3018,6 +3028,16 @@ static void test_work_kept(void)
           "a copy DS found gone is named as perhaps not complete, never \"copied whole\"");
     CHECK(holds("D/OPS/A/ONE.TXT", "hello") && holds("D/OPS/A/TWO.TXT", "second") && !there("C/OPSC/ONE.TXT")
           && holds("C/OPSC/TWO.TXT", "second"), "...as the files are");
+    panel_drop();
+
+    /* two gone, neither original nor copy found: "of them", not "of it" */
+    make_ops();
+    reset();
+    ops_test_before_removal = lose_all;
+    start_in("D/OPS/A", "<Down><Space><Space><Ctrl-X><Alt-G>gC:\\OPSC\n<Ctrl-V><Snap>\n<Alt-X>");
+    ops_test_before_removal = NULL;
+    CHECK(snap_has("2 are no longer where they were, and DS can't find") && snap_has("a copy of them.") && !snap_has("of it."),
+          "two that DS can't find anywhere: \"a copy of them\"");
     panel_drop();
 
     /* an original left under a temporary name */
