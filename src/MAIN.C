@@ -9,6 +9,16 @@
 
 int running;
 
+/* What DS changed on the display, put back: the character shapes, the
+ * colours DS found, then DOS's screen. When DS ends, when memory runs
+ * out, and on a crash. */
+static void restore_screen(void)
+{
+    plat_shapes_done();
+    theme_done();
+    plat_done();
+}
+
 /* ---- memory and names ------------------------------------------------------------- */
 
 /* Out of memory: put the screen and colours back, say so, and end. */
@@ -17,9 +27,7 @@ static void out_of_memory(void)
     static int busy;
     if (!busy) {
         busy = 1;
-        plat_shapes_done();
-        theme_done();
-        plat_done();
+        restore_screen();
     }
     fputs("DS: out of memory\n", stderr);
     exit(3);
@@ -339,9 +347,7 @@ static void crashed(int sig)
     signal(sig, SIG_DFL);
     if (!busy) {
         busy = 1;
-        plat_shapes_done();
-        theme_done();
-        plat_done();
+        restore_screen();
     }
     raise(sig);
 }
@@ -372,9 +378,7 @@ int ds_main(int argc, char **argv)
     running = 1;
     while (running)
         ds_step();
-    plat_shapes_done();
-    theme_done();
-    plat_done();
+    restore_screen();
     for (i = 0; i < NCRASH; i++)          /* DOS's screen is back: a crash now is an ordinary one */
         signal(crash_signals[i], was[i] == SIG_ERR ? SIG_DFL : was[i]);
     return 0;
