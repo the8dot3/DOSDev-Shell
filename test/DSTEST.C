@@ -27,6 +27,11 @@ extern char fs_test_root[DS_PATH], t_dir_fail[DS_PATH];
 extern int t_dir_reads;
 extern int t_file_opens, t_file_reads;
 extern long t_file_bytes;
+typedef struct { char cmd[256], dir[DS_PATH]; int flags; } TRun;
+extern TRun t_runs[16];
+extern int t_nruns, t_run_status, t_chdirs;
+extern char t_chdir_last[DS_PATH], t_path[1024];
+extern void (*t_run_hook)(const char *cmd);
 
 /* The script's own keys, which DS never sees (HOSTPLAT.C). */
 #define T_SNAP 0x10000
@@ -730,7 +735,7 @@ static void test_moving(void)
     start_in("D/PROJ", "<Bksp><Left><Bksp><Alt-X>");
     CHECK(col_of(1, " D:\\ ") == 17 && !strcmp(sel_name(), "PROJ"), "at a root, Left and Backspace stay");
     reset();
-    start_in("D/PROJ", "<End><Right>\n<Alt-X>");
+    start_in("D/PROJ", "<End><Right>\n<Esc><Alt-X>");     /* Enter: DE isn't on the PATH, a message */
     CHECK(screen_has(1, " D:\\PROJ ") && !strcmp(sel_name(), "README.TXT"), "Right and Enter on a file don't leave the folder");
 
     reset();
@@ -1028,7 +1033,9 @@ static void test_preview_limits(void)
     t_file_opens = 0;
     start_in("D/BIG", "<Alt-X>");
     opens = t_file_opens;
-    CHECK(t_file_reads == 1 && opens == 5, "DS in BIG reads the file selected, and looks once in each folder on the left for project.ini");
+    /* four folders on the left, and BIG and D:\ for the project F9 would build */
+    CHECK(t_file_reads == 1 && opens == 4 + 2 + 1,
+          "DS in BIG reads the file selected, and looks once in each folder on the left, and at and above BIG, for project.ini");
     reset();
     strcpy(script, "");
     for (i = 0; i < 30; i++)
@@ -1038,8 +1045,9 @@ static void test_preview_limits(void)
     t_file_opens = 0;
     start_in("D/BIG", script);
     /* F0000.TXT is still kept from the last start; the four folders on
-     * the left are looked at again, as the lists are read again */
-    CHECK(!strcmp(sel_name(), "F0030.TXT") && t_file_reads == 30 && t_file_opens == 4 + 30,
+     * the left, and BIG and D:\, are looked at again, as the lists are
+     * read again */
+    CHECK(!strcmp(sel_name(), "F0030.TXT") && t_file_reads == 30 && t_file_opens == 4 + 2 + 30,
           "holding Down across 30 files reads each newly selected file once, and nothing else");
     reset();
     t_file_reads = 0;
@@ -1123,6 +1131,214 @@ static void test_preview_folders(void)
           "...then its entries");
 }
 
+
+/* ---- Task 4: opening things ------------------------------------------------------- */
+/* More of the tree, made for these tests:
+ *   C/DOSDEV/DE.EXE    DE, on the PATH (t_path) when a test wants it
+ *   D/RUNS/            not a project: BUILD.BAT, DATA.BIN, GONE.TXT,
+ *                      MAIN.C, MAIN.EXE, My notes.txt, a name of 123
+ *                      characters (Q...) and one of 128 (Z...)
+ *   D/BATP/            a project built on Linux, with a BUILD.BAT; SRC/
+ *   D/DOSP/            a project built in DOS with wmake (and a BUILD.BAT); SRC/
+ *   D/NOBP/            a project built on Linux, without a BUILD.BAT */
+static char name_q[200], name_z[200];
+
+static void make_runs(void)
+{
+    static const char *const dirs[] = { "C/DOSDEV", "D/RUNS", "D/BATP", "D/BATP/SRC", "D/DOSP", "D/DOSP/SRC", "D/NOBP" };
+    char p[300];
+    int i;
+    for (i = 0; i < (int)(sizeof dirs / sizeof dirs[0]); i++)
+        mkdir(at(dirs[i]), 0755);
+    make_file("C/DOSDEV/DE.EXE", 100, 0);
+    make_text("D/RUNS/BUILD.BAT", "@ECHO OFF\r\nECHO hello\r\n", 0, 0);
+    make_file("D/RUNS/DATA.BIN", 3, 0);
+    make_file("D/RUNS/GONE.TXT", 1, 0);
+    make_text("D/RUNS/MAIN.C", "int x;\n", 0, 0);
+    make_file("D/RUNS/MAIN.EXE", 2000, 0);
+    make_file("D/RUNS/My notes.txt", 5, 0);
+    memset(name_q, 'Q', 119);
+    strcpy(name_q + 119, ".TXT");
+    memset(name_z, 'Z', 124);
+    strcpy(name_z + 124, ".TXT");
+    snprintf(p, sizeof p, "D/RUNS/%s", name_q);
+    make_file(p, 1, 0);
+    snprintf(p, sizeof p, "D/RUNS/%s", name_z);
+    make_file(p, 1, 0);
+    make_text("D/BATP/project.ini", "[project]\nname = Batch built\nbuild_on = linux\nbuild = make\n", 0, 0);
+    make_text("D/BATP/BUILD.BAT", "@ECHO OFF\r\n", 0, 0);
+    make_text("D/BATP/SRC/X.C", "int x;\n", 0, 0);
+    make_text("D/DOSP/project.ini", "[project]\nname = DOS built\nbuild_on = dos\nbuild = wmake\n", 0, 0);
+    make_text("D/DOSP/BUILD.BAT", "@ECHO OFF\r\n", 0, 0);
+    make_text("D/DOSP/SRC/X.C", "int x;\n", 0, 0);
+    make_text("D/NOBP/project.ini", "[project]\nbuild_on = linux\nbuild = make\n", 0, 0);
+}
+
+static void run_reset(void)
+{
+    reset();
+    t_nruns = t_run_status = t_chdirs = 0;
+    t_chdir_last[0] = 0;
+    t_run_hook = NULL;
+    strcpy(t_path, "C:\\DOS;C:\\DOSDEV");
+}
+
+/* Was run i this command, with these flags, in this folder? */
+static int ran(int i, const char *cmd, int flags, const char *in)
+{
+    return i < t_nruns && !strcmp(t_runs[i].cmd, cmd) && t_runs[i].flags == flags && !strcmp(t_runs[i].dir, in);
+}
+
+static void hook_delete(const char *cmd)
+{
+    (void)cmd;
+    unlink(at("D/RUNS/GONE.TXT"));
+}
+
+static void hook_50_rows(const char *cmd)
+{
+    (void)cmd;
+    t_rows = 50;
+}
+
+static void test_ask(void)
+{
+    int r, a, b, n, i, left_edge, right_edge;
+    puts("A question with buttons");
+    reset();
+    scr_init();
+    theme_set(0);
+    keys("e");
+    CHECK(ui_ask("Batch file", "Run it?", "~R~un|~E~dit|Cancel") == 1, "a button's hot letter chooses it");
+    keys("<Right><Right>\n");
+    CHECK(ui_ask("Batch file", "Run it?", "~R~un|~E~dit|Cancel") == 2, "Right moves to the next button; Enter takes it");
+    keys("<Esc>");
+    CHECK(ui_ask("Batch file", "Run it?", "~R~un|~E~dit|Cancel") == -1, "Esc answers -1");
+    keys("");
+    ui_ask("Wide", "Three wide buttons.", "~A~lpha button one|~B~ravo button two|~C~harlie button three");
+    r = screen_find(" Alpha button one ");
+    a = r > 0 ? col_of(r, " Alpha button one ") : -1;
+    b = r > 0 ? col_of(r, " Charlie button three ") : -1;
+    left_edge = right_edge = -1;
+    for (i = 0, n = 0; r > 0 && i < 80; i++)
+        if (char_at(r, i) == CH_VV) {
+            n++;
+            if (left_edge < 0)
+                left_edge = i;
+            right_edge = i;
+        }
+    CHECK(r > 0 && a > 0 && b > a && n == 2 && left_edge < a && right_edge > b + 21,
+          "three wide buttons fit inside the box, the frame on both sides of the row");
+    CHECK(r > 0 && left_edge < a - 1 && right_edge > b + 22 && (a - left_edge) - (right_edge - (b + 21)) <= 1
+          && (a - left_edge) - (right_edge - (b + 21)) >= -1, "...with the row in the middle");
+    t_nkeys = t_kpos = t_extra = 0;
+}
+
+static void test_open(void)
+{
+    puts("Enter and F4 open things");
+    run_reset();
+    start_in("D/RUNS", "ma\n<Alt-X>");
+    CHECK(t_nruns == 1 && ran(0, "DE MAIN.C", 0, "D:\\RUNS"), "Enter on MAIN.C: DE MAIN.C, no pause, after going to its folder");
+    run_reset();
+    start_in("D/RUNS", "my\n<Alt-X>");
+    CHECK(t_nruns == 1 && ran(0, "DE \"My notes.txt\"", 0, "D:\\RUNS"), "...a name with a space is passed in double quotes");
+    run_reset();
+    strcpy(t_path, "C:\\DOS");
+    start_in("D/RUNS", "ma\n<Snap>\n<Alt-X>");
+    CHECK(t_nruns == 0 && snap_has("DE isn't on the PATH, so there is nothing to open") && snap_has("this with."),
+          "no DE on the PATH: a message, and nothing is run");
+    run_reset();
+    start_in("D/RUNS", "main.e\n<Alt-X>");
+    CHECK(t_nruns == 1 && ran(0, "MAIN.EXE", PR_PAUSE, "D:\\RUNS"), "Enter on MAIN.EXE runs it, with a pause after");
+    run_reset();
+    start_in("D/RUNS", "bu\n<Snap>r<Alt-X>");
+    CHECK(snap_has(" Batch file ") && snap_has(" Run ") && snap_has(" Edit ") && snap_has(" Cancel "),
+          "Enter on BUILD.BAT asks: Run, Edit or Cancel");
+    CHECK(t_nruns == 1 && ran(0, "BUILD.BAT", PR_PAUSE, "D:\\RUNS"), "...R runs it, with a pause after");
+    run_reset();
+    start_in("D/RUNS", "bu\ne<Alt-X>");
+    CHECK(t_nruns == 1 && ran(0, "DE BUILD.BAT", 0, "D:\\RUNS"), "...E opens it in DE");
+    run_reset();
+    start_in("D/RUNS", "bu\n<Esc><Alt-X>");
+    CHECK(t_nruns == 0, "...Esc does nothing");
+    run_reset();
+    start_in("D/RUNS", "da\n<Snap>\n<Alt-X>");
+    CHECK(t_nruns == 0 && snap_has("DATA.BIN") && snap_has("File, 3 bytes") && snap_has("F4 opens it in DE"),
+          "Enter on a file of no known kind: its kind and size, and that F4 opens it in DE");
+    run_reset();
+    start_in("D/RUNS", "da<F4><Alt-X>");
+    CHECK(t_nruns == 1 && ran(0, "DE DATA.BIN", 0, "D:\\RUNS"), "F4 opens any file in DE");
+    run_reset();
+    start_in("D/RUNS", "main.e<F4><Alt-X>");
+    CHECK(t_nruns == 1 && ran(0, "DE MAIN.EXE", 0, "D:\\RUNS"), "...a program too");
+    run_reset();
+    start_in("D", "bat<F4><Snap>\n<Alt-X>");
+    CHECK(t_nruns == 0 && snap_has("BATP is a folder."), "F4 on a folder: a message, nothing run");
+    run_reset();
+    start_in("D", "bat\n<Alt-X>");
+    CHECK(t_nruns == 0 && screen_has(1, " D:\\BATP "), "Enter on a folder still goes in");
+    run_reset();
+    start_in("D/RUNS", "q\n<Alt-X>");
+    CHECK(t_nruns == 1 && strlen(t_runs[0].cmd) == CMD_MAX && !strncmp(t_runs[0].cmd, "DE QQQ", 6),
+          "a command of 126 characters is run");
+    run_reset();
+    start_in("D/RUNS", "z\n<Snap>\n<Alt-X>");
+    CHECK(t_nruns == 0 && snap_has("too long"), "...one of 131 is not: a message instead of a command cut short");
+    CHECK(!strcmp(t_chdir_last, "D:\\RUNS"), "Alt+X leaves DOS in the shown folder");
+    run_reset();
+    start_in("D/RUNS", "<Left><Alt-X>");
+    CHECK(t_nruns == 0 && !strcmp(t_chdir_last, "D:\\"), "...wherever DS went to");
+    run_reset();
+    t_run_status = -1;
+    start_in("D/RUNS", "main.e\n<Snap>\n<Alt-X>");
+    CHECK(t_nruns == 1 && snap_has("MAIN.EXE couldn't be run."), "a program that can't be started: a message");
+}
+
+static void test_after_run(void)
+{
+    int i, gone = 1;
+    puts("After a program");
+    run_reset();
+    t_run_hook = hook_delete;
+    start_in("D/RUNS", "main.e\n<Alt-X>");
+    for (i = 0; i < mid.n; i++)
+        if (!strcmp(mid.e[i].name, "GONE.TXT"))
+            gone = 0;
+    CHECK(t_nruns == 1 && gone && mid_row("GONE.TXT") < 0, "a file the program deleted is gone from the list");
+    CHECK(!strcmp(sel_name(), "MAIN.EXE"), "...and the selection stays on the same name");
+    run_reset();
+    t_run_hook = hook_50_rows;
+    start_in("D/RUNS", "main.e\n<Alt-X>");
+    CHECK(SR == 50 && screen_has(49, "F1 Help") && screen_has(48, "folders,") && char_at(47, 16) == CH_BL,
+          "a program that leaves 50 rows: DS reads the size again and draws on all of them");
+    t_rows = 25;
+}
+
+static void test_build(void)
+{
+    puts("F9 builds the project");
+    run_reset();
+    start_in("D/BATP/SRC", "<F9><Alt-X>");
+    CHECK(t_nruns == 1 && ran(0, "BUILD.BAT", PR_PAUSE, "D:\\BATP"),
+          "in a project's folder, built on Linux: its BUILD.BAT, run in the project's folder, with a pause");
+    CHECK(screen_has(24, "F9 Build") && screen_has(24, "F4 Edit") && screen_has(24, "Enter Open"),
+          "...and the key row has F9 Build, as well as F4 Edit and Enter Open");
+    run_reset();
+    start_in("D/DOSP/SRC", "<F9><Alt-X>");
+    CHECK(t_nruns == 1 && ran(0, "wmake", PR_PAUSE, "D:\\DOSP"), "build_on = dos and build = wmake: wmake");
+    run_reset();
+    start_in("D", "dos<F9><Alt-X>");
+    CHECK(t_nruns == 1 && ran(0, "wmake", PR_PAUSE, "D:\\DOSP"), "a project folder selected: that project");
+    run_reset();
+    start_in("D/RUNS", "<F9><Snap>\n<Alt-X>");
+    CHECK(t_nruns == 0 && snap_has("This isn't inside a DOSDev project."), "outside a project: a message");
+    CHECK(!screen_has(24, "F9") && screen_has(24, "F4 Edit"), "...and no F9 on the key row");
+    run_reset();
+    start_in("D/NOBP", "<F9><Snap>\n<Alt-X>");
+    CHECK(t_nruns == 0 && snap_has("BUILD.BAT"), "a project with no DOS build and no BUILD.BAT: a message");
+}
+
 int main(int argc, char **argv)
 {
     t_rows = 25;
@@ -1149,6 +1365,11 @@ int main(int argc, char **argv)
     test_preview_limits();
     test_preview_facts();
     test_preview_folders();
+    make_runs();
+    test_ask();
+    test_open();
+    test_after_run();
+    test_build();
     printf("\n%d passed, %d failed\n", passes, fails);
     return fails != 0;
 }

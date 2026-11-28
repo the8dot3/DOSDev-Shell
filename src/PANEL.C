@@ -14,6 +14,7 @@
 #include "DS.H"
 
 List mid, left;
+int panel_gen;
 
 static int nfolders, nfiles;           /* in mid, counted when it is read */
 
@@ -143,6 +144,7 @@ int panel_go(const char *dir)
         select_name(&left, base_name(d));
     }
     nfind = 0;
+    panel_gen++;
     return 0;
 }
 

@@ -14,8 +14,17 @@ its syntax colours), the entries of a folder, what a DOSDev project's
 The status row says what the selected entry is, its size, and what Enter
 will do with it. The arrow keys, PgUp, PgDn, Home and End move; Right or
 Enter goes into a folder, Left or Backspace goes up; typing a name's
-first letters finds it; F2 picks a drive. Enter does not open files yet.
-Alt+X ends DS. The menus are drawn but do not open yet.
+first letters finds it; F2 picks a drive.
+
+Enter on a file opens it: a source or text file in DE, the DOSDev Editor;
+a program (`.EXE`, `.COM`) runs, and its output stays on the screen until a
+key; a batch file asks whether to run it or edit it. For any other file,
+Enter says what it is. F4 opens any file in DE. F9 builds the DOSDev
+project you are in: with the `build` command from `project.ini` when its
+`build_on` is `dos`, else with the project's `BUILD.BAT`. Each runs in the
+shown folder (F9: the project's), and the folder is read again after.
+Alt+X ends DS and leaves DOS in the folder DS showed. The menus are drawn
+but do not open yet.
 
 ## Building
 

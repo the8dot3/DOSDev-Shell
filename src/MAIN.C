@@ -72,19 +72,30 @@ void commas(long v, char *out)
 
 void ds_paint(void)
 {
+    char p[DS_PATH];
     ui_bar();
     fill(DESK_TOP, 0, DESK_ROWS, SC, ' ', attr[A_TEXT]);
     panel_draw();
     panel_status();
-    ui_keys("F1 Help|Enter Open|F2 Drives|Alt-X Exit");
+    ui_keys(open_project(p) ? "F1 Help|Enter Open|F2 Drives|F4 Edit|F9 Build|Alt-X Exit"
+                            : "F1 Help|Enter Open|F2 Drives|F4 Edit|Alt-X Exit");
 }
 
+/* The columns take the keys they move by (and Enter on a folder); the
+ * rest are DS's. */
 void ds_key(int k)
 {
-    if (k == (KM_ALT | 'X'))
+    if (k == (KM_ALT | 'X')) {
+        open_leave();
         running = 0;
-    else
-        panel_key(k);
+    } else if (!panel_key(k)) {
+        if (k == DK_ENTER)
+            open_enter();
+        else if (k == DK_F4)
+            open_edit();
+        else if (k == DK_F9)
+            open_build();
+    }
 }
 
 /* DS starts in the current folder; if that can't be read, at its

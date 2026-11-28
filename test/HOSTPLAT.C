@@ -209,3 +209,63 @@ FILE *t_fopen(const char *path)
         return NULL;
     return fopen(p, "rb");
 }
+
+/* ---- running programs ------------------------------------------------------------ */
+/* Nothing runs: each command is kept in t_runs, with its flags and the
+ * folder the last plat_chdir went to, for the tests to read. A test can
+ * have something happen while it "runs" (t_run_hook: delete a file, change
+ * the screen's size), and can say what it returns. */
+typedef struct { char cmd[256], dir[DS_PATH]; int flags; } TRun;
+TRun t_runs[16];
+int t_nruns, t_run_status, t_chdirs;
+char t_chdir_last[DS_PATH];
+void (*t_run_hook)(const char *cmd);
+char t_path[1024];                     /* DOS's PATH, as DS paths: "C:\DOSDEV;D:\TOOLS" */
+
+int plat_run(const char *cmd, int flags)
+{
+    if (t_nruns < 16) {
+        snprintf(t_runs[t_nruns].cmd, sizeof t_runs[t_nruns].cmd, "%s", cmd);
+        snprintf(t_runs[t_nruns].dir, sizeof t_runs[t_nruns].dir, "%s", t_chdir_last);
+        t_runs[t_nruns].flags = flags;
+    }
+    t_nruns++;
+    if (t_run_hook)
+        t_run_hook(cmd);
+    return t_run_status;
+}
+
+/* The host's own folder goes there too, so plat_cwd agrees. */
+int plat_chdir(const char *path)
+{
+    char p[DS_PATH + 64];
+    t_chdirs++;
+    snprintf(t_chdir_last, sizeof t_chdir_last, "%s", path);
+    if (host_path(path, p, sizeof p) || chdir(p))
+        return -1;
+    return 0;
+}
+
+int plat_which(const char *program, char *out)
+{
+    static const char *const exts[] = { ".COM", ".EXE", ".BAT" };
+    const char *s = t_path;
+    while (*s) {
+        const char *end = strchr(s, ';');
+        int n = end ? (int)(end - s) : (int)strlen(s), i;
+        for (i = 0; i < 3 && n > 0 && n < DS_PATH - 20; i++) {
+            char d[DS_PATH], name[DS_PATH], p[DS_PATH], h[DS_PATH + 64];
+            struct stat st;
+            snprintf(d, sizeof d, "%.*s", n, s);
+            snprintf(name, sizeof name, "%.200s%s", program, exts[i]);
+            fs_join(d, name, p);
+            if (!host_path(p, h, sizeof h) && !stat(h, &st) && S_ISREG(st.st_mode)) {
+                snprintf(out, DS_PATH, "%s", p);
+                return 1;
+            }
+        }
+        s += end ? n + 1 : n;
+    }
+    out[0] = 0;
+    return 0;
+}

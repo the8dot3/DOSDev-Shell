@@ -24,6 +24,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 #include <sys/exceptn.h>
 /* <dir.h> names DOS's attribute bits FA_..., the names DS gives its own
  * (DS.H); its are put away here, and DOS_... below stand for them. */
@@ -43,6 +44,7 @@ static int user_rows, user_cols, user_ok;
 static unsigned short *shown;          /* what's on the screen now */
 static int rows, cols, srow, scol, shape = -1, has_mouse, buttons, mrow = -1, mcol = -1;
 static int crow = -1, ccol = -1;
+static int mode;                       /* the BIOS video mode DS found, and keeps */
 
 /* The BIOS data area, at segment 40h. */
 #define BIOS_SHIFT    0x417            /* Shift, Ctrl, Alt ... */
@@ -236,8 +238,8 @@ static void crit_install(void)
         crit_on = 1;
 }
 
-/* DOS's own handler back: when DS ends, and (from a later task) before it
- * starts a program, which should see DOS's usual question. */
+/* DOS's own handler back: when DS ends, and while a program DS starts
+ * runs, which should see DOS's usual question. */
 static void crit_remove(void)
 {
     if (crit_on) {
@@ -250,6 +252,7 @@ int plat_init(void)
 {
     if (ScreenRows() < 25 || ScreenCols() < 80)
         return 1;
+    mode = _farpeekb(_dos_ds, BIOS_MODE);
     keep_user_screen();
     crit_install();
     __djgpp_set_ctrl_c(0);             /* Ctrl+C is a key (Copy), and Ctrl+Break */
@@ -468,6 +471,106 @@ int plat_key(void)
         }
         __dpmi_yield();                /* let DOSBox-X rest while nothing happens */
     }
+}
+
+/* ---- running programs ----------------------------------------------------------- */
+
+/* A key, after the ones typed while the program ran (they were for it). */
+static void wait_key(void)
+{
+    __dpmi_regs r;
+    while (key_waiting()) {
+        memset(&r, 0, sizeof r);
+        r.h.ah = 0x10;
+        bios(0x16, &r);
+    }
+    memset(&r, 0, sizeof r);
+    r.h.ah = 0x10;
+    bios(0x16, &r);
+}
+
+/* Leave DS's screen to a program: the screen as DOS had it, with DOS's
+ * colours, cursor and blinking, no mouse pointer, and DOS's own
+ * critical-error handler. (Character shapes and the number of lines go
+ * back here too, once DS changes them.) */
+static void leave_screen(void)
+{
+    crit_remove();
+    give_screen();
+}
+
+/* Back from a program: DS's text mode if the program changed it, the
+ * screen's size read again, DS's colours, mouse and handler. take_screen
+ * forgets what was shown, so the next show writes every cell. */
+static void come_back(void)
+{
+    if (_farpeekb(_dos_ds, BIOS_MODE) != mode) {
+        __dpmi_regs r;
+        memset(&r, 0, sizeof r);
+        r.h.al = (unsigned char)mode;  /* AH = 0: set the mode */
+        bios(0x10, &r);
+    }
+    take_screen();
+    crit_install();
+}
+
+int plat_run(const char *cmd, int flags)
+{
+    int st;
+    if (strlen(cmd) > CMD_MAX)
+        return -1;
+    leave_screen();
+    fflush(stdout);
+    st = system(cmd);
+    keep_user_screen();                /* what DOS shows when DS ends: the program's last screen */
+    if (flags & PR_PAUSE) {
+        fputs("\r\nPress a key to go back to DS.", stdout);
+        fflush(stdout);
+        wait_key();
+    }
+    come_back();
+    return st;
+}
+
+/* The drive is made current first (setdisk), then the folder on it. */
+int plat_chdir(const char *path)
+{
+    int d;
+    if (!isalpha((unsigned char)path[0]) || path[1] != ':')
+        return -1;
+    d = toupper((unsigned char)path[0]) - 'A';
+    setdisk(d);
+    if (getdisk() != d)
+        return -1;
+    return chdir(path) ? -1 : 0;
+}
+
+int plat_which(const char *program, char *out)
+{
+    static const char *const exts[] = { ".COM", ".EXE", ".BAT" };
+    const char *s = getenv("PATH");
+    char d[DS_PATH], name[DS_PATH], p[DS_PATH];
+    int i;
+    out[0] = 0;
+    if (!s)
+        return 0;
+    while (*s) {
+        const char *end = strchr(s, ';');
+        int n = end ? (int)(end - s) : (int)strlen(s);
+        if (n > 0 && n < DS_PATH - 20) {
+            snprintf(d, sizeof d, "%.*s", n, s);
+            for (i = 0; i < 3; i++) {
+                snprintf(name, sizeof name, "%.200s%s", program, exts[i]);
+                fs_join(d, name, p);
+                if (!access(p, F_OK)) {
+                    snprintf(out, DS_PATH, "%s", p);
+                    return 1;
+                }
+            }
+        }
+        s += end ? n + 1 : n;
+    }
+    return 0;
 }
 
 /* ---- folders and drives ---------------------------------------------------------- */

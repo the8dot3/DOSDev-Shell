@@ -124,15 +124,15 @@ static int box_run(const char *title, const char *msgtext, const char *const *bu
     for (i = 0; i < n; i++)
         if ((int)strlen(lines[i]) + 6 > w)
             w = (int)strlen(lines[i]) + 6;
-    for (i = 0; i < nb; i++)
-        bw += hotlen(buttons[i]) + 4;
+    for (i = 0; i < nb; i++)            /* each " label " in its own spaces, 2 between */
+        bw += hotlen(buttons[i]) + 4 + (i ? 2 : 0);
     if (bw + 4 > w)
         w = bw + 4;
     h = n + 6;
     r = (SR - h) / 2;
     c = (SC - w) / 2;
     for (;;) {
-        int x = c + (w - bw) / 2 + 1;
+        int x = c + (w - bw) / 2;
         ds_paint();
         frame(r, c, h, w, title);
         for (i = 0; i < n; i++)
@@ -171,6 +171,23 @@ int ui_message(const char *title, const char *msgtext)
 {
     static const char *const ok[] = { "   OK   " };
     return box_run(title, msgtext, ok, 1);
+}
+
+int ui_ask(const char *title, const char *msgtext, const char *buttons)
+{
+    char names[8][32];
+    const char *v[8];
+    const char *s = buttons;
+    int n = 0;
+    while (*s && n < 8) {
+        const char *end = strchr(s, '|');
+        int len = end ? (int)(end - s) : (int)strlen(s);
+        snprintf(names[n], sizeof names[n], "%.*s", len < 31 ? len : 31, s);
+        v[n] = names[n];
+        n++;
+        s += end ? len + 1 : len;
+    }
+    return n ? box_run(title, msgtext, v, n) : -1;
 }
 
 /* ---- a short list ---------------------------------------------------------------- */

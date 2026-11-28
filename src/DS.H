@@ -83,6 +83,22 @@ int  plat_drives(char *letters);            /* as fs_drives */
 void plat_cwd(char *out);                   /* the current folder, as a path */
 void plat_drive_dir(int letter, char *out); /* that drive's current folder, "C:\DOS" */
 
+/* ---- running programs: the platform ------------------------------------------ */
+/* plat_run gives the program the screen as DOS had it: DOS's colours,
+ * cursor and critical-error handler. After it, DS's are set again, and
+ * plat_rows and plat_cols may differ, so DS reads them again and draws
+ * everything. With PR_PAUSE, the program's output stays on the screen,
+ * under "Press a key to go back to DS.", until a key. Returns the
+ * program's exit status, or -1 if it couldn't be run. A command must be
+ * shorter than 127 characters, as DOS takes no more. */
+enum { PR_PAUSE = 1 };
+#define CMD_MAX 126
+int  plat_run(const char *cmd, int flags);
+int  plat_chdir(const char *path);          /* DOS's current drive and folder; 0, or -1 */
+/* 1 if a .COM, .EXE or .BAT of that name is in a folder on the PATH, and
+ * its path in out (DS_PATH long); else 0. */
+int  plat_which(const char *program, char *out);
+
 /* ---- memory and names: MAIN.C -------------------------------------------- */
 void *xrealloc(void *p, size_t n);     /* never NULL: out of memory ends DS */
 char *xstrdup(const char *s);
@@ -176,6 +192,10 @@ int  ui_message(const char *title, const char *text);
  * Enter takes the one lit, or a key takes the item starting with its
  * letter: returns its number, or -1 for Esc. */
 int  ui_list(const char *title, const char *const *items, int n, int sel, int r, int c);
+/* A question in a box, with buttons such as "~R~un|~E~dit|Cancel" (at most
+ * 8; ~X~ marks a hot key): returns the number of the one chosen, or -1
+ * for Esc. */
+int  ui_ask(const char *title, const char *text, const char *buttons);
 
 /* ---- what a file is: KIND.C ------------------------------------------------- */
 /* A kind comes from the name alone, but for K_PROJECT: a folder that
@@ -206,12 +226,27 @@ int  panel_key(int k);                      /* 1 if it used the key */
 const Entry *panel_sel(void);               /* NULL in an empty folder */
 int  panel_sel_kind(void);                  /* its K_ kind; -1 in an empty folder */
 void panel_reread(void);                    /* keeps the selection by name when it can */
+extern int panel_gen;                       /* goes up each time a folder is read into the lists */
 
 /* ---- the right column's inside: PREVIEW.C ------------------------------------ */
 /* Draws a preview of the selected entry into rows r to r + h - 1,
  * columns c to c + w - 1. A file or folder is read when the selection
  * changes to it, not on each draw. */
 void preview_draw(int r, int c, int h, int w);
+
+/* ---- opening things: OPEN.C ------------------------------------------------- */
+/* Enter on a file opens it as its kind says (KIND.C): DE edits, a program
+ * runs, a batch file asks which. F4 opens any file in DE; F9 builds the
+ * project. Each goes to the shown folder (DOS's current folder) first, and
+ * reads it again after. */
+void open_enter(void);
+void open_edit(void);                       /* F4 */
+void open_build(void);                      /* F9 */
+void open_leave(void);                      /* Alt+X: DOS is left in the shown folder */
+/* The project F9 builds: the selected project folder, else the nearest
+ * folder at or above the shown one that holds project.ini. 1 and its path
+ * in out (DS_PATH long), or 0. */
+int  open_project(char *out);
 
 /* ---- starting and the main loop: MAIN.C ------------------------------------- */
 extern int running;                /* the main loop goes on while this is set */
