@@ -969,16 +969,20 @@ static void test_kinds(void)
         { "D:\\PROJ", "notes.doc", 0, K_OTHER, "File", "" },
         { "D:\\PROJ", "README.OLD", 0, K_OTHER, "File", "" },
         { "D:\\PROJ", "C", 0, K_OTHER, "File", "" },
+        { "D:\\PROJ", "a. c", 0, K_OTHER, "File", "" },     /* an extension with a space is none of DS's */
+        { "D:\\PROJ", "x.C H", 0, K_OTHER, "File", "" },
         { "D:\\PROJ", "LIBS", FA_DIR, K_FOLDER, "Folder", "Enter goes in" },
         { "D:\\PROJ", "src.c", FA_DIR, K_FOLDER, "Folder", "Enter goes in" },
         { "D:\\", "WIRE", FA_DIR, K_PROJECT, "DOSDev project", "Enter goes in" },
         { "", "C:", FA_DIR, K_DRIVE, "Drive", "Enter goes in" },
     };
-    static const int enter[K_COUNT] = { E_ENTER, E_ENTER, E_EDIT, E_EDIT, E_RUN, E_ASK, E_SHOW, E_ENTER };
+    /* one for each kind: a kind added to KIND.C fails the check below until it is added here */
+    static const int enter[] = { E_ENTER, E_ENTER, E_EDIT, E_EDIT, E_RUN, E_ASK, E_SHOW, E_ENTER };
     int i, ok;
     char what[200];
     puts("What a file is");
     reset();
+    CHECK(sizeof enter / sizeof enter[0] == K_COUNT, "the test knows what Enter does for every kind (K_COUNT of them)");
     for (i = 0; i < (int)(sizeof v / sizeof v[0]); i++) {
         Entry e;
         int k;
@@ -989,7 +993,7 @@ static void test_kinds(void)
         snprintf(what, sizeof what, "%s: \"%s\", \"%s\"", v[i].name, v[i].kname, v[i].enter);
         CHECK(k == v[i].kind && !strcmp(kind_name(k, e.name), v[i].kname) && !strcmp(kind_enter_text(k), v[i].enter), what);
     }
-    for (i = 0, ok = 1; i < K_COUNT; i++)
+    for (i = 0, ok = 1; i < K_COUNT && i < (int)(sizeof enter / sizeof enter[0]); i++)
         if (kind_enter(i) != enter[i])
             ok = 0;
     CHECK(ok, "kind_enter: folders, projects and drives go in; source and text edit; programs run; batch files ask; others show");
