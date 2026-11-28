@@ -253,6 +253,15 @@ static const struct { const char *text; int key, when; } key_row[] = {
 #define NKEYROW ((int)(sizeof key_row / sizeof key_row[0]))
 static int key_shown[NKEYROW], nkey_shown;
 
+#ifdef DS_TEST
+/* For the tests: item i of the key row, or NULL past the last, so they
+ * check each item against the manual's keys table. */
+const char *t_key_row(int i)
+{
+    return i >= 0 && i < NKEYROW ? key_row[i].text : NULL;
+}
+#endif
+
 void ds_paint(void)
 {
     char p[DS_PATH], spec[200] = "";

@@ -36,6 +36,7 @@ extern int t_nruns, t_run_status, t_chdirs;
 extern char t_chdir_last[DS_PATH], t_path[1024];
 extern void (*t_run_hook)(const char *cmd);
 extern int (*t_command_hook)(int cmd);     /* MAIN.C, in the tests: sees each command first */
+extern const char *t_key_row(int i);       /* MAIN.C, in the tests: the key row's item i, or NULL */
 
 /* The manual as DS has it built in: the same file UI.C includes. */
 #include "MANUAL.H"
@@ -2210,8 +2211,7 @@ static int topic_line(const char *title)
 
 static void test_manual(void)
 {
-    static const char *const row_keys[] = { "F1", "Enter", "F2", "F4", "F9", "F10", "Alt+X" };
-    char line[300];
+    char line[300], key_name[32];
     FILE *f;
     int i, same = 1, wide = 0, t, ok, k;
     puts("The manual");
@@ -2247,24 +2247,25 @@ static void test_manual(void)
     start_in("D/PROJ", "<Alt-H>k<Snap><Esc><Esc><Alt-X>");
     CHECK(topic_line("The keys") > 0 && snap_has(" The keys "), "Help > The keys opens the manual at its keys");
 
+    /* every item the key row can show (MAIN.C's own table): its key, the
+     * part before the first space, has a line in the keys table */
     t = topic_line("The keys");
-    for (i = 0, ok = t > 0; ok && i < (int)(sizeof row_keys / sizeof row_keys[0]); i++) {
-        int j, found = 0, n = (int)strlen(row_keys[i]);
+    for (i = 0, ok = t > 0; ok && t_key_row(i); i++) {
+        int j, found = 0, n;
+        snprintf(key_name, sizeof key_name, "%s", t_key_row(i));
+        if (strchr(key_name, ' '))
+            *strchr(key_name, ' ') = 0;
+        n = (int)strlen(key_name);
         for (j = t + 2; MANUAL[j] && !(MANUAL[j + 1] && MANUAL[j + 1][0] == '-' && MANUAL[j][0]); j++)
-            if (!strncmp(MANUAL[j], "  ", 2) && !strncmp(MANUAL[j] + 2, row_keys[i], n)
+            if (!strncmp(MANUAL[j], "  ", 2) && !strncmp(MANUAL[j] + 2, key_name, n)
                 && (MANUAL[j][2 + n] == ' ' || MANUAL[j][2 + n] == ','))
                 found = 1;
         if (!found) {
-            printf("  (the keys table has no line for %s)\n", row_keys[i]);
+            printf("  (the keys table has no line for %s)\n", key_name);
             ok = 0;
         }
     }
-    reset();
-    start_in("D/BATP", "<Alt-X>");
-    for (i = 0; ok && i < (int)(sizeof row_keys / sizeof row_keys[0]); i++)
-        if (!screen_has(24, row_keys[i]))
-            ok = 0;
-    CHECK(ok, "the manual's keys table names every key the key row shows");
+    CHECK(ok && i >= 10, "the manual's keys table names every key the key row can show");
 }
 
 /* ---- Task 6: file work ------------------------------------------------------------ */
@@ -3828,6 +3829,20 @@ static void test_icons(void)
             if (t_shape_dots[(i + 1) * 16 + r] & 1)
                 ok = 0;                /* the right half's last column: the gap before the name */
     CHECK(ok, "...and each right half leaves its last column blank");
+    {
+        /* the same for the 8-row pictures, given at 50 lines; then DS as
+         * at first again, for the checks below */
+        look_reset();
+        start_in("D/LOOK", "<Alt-V>5<Alt-X>");
+        ok = t_shape_height == 8 && t_shape_n == 2 * K_COUNT;
+        for (i = 0; i < 2 * K_COUNT; i += 2)
+            for (r = 0; r < 8; r++)
+                if (t_shape_dots[(i + 1) * 8 + r] & 1)
+                    ok = 0;
+        CHECK(ok, "...in the 8-row pictures for 50 lines too");
+        look_reset();
+        start_in("D/LOOK", "<Alt-X>");
+    }
     CHECK(n >= 2 && !strcmp(got + n - 2, "SD"), "leaving DS puts the shapes back, then the screen");
     CHECK(!t_shapes_live, "...so none of DS's shapes are left");
     r = mid_row("SUB");
