@@ -12,8 +12,6 @@
 #include <string.h>
 #include "DS.H"
 
-#define INI_MAX 8192L                  /* the most of a project.ini read */
-
 /* A name as a command takes it: in double quotes if it holds a space. */
 static void quoted(const char *name, char *out, size_t n)
 {
@@ -128,42 +126,16 @@ void open_edit(void)
 
 /* ---- the project ---------------------------------------------------------------- */
 
-static char *trim(char *s)
-{
-    char *end;
-    while (*s == ' ' || *s == '\t')
-        s++;
-    end = s + strlen(s);
-    while (end > s && (end[-1] == ' ' || end[-1] == '\t' || end[-1] == '\r'))
-        *--end = 0;
-    return s;
-}
-
-/* build_on and build from a project.ini, as DE reads them: "key = value"
- * lines in any section; lines starting with #, ; or [ are skipped. */
+/* build_on and build from a project.ini, from any section, as DE reads
+ * them: DE's contract is that these two keys count wherever they are,
+ * and DS builds a project the way DE does. (The preview reads name,
+ * output and template from [project] only.) */
 static void read_build(const char *dir, char *on, size_t on_n, char *build, size_t build_n)
 {
-    char path[DS_PATH], *buf = xrealloc(NULL, INI_MAX + 1), *line, *next;
-    long n;
-    on[0] = build[0] = 0;
+    char path[DS_PATH];
     fs_join(dir, "project.ini", path);
-    n = fs_load(path, buf, INI_MAX, 0);
-    buf[n > 0 ? n : 0] = 0;
-    for (line = buf; line; line = next) {
-        char *eq, *s;
-        next = strchr(line, '\n');
-        if (next)
-            *next++ = 0;
-        s = trim(line);
-        if (*s == '#' || *s == ';' || *s == '[' || !(eq = strchr(s, '=')))
-            continue;
-        *eq = 0;
-        if (eq_nocase(trim(s), "build_on"))
-            snprintf(on, on_n, "%s", trim(eq + 1));
-        else if (eq_nocase(trim(s), "build"))
-            snprintf(build, build_n, "%s", trim(eq + 1));
-    }
-    free(buf);
+    ini_value(path, NULL, "build_on", on, (int)on_n);
+    ini_value(path, NULL, "build", build, (int)build_n);
 }
 
 /* The project at or above the shown folder is looked for once each time

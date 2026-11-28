@@ -172,6 +172,55 @@ int fs_exists(const char *path)
     return 1;
 }
 
+/* ---- .ini files ------------------------------------------------------------------- */
+
+/* A line, or a part of one, without spaces, tabs or a CR around it. */
+static char *trim(char *s)
+{
+    char *end;
+    while (*s == ' ' || *s == '\t')
+        s++;
+    end = s + strlen(s);
+    while (end > s && (end[-1] == ' ' || end[-1] == '\t' || end[-1] == '\r'))
+        *--end = 0;
+    return s;
+}
+
+int ini_value(const char *path, const char *section, const char *key, char *out, int n)
+{
+    char *buf = xrealloc(NULL, INI_MAX + 1), *line, *next;
+    long got = fs_load(path, buf, INI_MAX, 0);
+    int in = section == NULL, found = 0;
+    out[0] = 0;
+    buf[got > 0 ? got : 0] = 0;
+    for (line = buf; line; line = next) {
+        char *eq, *s;
+        next = strchr(line, '\n');
+        if (next)
+            *next++ = 0;
+        s = trim(line);
+        if (!*s || *s == '#' || *s == ';')
+            continue;
+        if (*s == '[') {               /* a section starts: is it the one asked for? */
+            char *close = strchr(s, ']');
+            if (close)
+                *close = 0;
+            if (section)
+                in = eq_nocase(trim(s + 1), section);
+            continue;
+        }
+        if (!in || !(eq = strchr(s, '=')))
+            continue;
+        *eq = 0;
+        if (eq_nocase(trim(s), key)) { /* the last line for the key is the one that counts */
+            snprintf(out, n, "%s", trim(eq + 1));
+            found = 1;
+        }
+    }
+    free(buf);
+    return found;
+}
+
 /* ---- the file work's calls (OPS.C) ------------------------------------------------- */
 /* C's own calls, which DJGPP has as Linux does. On DOS a DS path is the
  * name they take; the tests give them the host's file for it instead. */

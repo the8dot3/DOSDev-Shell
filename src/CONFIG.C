@@ -23,8 +23,7 @@
 
 int cfg_lines = 25, cfg_icons = 1, cfg_hidden = 0;
 
-#define CFG_MAX   8192L                /* the most of DS.INI read */
-#define CFG_LINES 200                  /* ... and the most lines kept from it */
+#define CFG_LINES 200                  /* the most lines kept from DS.INI */
 
 static char folder[DS_PATH];           /* where DS.EXE is, "E:\BIN"; empty: no DS.INI */
 static char *kept[CFG_LINES];          /* the file's lines, as they were */
@@ -91,6 +90,8 @@ static void forget(void)
     nkept = 0;
 }
 
+/* DS.INI is read line by line here rather than with ini_value (FS.C),
+ * because every line is kept, to be written back by config_save. */
 void config_load(void)
 {
     char path[DS_PATH], key[16], *buf, *line, *next;
@@ -102,8 +103,8 @@ void config_load(void)
     if (!folder[0])
         return;
     fs_join(folder, "DS.INI", path);
-    buf = xrealloc(NULL, CFG_MAX + 1);
-    n = fs_load(path, buf, CFG_MAX, 0);
+    buf = xrealloc(NULL, INI_MAX + 1);
+    n = fs_load(path, buf, INI_MAX, 0);
     buf[n > 0 ? n : 0] = 0;
     for (line = n > 0 ? buf : NULL; line && *line; line = next) {
         const char *v;

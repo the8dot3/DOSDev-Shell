@@ -25,7 +25,6 @@
 
 #define PV_MAX  65536L                 /* never more of a file than this */
 #define PV_TEXT 512                    /* a zero byte in this many first bytes: not text */
-#define PV_INI  8192L                  /* the most of a project.ini read */
 #define TAB 4
 
 enum { P_TEXT, P_FACTS, P_FOLDER, P_PROJECT };
@@ -75,56 +74,16 @@ static int kept(const char *path, const Entry *e, int lines)
            && ((pv.what != P_FOLDER && pv.what != P_PROJECT) || pv.hidden == cfg_hidden);
 }
 
-static char *trim(char *s)
-{
-    char *end;
-    while (*s == ' ' || *s == '\t')
-        s++;
-    end = s + strlen(s);
-    while (end > s && (end[-1] == ' ' || end[-1] == '\t' || end[-1] == '\r'))
-        *--end = 0;
-    return s;
-}
-
-/* name, output and template from the [project] section of project.ini:
- * "key = value" lines; # and ; start a comment line. */
+/* name, output and template, from the [project] section of project.ini,
+ * where DOSDev writes them. (F9's build settings are read from any
+ * section: see OPEN.C.) */
 static void read_ini(const char *dir)
 {
-    char path[DS_PATH], *buf = xrealloc(NULL, PV_INI + 1), *line, *next;
-    long n;
-    int in = 0;
+    char path[DS_PATH];
     fs_join(dir, "project.ini", path);
-    n = fs_load(path, buf, PV_INI, 0);
-    buf[n > 0 ? n : 0] = 0;
-    for (line = buf; line; line = next) {
-        char *eq, *key, *s;
-        next = strchr(line, '\n');
-        if (next)
-            *next++ = 0;
-        s = trim(line);
-        if (*s == '#' || *s == ';' || !*s)
-            continue;
-        if (*s == '[') {
-            char *close = strchr(s, ']');
-            if (close)
-                *close = 0;
-            in = eq_nocase(trim(s + 1), "project");
-            continue;
-        }
-        eq = strchr(s, '=');
-        if (!in || !eq)
-            continue;
-        *eq = 0;
-        key = trim(s);
-        s = trim(eq + 1);
-        if (eq_nocase(key, "name"))
-            snprintf(pv.name, sizeof pv.name, "%s", s);
-        else if (eq_nocase(key, "output"))
-            snprintf(pv.output, sizeof pv.output, "%s", s);
-        else if (eq_nocase(key, "template"))
-            snprintf(pv.tmpl, sizeof pv.tmpl, "%s", s);
-    }
-    free(buf);
+    ini_value(path, "project", "name", pv.name, sizeof pv.name);
+    ini_value(path, "project", "output", pv.output, sizeof pv.output);
+    ini_value(path, "project", "template", pv.tmpl, sizeof pv.tmpl);
 }
 
 static void load(const char *path, const Entry *e, int kind, int lines)

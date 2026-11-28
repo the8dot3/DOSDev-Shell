@@ -103,6 +103,14 @@ int  fs_is_root(const char *path);
  * can't be opened. fs_exists: 1 if the file can be opened. */
 long fs_load(const char *path, char *buf, long max, int lines);
 int  fs_exists(const char *path);
+/* An .ini file (project.ini, DS.INI): "key = value" lines, [section]
+ * lines, and comment lines starting with # or ;. DS reads at most INI_MAX
+ * bytes of one. ini_value puts in out (n bytes, cut short if longer) the
+ * value of the last line for key (in any capitals), in the [section]
+ * named (any capitals), or in any section when section is NULL. 1 if
+ * there is such a line, else 0 and out empty. */
+#define INI_MAX 8192L
+int  ini_value(const char *path, const char *section, const char *key, char *out, int n);
 /* For the file work (OPS.C): C's own calls, on a DS path. fs_rename never
  * writes over anything: it fails (EEXIST) if the new name is taken. */
 void *fs_open(const char *path, const char *mode);     /* a FILE *, or NULL */
