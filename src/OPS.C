@@ -11,8 +11,9 @@
  *     temporary file is removed and the original is as it was.
  *   - A file that is replaced is first renamed out of the way, and put
  *     back if the new one can't be put in its place.
- *   - Before anything is touched: the folder to put things in exists, no
- *     folder goes into itself, and there is room on the drive.
+ *   - Before anything is touched (check_first): the folder to put things
+ *     in exists, no folder goes into itself, no two of the things given
+ *     have one name, none is inside another, and there is room.
  *   - A move across drives copies everything first; it deletes the
  *     originals only if nothing was skipped, nothing failed and the user
  *     didn't stop, and each only once its copy is there at the same size.
@@ -673,62 +674,37 @@ int ops_run(int op, const char *const *paths, int n, const char *dest, const Ops
     return ops_run_states(op, paths, n, dest, ask_, res, NULL);
 }
 
-int ops_run_states(int op, const char *const *paths, int n, const char *dest, const OpsAsk *ask_, OpsResult *res,
-                   unsigned char *state)
+/* The first of ops_run's four steps: the checks before anything is
+ * touched. Each is there, and can be read to its end, with no path too
+ * long; then, to copy or move, the folder to put it in, that none goes
+ * into itself, no two with one name, none inside another, and room; then,
+ * for a move, the originals that are read-only, hidden or system are
+ * asked about. Fills se (each one as it is now) and fl (F_HERE, F_ASKED).
+ * GO, or why not. */
+static int check_first(Run *r, int op, const char *const *paths, int n, const char *dest, Entry *se, unsigned char *fl)
 {
-    Run r;
-    Entry *se, de;
-    unsigned char *mine = NULL, *fl;
+    Entry de;
     int i, st = GO;
-    memset(res, 0, sizeof *res);
-    memset(&r, 0, sizeof r);
-    r.ask = ask_;
-    r.res = res;
-    if (n <= 0)
-        return GO;
-    if (!state)
-        state = mine = xrealloc(NULL, n);
-    memset(state, OS_UNREACHED, n);
-    fl = xrealloc(NULL, n);
-    memset(fl, 0, n);
-    se = xrealloc(NULL, n * sizeof *se);
     for (i = 0; i < n; i++)
-        if (fs_stat(paths[i], &se[i])) {
-            st = fail(&r, paths[i], "It isn't there any more.");
-            goto done;
-        }
-
-    /* Before anything is touched: each can be read to its end, with no
-     * path too long; then, to copy, the folder to put it in, and room;
-     * then, for a move, the originals that are read-only, hidden or
-     * system. */
+        if (fs_stat(paths[i], &se[i]))
+            return fail(r, paths[i], "It isn't there any more.");
     for (i = 0; i < n; i++) {
         int f = 0, d = 0;
         long long b = 0;
-        if (count(paths[i], &se[i], &f, &d, &b)) {
-            st = fail(&r, paths[i], "It can't be read to its end, or a path in it is too long.");
-            goto done;
-        }
+        if (count(paths[i], &se[i], &f, &d, &b))
+            return fail(r, paths[i], "It can't be read to its end, or a path in it is too long.");
     }
     if (op != OP_DELETE) {
         long long bytes = 0, room;
-        if (!dest || fs_stat(dest, &de) || !is_dir(&de)) {
-            st = refuse(&r, "The folder to put things in isn't there.");
-            goto done;
-        }
+        if (!dest || fs_stat(dest, &de) || !is_dir(&de))
+            return refuse(r, "The folder to put things in isn't there.");
         for (i = 0; i < n; i++)
-            if (same_place(paths[i], dest) || (is_dir(&se[i]) && inside(dest, paths[i]))) {
-                st = refuse(&r, "A folder can't be put inside itself.");
-                goto done;
-            }
-        if (same_name_twice(paths, n)) {
-            st = refuse(&r, "Two of these have the same name, so one would replace the other.");
-            goto done;
-        }
-        if (one_inside_another(paths, se, n)) {
-            st = refuse(&r, "One of these is inside another of them.");
-            goto done;
-        }
+            if (same_place(paths[i], dest) || (is_dir(&se[i]) && inside(dest, paths[i])))
+                return refuse(r, "A folder can't be put inside itself.");
+        if (same_name_twice(paths, n))
+            return refuse(r, "Two of these have the same name, so one would replace the other.");
+        if (one_inside_another(paths, se, n))
+            return refuse(r, "One of these is inside another of them.");
         for (i = 0; i < n; i++) {
             char parent[DS_PATH];
             int f = 0, d = 0;
@@ -740,20 +716,27 @@ int ops_run_states(int op, const char *const *paths, int n, const char *dest, co
             count(paths[i], &se[i], &f, &d, &bytes);
         }
         room = fs_free(dest);
-        if (bytes > 0 && room >= 0 && room < bytes) {
-            st = refuse(&r, "There isn't enough room on that drive.");
-            goto done;
-        }
+        if (bytes > 0 && room >= 0 && room < bytes)
+            return refuse(r, "There isn't enough room on that drive.");
         if (op == OP_MOVE)
             for (i = 0; i < n && st == GO; i++)
                 if (!(fl[i] & F_HERE) && must_copy(paths[i], dest)) {
-                    st = ask_originals(&r, paths[i], &se[i]);
+                    st = ask_originals(r, paths[i], &se[i]);
                     fl[i] |= F_ASKED;
                 }
-        if (st != GO)
-            goto done;
     }
+    return st;
+}
 
+/* The second step: the work on each one, in turn, until one stops or
+ * fails. A delete deletes; a copy copies; a move renames where it can and
+ * copies where it can't, leaving its originals for the third step. For a
+ * move, fl gets what was done to each (F_RENAMED, F_WROTE, F_SKIP,
+ * F_WHOLE). GO, STOPPED or FAILED. */
+static int work_each(Run *r, int op, const char *const *paths, int n, const char *dest, const Entry *se, unsigned char *fl)
+{
+    OpsResult *res = r->res;
+    int i, st = GO;
     for (i = 0; i < n && st == GO; i++) {
         const char *name = base_name(paths[i]);
         char to[DS_PATH], cname[DS_PATH];
@@ -761,34 +744,34 @@ int ops_run_states(int op, const char *const *paths, int n, const char *dest, co
         long long b = 0;
         Entry te;
         if (op == OP_DELETE) {
-            st = delete_item(&r, paths[i], &se[i]);
+            st = delete_item(r, paths[i], &se[i]);
             continue;
         }
         if (fl[i] & F_HERE) {
             if (op == OP_MOVE)
                 continue;              /* it is there already */
             if (copy_name(dest, name, cname))
-                st = fail(&r, paths[i], "There is no free name for the copy.");
+                st = fail(r, paths[i], "There is no free name for the copy.");
             else
-                st = copy_item(&r, paths[i], &se[i], dest, cname);
+                st = copy_item(r, paths[i], &se[i], dest, cname);
             continue;
         }
         if (op == OP_COPY) {
-            st = copy_item(&r, paths[i], &se[i], dest, name);
+            st = copy_item(r, paths[i], &se[i], dest, name);
             continue;
         }
         /* A move. On one drive, to a name nothing has, it is a rename;
          * otherwise (or if DOS can't rename it there) a copy now, and the
          * original deleted after, when all is copied. */
         if (join(dest, name, to)) {
-            st = fail(&r, paths[i], TOO_LONG);
+            st = fail(r, paths[i], TOO_LONG);
             break;
         }
         count(paths[i], &se[i], &f, &d, &b);
         if (fs_same_drive(paths[i], dest)) {
             long long room;
             if (fs_stat(to, &te)) {
-                if (progress(&r, paths[i])) {
+                if (progress(r, paths[i])) {
                     st = STOPPED;
                     break;
                 }
@@ -801,7 +784,7 @@ int ops_run_states(int op, const char *const *paths, int n, const char *dest, co
             }
             room = fs_free(dest);      /* a copy needs the room a copy needs */
             if (b > 0 && room >= 0 && room < b) {
-                st = fail(&r, paths[i], "There isn't enough room on that drive.");
+                st = fail(r, paths[i], "There isn't enough room on that drive.");
                 break;
             }
         }
@@ -811,11 +794,11 @@ int ops_run_states(int op, const char *const *paths, int n, const char *dest, co
              * read-only, hidden and system originals are asked about now,
              * before it is touched */
             fl[i] |= F_ASKED;
-            st = ask_originals(&r, paths[i], &se[i]);
+            st = ask_originals(r, paths[i], &se[i]);
             if (st != GO)
                 break;
         }
-        st = copy_item(&r, paths[i], &se[i], dest, name);
+        st = copy_item(r, paths[i], &se[i], dest, name);
         if (res->files > f0 || res->folders > d0)
             fl[i] |= F_WROTE;
         if (res->skipped > s0)
@@ -823,61 +806,109 @@ int ops_run_states(int op, const char *const *paths, int n, const char *dest, co
         else if (st == GO || (f > 0 && res->files - f0 == f))
             fl[i] |= F_WHOLE;          /* every file of it written by DS, and in its place */
     }
+    return st;
+}
+
+/* The third step, for a move that copied all with nothing skipped (the
+ * caller checks that): the originals of what was copied whole are
+ * removed (remove_moved). fl gets F_TOUCHED where some of an original
+ * went, F_TMP where one was left under a temporary name, and loses
+ * F_WHOLE where the copy was found missing or short. */
+static int remove_originals(Run *r, const char *const *paths, int n, const char *dest, const Entry *se, unsigned char *fl)
+{
+    int i, st = GO;
+    for (i = 0; i < n && st == GO; i++)
+        if ((fl[i] & F_WHOLE) && !(fl[i] & F_RENAMED)) {
+            char to[DS_PATH];
+            int r0 = r->removed;
+            r->badcopy = 0;
+            r->res->tmp_name[0] = 0;
+            st = join(dest, base_name(paths[i]), to) ? fail(r, paths[i], TOO_LONG) : remove_moved(r, paths[i], &se[i], to);
+            if (r->removed > r0)
+                fl[i] |= F_TOUCHED;
+            if (r->badcopy)
+                fl[i] &= ~F_WHOLE;     /* DS found its copy missing or short */
+            if (r->res->tmp_name[0])
+                fl[i] |= F_TMP;
+        }
+    return st;
+}
+
+/* The last step, for a move, whatever happened before: what each one is
+ * now, from the disk and from fl, in state, and counted in res. */
+static void count_states(const char *const *paths, int n, const char *dest, const unsigned char *fl, unsigned char *state,
+                         OpsResult *res)
+{
+    int i;
+    for (i = 0; i < n; i++) {
+        char to[DS_PATH];
+        Entry e;
+        int orig = !fs_stat(paths[i], &e), there = !join(dest, base_name(paths[i]), to) && !fs_stat(to, &e);
+        int whole = (fl[i] & F_WHOLE) && there;
+        if (fl[i] & F_HERE)
+            state[i] = OS_HERE;
+        else if ((fl[i] & F_TMP) && !orig && !fs_stat(res->tmp_name, &e))
+            state[i] = OS_TMP;
+        else if (!orig)
+            state[i] = ((fl[i] & F_RENAMED) || whole) && there ? OS_MOVED : OS_GONE;
+        else if (fl[i] & F_TOUCHED)
+            state[i] = OS_RMPART;
+        else if (whole)
+            state[i] = OS_COPIED;
+        else if (fl[i] & F_WROTE)
+            state[i] = OS_PART;
+        else if (fl[i] & F_SKIP)
+            state[i] = OS_NOTCOPIED;
+        else
+            state[i] = OS_UNREACHED;
+        switch (state[i]) {
+        case OS_MOVED: res->moved++; break;
+        case OS_COPIED: res->copied++; break;
+        case OS_PART: res->part++; break;
+        case OS_NOTCOPIED: res->notcopied++; break;
+        case OS_HERE: res->here++; break;
+        case OS_RMPART: res->rmpart++; break;
+        case OS_TMP: res->tmp++; break;
+        case OS_GONE: res->gone++; break;
+        default: res->unreached++; break;
+        }
+    }
+}
+
+/* The four steps in order. A step runs only if the one before went on
+ * (GO); the states are counted for a move whatever happened. */
+int ops_run_states(int op, const char *const *paths, int n, const char *dest, const OpsAsk *ask_, OpsResult *res,
+                   unsigned char *state)
+{
+    Run r;
+    Entry *se;
+    unsigned char *mine = NULL, *fl;
+    int i, st;
+    memset(res, 0, sizeof *res);
+    memset(&r, 0, sizeof r);
+    r.ask = ask_;
+    r.res = res;
+    if (n <= 0)
+        return GO;
+    if (!state)
+        state = mine = xrealloc(NULL, n);
+    memset(state, OS_UNREACHED, n);
+    fl = xrealloc(NULL, n);
+    memset(fl, 0, n);
+    se = xrealloc(NULL, n * sizeof *se);
+    st = check_first(&r, op, paths, n, dest, se, fl);
+    if (st == GO)
+        st = work_each(&r, op, paths, n, dest, se, fl);
 #ifdef DS_TEST
     if (op == OP_MOVE && st == GO && res->skipped == 0 && ops_test_before_removal)
         ops_test_before_removal();
 #endif
+    /* A move's originals go only if all was copied, nothing skipped and
+     * nothing stopped: else every original stays. */
     if (op == OP_MOVE && st == GO && res->skipped == 0)
-        for (i = 0; i < n && st == GO; i++)
-            if ((fl[i] & F_WHOLE) && !(fl[i] & F_RENAMED)) {
-                char to[DS_PATH];
-                int r0 = r.removed;
-                r.badcopy = 0;
-                r.res->tmp_name[0] = 0;
-                st = join(dest, base_name(paths[i]), to) ? fail(&r, paths[i], TOO_LONG) : remove_moved(&r, paths[i], &se[i], to);
-                if (r.removed > r0)
-                    fl[i] |= F_TOUCHED;
-                if (r.badcopy)
-                    fl[i] &= ~F_WHOLE;     /* DS found its copy missing or short */
-                if (res->tmp_name[0])
-                    fl[i] |= F_TMP;
-            }
-done:
+        st = remove_originals(&r, paths, n, dest, se, fl);
     if (op == OP_MOVE)
-        for (i = 0; i < n; i++) {
-            /* what each one is now, from the disk */
-            char to[DS_PATH];
-            Entry e;
-            int orig = !fs_stat(paths[i], &e), there = !join(dest, base_name(paths[i]), to) && !fs_stat(to, &e);
-            int whole = (fl[i] & F_WHOLE) && there;
-            if (fl[i] & F_HERE)
-                state[i] = OS_HERE;
-            else if ((fl[i] & F_TMP) && !orig && !fs_stat(res->tmp_name, &e))
-                state[i] = OS_TMP;
-            else if (!orig)
-                state[i] = ((fl[i] & F_RENAMED) || whole) && there ? OS_MOVED : OS_GONE;
-            else if (fl[i] & F_TOUCHED)
-                state[i] = OS_RMPART;
-            else if (whole)
-                state[i] = OS_COPIED;
-            else if (fl[i] & F_WROTE)
-                state[i] = OS_PART;
-            else if (fl[i] & F_SKIP)
-                state[i] = OS_NOTCOPIED;
-            else
-                state[i] = OS_UNREACHED;
-            switch (state[i]) {
-            case OS_MOVED: res->moved++; break;
-            case OS_COPIED: res->copied++; break;
-            case OS_PART: res->part++; break;
-            case OS_NOTCOPIED: res->notcopied++; break;
-            case OS_HERE: res->here++; break;
-            case OS_RMPART: res->rmpart++; break;
-            case OS_TMP: res->tmp++; break;
-            case OS_GONE: res->gone++; break;
-            default: res->unreached++; break;
-            }
-        }
+        count_states(paths, n, dest, fl, state, res);
     for (i = 0; i < r.nskip; i++)
         free(r.skip[i]);
     free(r.skip);
