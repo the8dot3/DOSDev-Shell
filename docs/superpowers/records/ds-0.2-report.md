@@ -188,3 +188,49 @@ Existing tests changed, and why (none weakened):
   empty lines), freed at the next selection.
 - The docs records from 0.1 still say panel_mark and so on (left as the
   history they are).
+
+## Fix round 1 (docs/superpowers/records/ds-0.2-findings-1.md)
+
+Commits on claude/charming-turing-ul7ctz: 92038b6 (the fixes and their
+tests), 8fcb86c (dist/ built again from 92038b6), and this record.
+
+1. Keys typed ahead. `focus_moved` (PANEL.C) gives the focus back to the
+   list when the selection is no longer the one the preview took it on.
+   It is called at the top of `panel_key` and of `panel_mouse`, and from
+   `check_focus` at each draw (which also drops the focus when the same
+   file, read again, now fits). Tests, with the keys all waiting
+   (`t_batch`): `ma<Tab><Enter><Down>` ends in MANY on E01.TXT with the
+   list's focus; `lo<Tab><Alt-E>m<Down>` moves on from the entry Mark
+   moved to. Both failed first.
+2. The focused column. Its frame is double (`border(..., 1)`), still in
+   A_ACTIVE; the others are single in A_FRAME. The middle column has the
+   double frame by default. While the preview has the focus, the list's
+   current row keeps its marker (\x10) but is drawn in its normal colours,
+   not the A_LISTSEL bar. The tests' `list_active`/`preview_active` check
+   the frame characters, colours and the bar; `sel_row` finds the marker
+   when the bar is off. Three 0.1 checks of the middle column's corners
+   now expect the double-line characters (the column layout, the long
+   title, and the bottom edge at 50 rows), as it has the focus. DS.TXT
+   ("The screen", "Scrolling the preview"), CHANGELOG and TESTING.md say
+   "double frame".
+3. Clamp tests: LONG.C at End, made 50 lines by a Ctrl+R hook, shows its
+   last line on the last row (and keeps the focus); at End, 25 to 50
+   lines puts line 100 on row 46, and back to 25 keeps the top line.
+4. A double press in the preview: nothing runs, the selection stays.
+5. `give_focus` clears the find text; test: "lo" then a press in the
+   preview, the status row has no "Find:" (failed first).
+6. Tab is now before F10 Menu on the key row. Test: in a project folder
+   (D:\SCROLL\PRJ, a long file selected) the row has F9 Build, Tab Preview
+   and F10 Menu. The cost: there, on 80 columns, Alt+X Exit is the item
+   left out (File > Exit and Alt+X still work); outside a project all of
+   F1 to Alt+X fit with Tab.
+7. `make package` from 92038b6; dist/ has the new ds-0.2.ddev, DS.ZIP,
+   SHA256SUMS (checked) and ABOUT.md naming 92038b6.
+
+Results: host tests 701 passed, 0 failed (693 before this round); SCREEN.C
+and SYNTAX.C the same as DE's; package.sh 94 checks passed; the cross
+build has no warnings. TOUR.md was not touched.
+
+Still for a real screen: whether the double frame and the unlit bar make
+the focused column plain at a glance in the four themes (TESTING.md 0.2
+step 1 now asks).
