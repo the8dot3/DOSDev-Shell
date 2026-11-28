@@ -146,10 +146,9 @@ static int ask_exists(const char *path)
 /* "MAIN.C is read-only and hidden." */
 static void special_text(char *s, size_t size, const char *path, int a)
 {
-    snprintf(s, size, "%s is %s%s%s%s%s.", shown_name(path),
-             a & FA_RDONLY ? "read-only" : "", (a & FA_RDONLY) && (a & (FA_HIDDEN | FA_SYSTEM)) ? " and " : "",
-             a & FA_HIDDEN ? "hidden" : "", (a & FA_HIDDEN) && (a & FA_SYSTEM) ? " and " : "",
-             a & FA_SYSTEM ? "a system file" : "");
+    char words[64];
+    attr_words(a, "a system file", words, sizeof words);
+    snprintf(s, size, "%s is %s.", shown_name(path), words);
 }
 
 /* A move's original of that kind, asked about before the move begins. */
@@ -165,10 +164,8 @@ static int ask_special(const char *path, int a)
 {
     char s[DS_PATH + 120];
     int deleting = !strcmp(verb, "Deleting");
-    snprintf(s, sizeof s, "%s is %s%s%s%s%s.\n%s it anyway?", shown_name(path),
-             a & FA_RDONLY ? "read-only" : "", (a & FA_RDONLY) && (a & (FA_HIDDEN | FA_SYSTEM)) ? " and " : "",
-             a & FA_HIDDEN ? "hidden" : "", (a & FA_HIDDEN) && (a & FA_SYSTEM) ? " and " : "",
-             a & FA_SYSTEM ? "a system file" : "", deleting ? "Delete" : "Replace");
+    special_text(s, sizeof s - 40, path, a);
+    strcat(s, deleting ? "\nDelete it anyway?" : "\nReplace it anyway?");
     return answer(ui_ask_def(deleting ? "Delete" : "Replace", s,
                              deleting ? "~D~elete|~S~kip|Delete ~a~ll|S~t~op" : "~R~eplace|~S~kip|Replace ~a~ll|S~t~op", 3));
 }

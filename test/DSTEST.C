@@ -1125,6 +1125,15 @@ static void test_preview_facts(void)
     reset();
     start_in("D/TEXTS", "ro<Esc><Alt-X>");
     CHECK(!strcmp(sel_name(), "RO.DAT") && !strcmp(pv_row(5), "read-only"), "attributes in words: read-only");
+    {
+        char w[64];
+        attr_words(FA_RDONLY | FA_HIDDEN | FA_SYSTEM, "a system file", w, sizeof w);
+        CHECK(!strcmp(w, "read-only, hidden and a system file"), "...all three: \"read-only, hidden and a system file\"");
+        attr_words(FA_HIDDEN | FA_SYSTEM | FA_DIR, "system", w, sizeof w);
+        CHECK(!strcmp(w, "hidden and system"), "...two: \"hidden and system\"; FA_DIR isn't one of them");
+        attr_words(FA_DIR, "system", w, sizeof w);
+        CHECK(!w[0], "...none: empty");
+    }
     reset();
     start_in("D/TEXTS", "z<Esc><Alt-X>");
     CHECK(!strcmp(sel_name(), "ZERO.TXT") && !strcmp(pv_row(2), "Text") && !strcmp(pv_row(3), "10 bytes"),

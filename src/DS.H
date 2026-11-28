@@ -371,6 +371,12 @@ const char *kind_enter_text(int kind);                     /* "Enter opens it in
  * projects stand out, programs have a tint of their own, other files are
  * calmer. */
 int         kind_attr(int kind);
+/* An entry's read-only, hidden and system bits in words, as a list:
+ * "read-only", "hidden and a system file", "read-only, hidden and
+ * system". system is the word for the system bit: "system" in the
+ * preview's short line, "a system file" in a sentence ("MAIN.C is ...").
+ * Empty when none of the three is set. */
+void        attr_words(int attr, const char *system, char *out, size_t n);
 
 /* ---- icons: ICONS.C ---------------------------------------------------------- */
 /* Each kind's icon is two characters whose shapes DS draws (plat_shapes).

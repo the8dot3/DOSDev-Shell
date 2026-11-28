@@ -2,6 +2,7 @@
  * whether it holds a project.ini), what DS calls it, and what Enter does
  * with it. The icon drawn for each kind is ICONS.C's (icon_put). */
 #include <ctype.h>
+#include <stdio.h>
 #include <string.h>
 #include "DS.H"
 
@@ -111,6 +112,22 @@ const char *kind_enter_text(int kind)
     case E_ASK: return "Enter asks: run or edit";
     default: return "";
     }
+}
+
+void attr_words(int attr, const char *system, char *out, size_t n)
+{
+    const char *w[3];
+    int k = 0, i;
+    size_t len = 0;
+    if (attr & FA_RDONLY)
+        w[k++] = "read-only";
+    if (attr & FA_HIDDEN)
+        w[k++] = "hidden";
+    if (attr & FA_SYSTEM)
+        w[k++] = system;
+    out[0] = 0;
+    for (i = 0; i < k && len < n; i++)   /* "a", "a and b", "a, b and c" */
+        len += (size_t)snprintf(out + len, n - len, "%s%s", i == 0 ? "" : i == k - 1 ? " and " : ", ", w[i]);
 }
 
 /* Roles of SCREEN.C's themes, chosen for how they look on the column's

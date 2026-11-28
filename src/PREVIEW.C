@@ -186,11 +186,8 @@ static void draw_facts(int r, int c, int h, int w, const Entry *e)
     text(r + row++, c, s, a, w);
     if (tm && strftime(s, sizeof s, "%Y-%m-%d %H:%M", tm))
         text(r + row++, c, s, a, w);
-    if (e->attr & (FA_RDONLY | FA_HIDDEN | FA_SYSTEM)) {
-        snprintf(s, sizeof s, "%s%s%s%s%s", e->attr & FA_RDONLY ? "read-only" : "",
-                 e->attr & FA_RDONLY && e->attr & (FA_HIDDEN | FA_SYSTEM) ? ", " : "",
-                 e->attr & FA_HIDDEN ? "hidden" : "", e->attr & FA_HIDDEN && e->attr & FA_SYSTEM ? ", " : "",
-                 e->attr & FA_SYSTEM ? "system" : "");
+    if (e->attr & FA_SPECIAL) {
+        attr_words(e->attr, "system", s, sizeof s);
         text(r + row++, c, s, a, w);
     }
     row++;
