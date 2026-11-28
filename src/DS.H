@@ -367,10 +367,6 @@ int         kind_of(const char *dir, const Entry *e);
 const char *kind_name(int kind, const char *name);         /* "C source", "Folder" ... */
 int         kind_enter(int kind);
 const char *kind_enter_text(int kind);                     /* "Enter opens it in DE" ... */
-/* The two cells in front of a name in the lists and the folder preview,
- * for an entry of this kind. Plain characters: \x10 and a space for a
- * folder, a project or a drive; two spaces for the rest. */
-void        kind_icon(int r, int c, int kind, int a);
 /* The colour an entry's name is drawn in, when it isn't lit: folders and
  * projects stand out, programs have a tint of their own, other files are
  * calmer. */
@@ -378,8 +374,11 @@ int         kind_attr(int kind);
 
 /* ---- icons: ICONS.C ---------------------------------------------------------- */
 /* Each kind's icon is two characters whose shapes DS draws (plat_shapes).
- * When the display can't, or the icons are turned off, the plain
- * characters of kind_icon are drawn instead. */
+ * icon_put draws the two cells in front of a name, in the lists and the
+ * folder preview, for an entry of that K_ kind: its icon, or, when the
+ * display can't change shapes or the icons are turned off, plain
+ * characters: \x10 and a space for a folder, a project or a drive; two
+ * spaces for the rest. */
 extern int icons_on;                        /* the icons are on the screen */
 int  icons_set(int on);                     /* returns icons_on */
 void icon_put(int r, int c, int kind, int a);

@@ -1,7 +1,6 @@
 /* DS - what a file is: its kind, from its name (and for a folder, from
  * whether it holds a project.ini), what DS calls it, and what Enter does
- * with it. The lists and the preview draw an entry's icon from its kind
- * with kind_icon(), the one place that draws one. */
+ * with it. The icon drawn for each kind is ICONS.C's (icon_put). */
 #include <ctype.h>
 #include <string.h>
 #include "DS.H"
@@ -112,11 +111,6 @@ const char *kind_enter_text(int kind)
     case E_ASK: return "Enter asks: run or edit";
     default: return "";
     }
-}
-
-void kind_icon(int r, int c, int kind, int a)
-{
-    icon_put(r, c, kind, a);
 }
 
 /* Roles of SCREEN.C's themes, chosen for how they look on the column's

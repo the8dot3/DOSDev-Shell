@@ -605,7 +605,7 @@ static void column(List *l, int r, int c, int h, int w, int middle, const char *
         fill(rr, x, 1, iw, ' ', a);
         if (k == l->cur)
             put(rr, x, CH_MARK, a);
-        kind_icon(rr, x + 1, list_kind(l, k), a);
+        icon_put(rr, x + 1, list_kind(l, k), a);
         text_safe(rr, x + 3, e->name, a, nw);
         if (middle) {
             char s[24];

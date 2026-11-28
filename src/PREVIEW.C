@@ -220,7 +220,7 @@ static void draw_entries(int r, int c, int h, int w)
         if (pv.ekind[i] == 0xFF)
             pv.ekind[i] = (unsigned char)kind_of(pv.path, &pv.e[i]);
         ka = kind_attr(pv.ekind[i]);
-        kind_icon(r + i, c, pv.ekind[i], ka);
+        icon_put(r + i, c, pv.ekind[i], ka);
         text_safe(r + i, c + 2, pv.e[i].name, ka, w - 2);
     }
     if (rows < pv.ne) {
