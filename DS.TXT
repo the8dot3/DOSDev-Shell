@@ -165,9 +165,13 @@ the folder where they should go, Ctrl+V puts them down there.
     quick. To another drive, everything is copied first; the originals
     are deleted only when all of it was copied, with nothing skipped,
     and each one only once its copy is there at the same size.
-  - If a move skipped something, or you stopped it, no original is
-    deleted. DS says so, and where the copies are; what you picked up
-    is still carried, so you can deal with it and put it down again.
+  - Before a move starts, DS asks about each original that is
+    read-only, hidden or a system file; Skip leaves that one where it
+    is, uncopied. If a move skipped anything, or you stopped it, no
+    original is deleted. If deleting the originals fails part way, DS
+    stops there. Either way DS says exactly what was moved, what was
+    copied and where, and which originals are where they were; what
+    you picked up is still carried, so you can put it down again.
   - Putting a copy down in the folder it came from makes "Copy of
     MAIN.C" (on a drive without long names, MAIN~1.C). Putting a move
     down there does nothing.
@@ -206,7 +210,8 @@ alone, or Esc, never loses a file.
                              nor a folder a file.
   "NAME is read-only."       Or hidden, or a system file: asked again
                              before it is deleted or written over, and
-                             before a move deletes it as the original.
+                             for a move's original, before the move
+                             starts.
   "Stop here?"               Esc, while DS works, asks this between
                              files. What is done so far stays done.
 

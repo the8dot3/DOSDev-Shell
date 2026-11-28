@@ -34,7 +34,9 @@ long ops_test_fail_after_bytes = -1;
 typedef struct {
     const OpsAsk *ask;
     OpsResult *res;
-    int replace_all, special_all;
+    int replace_all, special_all, original_all;
+    char **skip;                       /* a move's originals the user said to leave */
+    int nskip, removed;                /* removed: originals' files removed so far */
 } Run;
 
 #define GO      0
@@ -314,8 +316,11 @@ static int copy_file(Run *r, const char *src, const Entry *se, const char *dir, 
     }
     if (se->attr & FA_SPECIAL)
         fs_set_attr(to, se->attr);     /* read-only, hidden, system: as the original */
-    if (there && fs_remove(old))
-        return fail(r, old, "The file it replaced couldn't be removed; it is still there.");
+    if (there && fs_remove(old)) {
+        char why[80];
+        snprintf(why, sizeof why, "The file it replaced couldn't be removed; it is now %s.", base_name(old));
+        return fail(r, to, why);
+    }
     r->res->files++;
     return GO;
 }
@@ -351,6 +356,12 @@ static int copy_dir(Run *r, const char *src, const char *dir, const char *name)
 
 static int copy_item(Run *r, const char *src, const Entry *se, const char *dir, const char *name)
 {
+    int i;
+    for (i = 0; i < r->nskip; i++)
+        if (same(r->skip[i], src)) {
+            r->res->skipped++;         /* an original the user said to leave */
+            return GO;
+        }
     if ((se->attr & FA_LINK) && (se->attr & FA_DIR)) {
         r->res->skipped++;             /* a link to a folder is not followed */
         return GO;
@@ -462,28 +473,50 @@ static int put_back(Run *r, const char *tmp, const char *path, const char *why)
     return fail(r, path, w);
 }
 
+/* A move's originals that are read-only, hidden or system, asked about
+ * before anything is copied or removed: ANS_SKIP puts it on the list of
+ * those to leave (copy_item then skips it, so no original is removed),
+ * ANS_STOP stops. A folder left is left whole. */
+static int ask_originals(Run *r, const char *path, const Entry *e)
+{
+    int attr = e->attr & FA_SPECIAL, a, st = GO;
+    if (attr && !(e->attr & FA_LINK)) {
+        a = ask(r->ask->original ? r->ask->original : r->ask->special, NULL, path, attr, &r->original_all);
+        if (a == ANS_STOP)
+            return STOPPED;
+        if (a == ANS_SKIP) {
+            r->skip = xrealloc(r->skip, (r->nskip + 1) * sizeof *r->skip);
+            r->skip[r->nskip++] = xstrdup(path);
+            return GO;
+        }
+    }
+    if (is_dir(e)) {
+        Entry *in;
+        int n, i;
+        if (fs_read(path, &in, &n, 1))
+            return fail(r, path, "The folder can't be read.");
+        for (i = 0; i < n && st == GO; i++) {
+            char p[DS_PATH];
+            st = join(path, in[i].name, p) ? fail(r, path, TOO_LONG) : ask_originals(r, p, &in[i]);
+        }
+        free(in);
+    }
+    return st;
+}
+
 /* After a copy that skipped nothing: the original src goes, but a file
- * only once its copy to is there at the same size, and one that is
- * read-only, hidden or system only once the user says so. The original
- * is first renamed: if the copy went with it, the two were one file (a
- * drive that is another's folder), and it is put back. A folder goes once
- * empty; one that keeps something keeps its place. */
+ * only once its copy to is there at the same size. (Read-only, hidden
+ * and system originals were asked about before the move began.) The
+ * original is first renamed: if the copy went with it, the two were one
+ * file (a drive that is another's folder), and it is put back. A folder
+ * goes once empty. */
 static int remove_moved(Run *r, const char *src, const Entry *se, const char *to)
 {
     Entry te;
-    int attr = se->attr & FA_SPECIAL, a;
+    int attr = se->attr & FA_SPECIAL;
     if (is_dir(se)) {
         Entry *e;
-        int n, i, st = GO, skipped = r->res->skipped;
-        if (attr) {
-            a = ask(r->ask->special, NULL, src, attr, &r->special_all);
-            if (a == ANS_SKIP) {
-                r->res->skipped++;
-                return GO;
-            }
-            if (a == ANS_STOP)
-                return STOPPED;
-        }
+        int n, i, st = GO;
         if (fs_read(src, &e, &n, 1))
             return fail(r, src, "The folder can't be read.");
         if (attr & FA_RDONLY)
@@ -496,11 +529,9 @@ static int remove_moved(Run *r, const char *src, const Entry *se, const char *to
                 st = remove_moved(r, p, &e[i], q);
         }
         free(e);
-        if (st == GO && r->res->skipped == skipped && fs_rmdir(src))
+        if (st == GO && fs_rmdir(src))
             st = fail_errno(r, src, errno);
-        else if (st == GO && r->res->skipped == skipped)
-            return GO;
-        if (attr & FA_RDONLY)
+        if (st != GO && (attr & FA_RDONLY))
             fs_set_attr(src, attr);    /* kept: as it was */
         return st;
     }
@@ -508,15 +539,6 @@ static int remove_moved(Run *r, const char *src, const Entry *se, const char *to
         return fail(r, src, "A link to a folder isn't moved.");
     if (same(src, to) || fs_stat(to, &te) || is_dir(&te) || te.size != se->size)
         return fail(r, src, "Its copy isn't there as it should be, so it was kept.");
-    if (attr) {
-        a = ask(r->ask->special, NULL, src, attr, &r->special_all);
-        if (a == ANS_SKIP) {
-            r->res->skipped++;
-            return GO;
-        }
-        if (a == ANS_STOP)
-            return STOPPED;
-    }
     {
         char dir[DS_PATH], tmp[DS_PATH];
         fs_parent(src, dir);
@@ -531,6 +553,7 @@ static int remove_moved(Run *r, const char *src, const Entry *se, const char *to
                 fs_set_attr(tmp, attr);
             return put_back(r, tmp, src, "It couldn't be removed after it was copied; both are kept.");
         }
+        r->removed++;
     }
     return GO;
 }
@@ -545,11 +568,27 @@ static int refuse(Run *r, const char *why)
     return FAILED;
 }
 
+/* Will a move of this one have to copy it and remove the original? On
+ * another drive, or where its name is taken; a rename can still fail
+ * and come to that, and is asked about then. */
+static int must_copy(const char *path, const char *dest)
+{
+    char to[DS_PATH];
+    Entry te;
+    return !fs_same_drive(path, dest) || join(dest, base_name(path), to) || !fs_stat(to, &te);
+}
+
 int ops_run(int op, const char *const *paths, int n, const char *dest, const OpsAsk *ask_, OpsResult *res)
+{
+    return ops_run_states(op, paths, n, dest, ask_, res, NULL);
+}
+
+int ops_run_states(int op, const char *const *paths, int n, const char *dest, const OpsAsk *ask_, OpsResult *res,
+                   unsigned char *state)
 {
     Run r;
     Entry *se, de;
-    unsigned char *copied;
+    unsigned char *mine = NULL;
     int i, st = GO;
     memset(res, 0, sizeof *res);
     memset(&r, 0, sizeof r);
@@ -557,9 +596,10 @@ int ops_run(int op, const char *const *paths, int n, const char *dest, const Ops
     r.res = res;
     if (n <= 0)
         return GO;
+    if (!state)
+        state = mine = xrealloc(NULL, n);
+    memset(state, OS_UNREACHED, n);
     se = xrealloc(NULL, n * sizeof *se);
-    copied = xrealloc(NULL, n);
-    memset(copied, 0, n);
     for (i = 0; i < n; i++)
         if (fs_stat(paths[i], &se[i])) {
             st = fail(&r, paths[i], "It isn't there any more.");
@@ -567,7 +607,9 @@ int ops_run(int op, const char *const *paths, int n, const char *dest, const Ops
         }
 
     /* Before anything is touched: each can be read to its end, with no
-     * path too long; then, to copy, the folder to put it in, and room. */
+     * path too long; then, to copy, the folder to put it in, and room;
+     * then, for a move, the originals that are read-only, hidden or
+     * system. */
     for (i = 0; i < n; i++) {
         int f = 0, d = 0;
         long long b = 0;
@@ -591,6 +633,8 @@ int ops_run(int op, const char *const *paths, int n, const char *dest, const Ops
             char parent[DS_PATH];
             int f = 0, d = 0;
             fs_parent(paths[i], parent);
+            if (same_place(parent, dest))
+                state[i] = OS_HERE;
             if (op == OP_MOVE && (same_place(parent, dest) || fs_same_drive(paths[i], dest)))
                 continue;              /* a rename takes no room */
             count(paths[i], &se[i], &f, &d, &bytes);
@@ -600,77 +644,108 @@ int ops_run(int op, const char *const *paths, int n, const char *dest, const Ops
             st = refuse(&r, "There isn't enough room on that drive.");
             goto done;
         }
+        if (op == OP_MOVE)
+            for (i = 0; i < n && st == GO; i++)
+                if (state[i] != OS_HERE && must_copy(paths[i], dest))
+                    st = ask_originals(&r, paths[i], &se[i]);
+        if (st != GO)
+            goto done;
     }
 
     for (i = 0; i < n && st == GO; i++) {
         const char *name = base_name(paths[i]);
-        char parent[DS_PATH], to[DS_PATH], cname[DS_PATH];
+        char to[DS_PATH], cname[DS_PATH];
+        int f0 = res->files, s0 = res->skipped;
         Entry te;
-        fs_parent(paths[i], parent);
         if (op == OP_DELETE) {
             st = delete_item(&r, paths[i], &se[i]);
-        } else if (same_place(parent, dest)) {
+            continue;
+        }
+        if (state[i] == OS_HERE) {
             if (op == OP_MOVE)
                 continue;              /* it is there already */
             if (copy_name(dest, name, cname))
                 st = fail(&r, paths[i], "There is no free name for the copy.");
             else
                 st = copy_item(&r, paths[i], &se[i], dest, cname);
-        } else if (op == OP_COPY) {
+            continue;
+        }
+        if (op == OP_COPY) {
             st = copy_item(&r, paths[i], &se[i], dest, name);
-        } else {
-            /* A move. On one drive, to a name nothing has, it is a rename;
-             * otherwise (or if DOS can't rename it there) a copy now, and
-             * the original deleted after, when all is copied. */
-            if (join(dest, name, to)) {
-                st = fail(&r, paths[i], TOO_LONG);
-                break;
-            }
-            if (fs_same_drive(paths[i], dest) && fs_stat(to, &te)) {
-                int f = 0, d = 0;
-                long long b = 0;
+            continue;
+        }
+        /* A move. On one drive, to a name nothing has, it is a rename;
+         * otherwise (or if DOS can't rename it there) a copy now, and the
+         * original deleted after, when all is copied. */
+        if (join(dest, name, to)) {
+            st = fail(&r, paths[i], TOO_LONG);
+            break;
+        }
+        if (fs_same_drive(paths[i], dest)) {
+            int f = 0, d = 0;
+            long long b = 0, room;
+            count(paths[i], &se[i], &f, &d, &b);
+            if (fs_stat(to, &te)) {
                 if (progress(&r, paths[i])) {
                     st = STOPPED;
                     break;
                 }
-                count(paths[i], &se[i], &f, &d, &b);
                 if (!fs_rename(paths[i], to)) {
                     res->files += f;
                     res->folders += d;
+                    state[i] = OS_MOVED;
                     continue;
                 }
-            }
-            if (fs_same_drive(paths[i], dest)) {
-                /* a copy after all (the name is taken, or DOS wouldn't
-                 * rename it there): it needs the room a copy needs */
-                int f = 0, d = 0;
-                long long b = 0, room = fs_free(dest);
-                count(paths[i], &se[i], &f, &d, &b);
-                if (b > 0 && room >= 0 && room < b) {
-                    st = fail(&r, paths[i], "There isn't enough room on that drive.");
+                /* DOS wouldn't rename it there: a copy after all, so its
+                 * read-only, hidden and system originals are asked about
+                 * now, before it is touched */
+                st = ask_originals(&r, paths[i], &se[i]);
+                if (st != GO)
                     break;
-                }
             }
-            copied[i] = 1;
-            st = copy_item(&r, paths[i], &se[i], dest, name);
+            room = fs_free(dest);      /* a copy needs the room a copy needs */
+            if (b > 0 && room >= 0 && room < b) {
+                st = fail(&r, paths[i], "There isn't enough room on that drive.");
+                break;
+            }
         }
+        st = copy_item(&r, paths[i], &se[i], dest, name);
+        if (st == GO && res->skipped == s0)
+            state[i] = OS_COPIED;
+        else if (res->files > f0)
+            state[i] = OS_PART;
+        else if (res->skipped > s0)
+            state[i] = OS_NOTCOPIED;
     }
     if (op == OP_MOVE && st == GO && res->skipped == 0)
         for (i = 0; i < n && st == GO; i++)
-            if (copied[i]) {
+            if (state[i] == OS_COPIED) {
                 char to[DS_PATH];
+                Entry oe;
+                int r0 = r.removed;
                 st = join(dest, base_name(paths[i]), to) ? fail(&r, paths[i], TOO_LONG) : remove_moved(&r, paths[i], &se[i], to);
+                if (st == GO)
+                    state[i] = OS_MOVED;
+                else if (r.removed > r0 || fs_stat(paths[i], &oe))
+                    state[i] = OS_RMPART;
             }
-    if (op == OP_MOVE)                 /* copied (or skipped), but the original is still where it was */
-        for (i = 0; i < n; i++) {
-            char to[DS_PATH];
-            Entry te;
-            if (copied[i] && !fs_stat(paths[i], &de) && !join(dest, base_name(paths[i]), to) && !fs_stat(to, &te))
-                res->kept++;
-        }
 done:
+    if (op == OP_MOVE)
+        for (i = 0; i < n; i++)
+            switch (state[i]) {
+            case OS_MOVED: res->moved++; break;
+            case OS_COPIED: res->copied++; break;
+            case OS_PART: res->part++; break;
+            case OS_NOTCOPIED: res->notcopied++; break;
+            case OS_HERE: res->here++; break;
+            case OS_RMPART: res->rmpart++; break;
+            default: res->unreached++; break;
+            }
+    for (i = 0; i < r.nskip; i++)
+        free(r.skip[i]);
+    free(r.skip);
     free(se);
-    free(copied);
+    free(mine);
     return st;
 }
 

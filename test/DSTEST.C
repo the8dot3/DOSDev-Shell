@@ -1919,7 +1919,7 @@ static int temps(const char *rel)
 
 /* The answers the engine gets: each question takes the next one from
  * a script; the questions are counted, and the last path asked about. */
-static int ans_exists[8], ans_special[8], n_exists, n_special, n_progress, stop_at_progress;
+static int ans_exists[8], ans_special[8], ans_original[8], n_exists, n_special, n_original, n_progress, stop_at_progress;
 static char asked_path[DS_PATH];
 
 static int q_exists(const char *path)
@@ -1935,6 +1935,13 @@ static int q_special(const char *path, int a)
     return ans_special[n_special < 8 ? n_special++ : 7];
 }
 
+static int q_original(const char *path, int a)
+{
+    (void)a;
+    snprintf(asked_path, sizeof asked_path, "%s", path);
+    return ans_original[n_original < 8 ? n_original++ : 7];
+}
+
 static int q_progress(const char *path)
 {
     (void)path;
@@ -1942,7 +1949,7 @@ static int q_progress(const char *path)
     return stop_at_progress && n_progress >= stop_at_progress;
 }
 
-static const OpsAsk asker = { q_exists, q_special, q_progress };
+static const OpsAsk asker = { q_exists, q_special, q_progress, q_original };
 
 /* Progress that, before the second file, spoils the first one's copy in
  * C:\OPSC: removes it (spoil 1) or cuts it short (spoil 2). */
@@ -1960,16 +1967,16 @@ static int q_spoil(const char *path)
     return 0;
 }
 
-static const OpsAsk spoiler = { q_exists, q_special, q_spoil };
+static const OpsAsk spoiler = { q_exists, q_special, q_spoil, q_original };
 
 static void answers(int e0, int e1, int s0, int s1)
 {
     int i;
     for (i = 0; i < 8; i++) {
         ans_exists[i] = i == 0 ? e0 : e1;
-        ans_special[i] = i == 0 ? s0 : s1;
+        ans_special[i] = ans_original[i] = i == 0 ? s0 : s1;
     }
-    n_exists = n_special = n_progress = stop_at_progress = 0;
+    n_exists = n_special = n_original = n_progress = stop_at_progress = 0;
     asked_path[0] = 0;
 }
 
@@ -2267,40 +2274,94 @@ static void test_ops_move(void)
     CHECK(st == -1 && holds("D/OPS/A/ONE.TXT", "hello") && !strcmp(res.why, "Its copy isn't there as it should be, so it was kept."),
           "...and so does one whose copy is no longer whole");
 
-    /* a read-only original is asked about before a move removes it */
+    /* A move's read-only original is asked about before anything is touched. */
+    make_ops();
+    chmod(at("D/OPS/A/TWO.TXT"), 0444);
+    answers(ANS_STOP, ANS_STOP, ANS_YES, ANS_YES);
+    stop_at_progress = 1;              /* progress not yet called when it is asked */
+    st = ops_run(OP_MOVE, v, 2, "C:\\OPSC", &asker, &res);
+    CHECK(st == 1 && n_original == 1 && !strcmp(asked_path, "D:\\OPS\\A\\TWO.TXT") && n_progress == 1
+          && !there("C/OPSC/ONE.TXT"), "a move asks about a read-only original before it copies anything");
     make_ops();
     chmod(at("D/OPS/A/TWO.TXT"), 0444);
     answers(ANS_STOP, ANS_STOP, ANS_YES, ANS_YES);
     st = ops_run(OP_MOVE, v, 2, "C:\\OPSC", &asker, &res);
-    CHECK(st == 0 && n_special == 1 && !strcmp(asked_path, "D:\\OPS\\A\\TWO.TXT") && !there("D/OPS/A/TWO.TXT")
-          && holds("C/OPSC/TWO.TXT", "second") && res.kept == 0, "a read-only original is asked about; ANS_YES moves it");
+    CHECK(st == 0 && n_original == 1 && n_special == 0 && !there("D/OPS/A/TWO.TXT") && !there("D/OPS/A/ONE.TXT")
+          && holds("C/OPSC/TWO.TXT", "second") && res.moved == 2, "...ANS_YES: both are moved, and nothing more is asked");
     make_ops();
     chmod(at("D/OPS/A/TWO.TXT"), 0444);
     answers(ANS_STOP, ANS_STOP, ANS_SKIP, ANS_SKIP);
     st = ops_run(OP_MOVE, v, 2, "C:\\OPSC", &asker, &res);
-    CHECK(st == 0 && holds("D/OPS/A/TWO.TXT", "second") && holds("C/OPSC/TWO.TXT", "second") && !there("D/OPS/A/ONE.TXT")
-          && res.kept == 1 && (fs_attr("D:\\OPS\\A\\TWO.TXT") & FA_RDONLY), "...ANS_SKIP keeps that original, read-only, and counts it as kept");
+    CHECK(st == 0 && holds("D/OPS/A/TWO.TXT", "second") && !there("C/OPSC/TWO.TXT") && holds("D/OPS/A/ONE.TXT", "hello")
+          && holds("C/OPSC/ONE.TXT", "hello") && (fs_attr("D:\\OPS\\A\\TWO.TXT") & FA_RDONLY),
+          "...ANS_SKIP: that one isn't copied, and no original is removed");
+    CHECK(res.moved == 0 && res.copied == 1 && res.notcopied == 1 && res.part == 0 && res.unreached == 0,
+          "...counted exactly: 1 copied whole, 1 not copied, none moved");
     make_ops();
     chmod(at("D/OPS/A/TWO.TXT"), 0444);
     answers(ANS_STOP, ANS_STOP, ANS_STOP, ANS_STOP);
     st = ops_run(OP_MOVE, v, 2, "C:\\OPSC", &asker, &res);
-    CHECK(st == 1 && holds("D/OPS/A/TWO.TXT", "second") && res.kept >= 1, "...ANS_STOP stops there, and keeps it");
+    CHECK(st == 1 && holds("D/OPS/A/TWO.TXT", "second") && holds("D/OPS/A/ONE.TXT", "hello") && !there("C/OPSC/ONE.TXT")
+          && !there("C/OPSC/TWO.TXT") && n_progress == 0 && res.unreached == 2 && res.moved == 0,
+          "...ANS_STOP: nothing at all is touched, and both are counted as not reached");
 
-    /* kept: what a move copied but left in place */
+    /* the "all" for replacing a read-only file there is not the "all" for originals */
+    make_ops();
+    make_text("C/OPSC/ONE.TXT", "old", 0, 0);
+    chmod(at("C/OPSC/ONE.TXT"), 0444);
+    chmod(at("D/OPS/A/TWO.TXT"), 0444);
+    answers(ANS_YES, ANS_YES, ANS_SKIP, ANS_SKIP);
+    ans_original[0] = ANS_ALL;         /* "Move all" for the originals ... */
+    st = ops_run(OP_MOVE, v, 2, "C:\\OPSC", &asker, &res);
+    CHECK(n_original == 1 && n_special == 1 && holds("C/OPSC/ONE.TXT", "old") && holds("D/OPS/A/ONE.TXT", "hello"),
+          "answers about originals and about files there are kept apart: Move all doesn't replace a read-only file there");
+
+    /* exact counts */
     make_ops();
     make_text("C/OPSC/ONE.TXT", "there", 0, 0);
     answers(ANS_SKIP, ANS_SKIP, ANS_STOP, ANS_STOP);
     st = ops_run(OP_MOVE, v, 2, "C:\\OPSC", &asker, &res);
-    CHECK(st == 0 && res.kept == 2, "a move with a skip says how many originals it kept (res.kept)");
+    CHECK(st == 0 && res.notcopied == 1 && res.copied == 1 && res.moved == 0 && holds("C/OPSC/ONE.TXT", "there")
+          && holds("D/OPS/A/ONE.TXT", "hello") && holds("D/OPS/A/TWO.TXT", "second"),
+          "a move with a skip on a name already there: 1 not copied (the file there is the user's), 1 copied, none moved");
     make_ops();
     answers(ANS_STOP, ANS_STOP, ANS_STOP, ANS_STOP);
     stop_at_progress = 2;
     st = ops_run(OP_MOVE, v, 2, "C:\\OPSC", &asker, &res);
-    CHECK(st == 1 && res.kept == 1 && res.files == 1 && holds("D/OPS/A/ONE.TXT", "hello"), "...and so does a stopped one");
+    CHECK(st == 1 && res.copied == 1 && res.unreached == 1 && res.moved == 0 && holds("D/OPS/A/ONE.TXT", "hello")
+          && holds("C/OPSC/ONE.TXT", "hello") && !there("C/OPSC/TWO.TXT"), "a stopped one: 1 copied, 1 not reached");
+    make_ops();
+    answers(ANS_STOP, ANS_STOP, ANS_STOP, ANS_STOP);
+    stop_at_progress = 2;
+    st = ops_run(OP_MOVE, v, 2, "D:\\OPS\\B", &asker, &res);
+    CHECK(st == 1 && res.moved == 1 && res.copied == 0 && res.unreached == 1 && there("D/OPS/B/ONE.TXT") && there("D/OPS/A/TWO.TXT"),
+          "...on one drive: 1 moved (renamed), 1 not reached");
     make_ops();
     answers(ANS_STOP, ANS_STOP, ANS_STOP, ANS_STOP);
     st = ops_run(OP_MOVE, v, 2, "C:\\OPSC", &asker, &res);
-    CHECK(st == 0 && res.kept == 0, "...none when all were moved");
+    CHECK(st == 0 && res.moved == 2 && res.copied + res.part + res.notcopied + res.unreached + res.rmpart == 0, "all moved: 2 moved");
+    make_ops();
+    answers(ANS_STOP, ANS_STOP, ANS_STOP, ANS_STOP);
+    fs_test_remove_fail_at = 2;        /* ONE goes, TWO can't be removed (and is put back) */
+    st = ops_run(OP_MOVE, v, 2, "C:\\OPSC", &asker, &res);
+    fs_test_remove_fail_at = 0;
+    CHECK(st == -1 && res.moved == 1 && res.copied == 1 && res.rmpart == 0 && !there("D/OPS/A/ONE.TXT")
+          && holds("D/OPS/A/TWO.TXT", "second") && holds("C/OPSC/TWO.TXT", "second"),
+          "a removal that fails half way: 1 moved, 1 copied with its original kept");
+    {
+        const char *w[3];
+        w[0] = "D:\\OPS\\A\\T";
+        w[1] = "D:\\OPS\\A\\ONE.TXT";
+        w[2] = "D:\\OPS\\A\\TWO.TXT";
+        make_ops();
+        answers(ANS_STOP, ANS_STOP, ANS_STOP, ANS_STOP);
+        fs_test_remove_fail_at = 2;    /* in T: one file goes, the second can't */
+        st = ops_run(OP_MOVE, w, 3, "C:\\OPSC", &asker, &res);
+        fs_test_remove_fail_at = 0;
+        CHECK(st == -1 && res.rmpart == 1 && res.copied == 2 && res.moved == 0 && there("D/OPS/A/T")
+              && holds("C/OPSC/T/U/V/deep.txt", "deep") && holds("D/OPS/A/ONE.TXT", "hello"),
+              "...one that fails inside a folder: that original only partly removed, the other two kept");
+    }
 
     /* a same-drive move that has to copy checks the room too */
     make_ops();
@@ -2337,6 +2398,17 @@ static void test_ops_failing(void)
     CHECK(st == -1 && !strcmp(res.why, "Not renamed: the new copy is DS$TMP.000, the old file DS$TMP.001.")
           && holds("D/OPS/B/DS$TMP.000", "hello") && holds("D/OPS/B/DS$TMP.001", "old"),
           "...and if the old one can't go back either, the message names both temporary files, which hold them");
+
+    /* replacing: the file replaced can't be removed after */
+    make_ops();
+    make_text("D/OPS/B/ONE.TXT", "old", 0, 0);
+    answers(ANS_YES, ANS_YES, ANS_YES, ANS_YES);
+    fs_test_remove_fail_at = 1;
+    st = run1(OP_COPY, "D:\\OPS\\A\\ONE.TXT", "D:\\OPS\\B", &res);
+    fs_test_remove_fail_at = 0;
+    CHECK(st == -1 && !strcmp(res.why, "The file it replaced couldn't be removed; it is now DS$TMP.001.")
+          && holds("D/OPS/B/ONE.TXT", "hello") && holds("D/OPS/B/DS$TMP.001", "old"),
+          "a replaced file that can't be removed after: the message names the temporary file it is now");
 
     /* a move's original: the rename back fails */
     make_ops();
@@ -2671,24 +2743,71 @@ static int hook_vanish_two(int cmd)
 static void test_work_kept(void)
 {
     puts("File work: what a move kept, and what is gone");
+    /* a skip on a name already there, across drives */
     make_ops();
     make_text("C/OPSC/ONE.TXT", "there", 0, 0);
     reset();
     start_in("D/OPS/A", "<Down><Space><Space><Ctrl-X><Alt-G>gC:\\OPSC\n<Ctrl-V>s<Snap>\n<Alt-X>");
-    CHECK(snap_has("Nothing was moved, because 1 was skipped.") && snap_has("The copies are in C:\\OPSC")
-          && snap_has("where they were."), "a move with a skip says nothing was moved, and where the copies are");
-    CHECK(holds("D/OPS/A/ONE.TXT", "hello") && holds("D/OPS/A/TWO.TXT", "second") && screen_has(23, "Carrying 2 to move"),
-          "...the originals stay, and they are still carried");
+    CHECK(snap_has("Nothing was moved.") && snap_has("1 was copied whole, and is in C:\\OPSC.")
+          && snap_has("1 was not copied, because you skipped it.") && snap_has("These originals are where they were:")
+          && snap_has("ONE.TXT, TWO.TXT"), "a move with a skip says exactly what was copied, what wasn't, and where the originals are");
+    CHECK(holds("C/OPSC/ONE.TXT", "there") && holds("C/OPSC/TWO.TXT", "second") && holds("D/OPS/A/ONE.TXT", "hello")
+          && holds("D/OPS/A/TWO.TXT", "second") && screen_has(23, "Carrying 2 to move"),
+          "...and that is how the files are: the user's own ONE.TXT there untouched; both originals; still carried");
+    CHECK(!snap_has("copies are in"), "...it never calls the user's file a copy");
     panel_drop();
 
+    /* stopped at the question about a read-only original: nothing touched */
+    make_ops();
+    chmod(at("D/OPS/A/TWO.TXT"), 0444);
+    reset();
+    start_in("D/OPS/A", "<Down><Space><Space><Ctrl-X><Alt-G>gC:\\OPSC\n<Ctrl-V><Snap>\n<Snap>\n<Alt-X>");
+    CHECK(snap_has("Stopped, as you asked.") && snap_has("Nothing was moved.") && snap_has("2 were not reached.")
+          && !snap_has("copied"), "stopped at the question about a read-only original: nothing moved, nothing copied");
+    CHECK(holds("D/OPS/A/ONE.TXT", "hello") && holds("D/OPS/A/TWO.TXT", "second") && !there("C/OPSC/ONE.TXT")
+          && !there("C/OPSC/TWO.TXT") && temps("C/OPSC") == 0, "...and nothing was touched");
+    panel_drop();
+    reset();
+    make_ops();
+    chmod(at("D/OPS/A/TWO.TXT"), 0444);
+    start_in("D/OPS/A", "<Down><Space><Space><Ctrl-X><Alt-G>gC:\\OPSC\n<Ctrl-V><Snap>\n\n<Alt-X>");
+    CHECK(snap_has("TWO.TXT is read-only.") && snap_has("Move it anyway?") && snap_has(" Move "), "...the question says Move");
+    panel_drop();
+
+    /* stopped half way */
     make_ops();
     reset();
     t_batch = 1;
     start_in("D/OPS/A", "<Down><Space><Space><Ctrl-X><Alt-G>gC:\\OPSC\n<Ctrl-V><Esc><Right>\n<Esc>\n<Snap>\n<Alt-X>");
     t_batch = 0;
-    CHECK(snap_has("Stopped, as you asked.") && snap_has("1 copied; no original was removed.") && holds("D/OPS/A/ONE.TXT", "hello")
-          && holds("D/OPS/A/TWO.TXT", "second") && screen_has(23, "Carrying 2 to move"),
-          "a move stopped half way says how many were copied, and that no original was removed");
+    CHECK(snap_has("Stopped, as you asked.") && snap_has("Nothing was moved.") && snap_has("1 was copied whole, and is in C:\\OPSC.")
+          && snap_has("1 was not reached.") && snap_has("ONE.TXT, TWO.TXT"), "a move stopped half way gives the exact counts");
+    CHECK(holds("D/OPS/A/ONE.TXT", "hello") && holds("D/OPS/A/TWO.TXT", "second") && holds("C/OPSC/ONE.TXT", "hello")
+          && !there("C/OPSC/TWO.TXT") && screen_has(23, "Carrying 2 to move"), "...as the files are");
+    panel_drop();
+
+    /* stopped half way on one drive: what was renamed is moved */
+    make_ops();
+    reset();
+    t_batch = 1;
+    start_in("D/OPS/A", "<Down><Space><Space><Ctrl-X><Alt-G>gD:\\OPS\\B\n<Ctrl-V><Esc><Right>\n<Esc>\n<Snap>\n<Alt-X>");
+    t_batch = 0;
+    CHECK(snap_has("1 was moved.") && snap_has("1 was not reached.") && snap_has("This original is where it was:") && snap_has(" TWO.TXT ") && !snap_has("copied"),
+          "...on one drive, 1 moved and 1 not reached, nothing called a copy");
+    CHECK(there("D/OPS/B/ONE.TXT") && !there("D/OPS/A/ONE.TXT") && there("D/OPS/A/TWO.TXT"), "...as the files are");
+    panel_drop();
+
+    /* a removal that fails half way */
+    make_ops();
+    reset();
+    fs_test_remove_fail_at = 2;        /* T is first: one of its files goes, the next can't */
+    start_in("D/OPS/A", "<Alt-E>a<Ctrl-X><Alt-G>gC:\\OPSC\n<Ctrl-V><Snap>\n<Alt-X>");
+    fs_test_remove_fail_at = 0;
+    CHECK(snap_has("Stopped at D:\\OPS\\A\\T\\") && snap_has("Nothing was moved.") && snap_has("2 were copied whole, and are in")
+          && snap_has("1 original was only partly removed; its copy is") && snap_has("whole, in C:\\OPSC.") && snap_has("ONE.TXT, TWO.TXT"),
+          "a removal that fails half way gives the exact numbers");
+    CHECK(holds("C/OPSC/T/U/V/deep.txt", "deep") && holds("C/OPSC/ONE.TXT", "hello") && holds("C/OPSC/TWO.TXT", "second")
+          && there("D/OPS/A/T") && holds("D/OPS/A/ONE.TXT", "hello") && holds("D/OPS/A/TWO.TXT", "second"), "...as the files are");
     panel_drop();
 
     make_ops();

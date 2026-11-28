@@ -756,6 +756,24 @@ static int ask_exists(const char *path)
     return answer(ui_ask_def("Already there", s, "~R~eplace|~S~kip|Replace ~a~ll|S~t~op", 3));
 }
 
+/* "MAIN.C is read-only and hidden." */
+static void special_text(char *s, size_t size, const char *path, int a)
+{
+    snprintf(s, size, "%s is %s%s%s%s%s.", shown_name(path),
+             a & FA_RDONLY ? "read-only" : "", (a & FA_RDONLY) && (a & (FA_HIDDEN | FA_SYSTEM)) ? " and " : "",
+             a & FA_HIDDEN ? "hidden" : "", (a & FA_HIDDEN) && (a & FA_SYSTEM) ? " and " : "",
+             a & FA_SYSTEM ? "a system file" : "");
+}
+
+/* A move's original of that kind, asked about before the move begins. */
+static int ask_original(const char *path, int a)
+{
+    char s[DS_PATH + 120];
+    special_text(s, sizeof s - 40, path, a);
+    strcat(s, "\nMove it anyway? Skip leaves it where it is.");
+    return answer(ui_ask_def("Move", s, "~M~ove|~S~kip|Move ~a~ll|S~t~op", 3));
+}
+
 static int ask_special(const char *path, int a)
 {
     char s[DS_PATH + 120];
@@ -773,7 +791,7 @@ static int ask_progress(const char *path)
     return ui_progress(verb, path);
 }
 
-static const OpsAsk asker = { ask_exists, ask_special, ask_progress };
+static const OpsAsk asker = { ask_exists, ask_special, ask_progress, ask_original };
 
 /* How it went, when it didn't go as asked: total is the files it was to
  * do. */
@@ -805,11 +823,81 @@ static int files_in(char **v, int n)
     return total;
 }
 
+/* "1 was", "3 were" */
+static const char *was(int n)
+{
+    return n == 1 ? "was" : "were";
+}
+
+/* A line more on s: fmt with a number and two strings. */
+static void addf(char *s, size_t size, const char *fmt, int a, const char *b, const char *c)
+{
+    size_t len = strlen(s);
+    char t[DS_PATH + 120];
+    snprintf(t, sizeof t, fmt, a, b, c);
+    snprintf(s + len, size - len, "%s%s", len ? "\n" : "", t);
+}
+
+/* A line more on s, as it is. */
+static void addl(char *s, size_t size, const char *line)
+{
+    size_t len = strlen(s);
+    snprintf(s + len, size - len, "%s%s", len ? "\n" : "", line);
+}
+
+/* What a move that didn't move everything did, from the engine's exact
+ * counts, and each original left in place by name (or by number when
+ * there are many). Never a copy where none was made. */
+static void move_report(int st, const OpsResult *res, const unsigned char *state)
+{
+    char s[3 * DS_PATH + 600] = "", names[200] = "";
+    int i, left = 0, fit = 1;
+    if (st < 0)
+        snprintf(s, sizeof s, "Stopped at %s: %s", res->failed[0] ? res->failed : mid.dir, res->why);
+    else if (st > 0)
+        snprintf(s, sizeof s, "Stopped, as you asked.");
+    if (res->moved)
+        addf(s, sizeof s, "%d %s moved.%s", res->moved, was(res->moved), "");
+    else
+        addl(s, sizeof s, "Nothing was moved.");
+    if (res->copied)
+        addf(s, sizeof s, "%d %s copied whole, and %s in", res->copied, was(res->copied), res->copied == 1 ? "is" : "are");
+    if (res->copied) {
+        size_t len = strlen(s);
+        snprintf(s + len, sizeof s - len, " %s.", mid.dir);
+    }
+    if (res->part)
+        addf(s, sizeof s, "%d %s copied only in part, into %s.", res->part, was(res->part), mid.dir);
+    if (res->notcopied)
+        addf(s, sizeof s, "%d %s not copied, because you skipped %s.", res->notcopied, was(res->notcopied),
+             res->notcopied == 1 ? "it" : "them");
+    if (res->unreached)
+        addf(s, sizeof s, "%d %s not reached.%s", res->unreached, was(res->unreached), "");
+    if (res->rmpart)
+        addf(s, sizeof s, "%d original %s only partly removed; its copy is whole, in %s.", res->rmpart, was(res->rmpart), mid.dir);
+    for (i = 0; i < ncarry; i++)
+        if (state[i] == OS_COPIED || state[i] == OS_PART || state[i] == OS_NOTCOPIED || state[i] == OS_UNREACHED) {
+            const char *nm = base_name(carry[i]);
+            if (strlen(names) + strlen(nm) + 3 >= sizeof names - 1)
+                fit = 0;
+            else
+                snprintf(names + strlen(names), sizeof names - strlen(names), "%s%s", left ? ", " : "", nm);
+            left++;
+        }
+    if (left && fit && left <= 4) {
+        addl(s, sizeof s, left == 1 ? "This original is where it was:" : "These originals are where they were:");
+        addl(s, sizeof s, names);
+    } else if (left)
+        addf(s, sizeof s, "%d originals are where they were.%s%s", left, "", "");
+    ui_message(st == 0 ? "Not all moved" : "Stopped", s);
+}
+
 void panel_paste(void)
 {
     OpsResult res;
     Entry e;
     char s[DS_PATH + 200];
+    unsigned char *state;
     int i, j, st, total, had = ncarry;
     if (!ncarry) {
         ui_message("Nothing carried", "Nothing is being carried. Select or mark what you want, press Ctrl+C to "
@@ -834,30 +922,22 @@ void panel_paste(void)
     }
     verb = carry_move ? "Moving" : "Copying";
     total = files_in(carry, ncarry);
-    st = ops_run(carry_move ? OP_MOVE : OP_COPY, (const char *const *)carry, ncarry, mid.dir, &asker, &res);
-    if (!carry_move || !res.kept) {
-        if (st == 0 && carry_move)
-            carry_free();              /* moved: nothing is carried now. A copy can be put down again. */
+    if (!carry_move) {
+        st = ops_run(OP_COPY, (const char *const *)carry, ncarry, mid.dir, &asker, &res);
         panel_reread();
         report(st, &res, total);
         return;
     }
-    /* A move that copied but kept originals: they stay carried, and the
-     * user is told where each half is. */
+    state = xrealloc(NULL, ncarry);
+    st = ops_run_states(OP_MOVE, (const char *const *)carry, ncarry, mid.dir, &asker, &res, state);
     panel_reread();
-    if (st == 0 && res.kept >= ncarry)
-        snprintf(s, sizeof s, "Nothing was moved, because %d %s skipped.\nThe copies are in %s, and the originals are "
-                 "where they were.", res.skipped, res.skipped == 1 ? "was" : "were", mid.dir);
+    if (res.moved + res.here < ncarry)
+        move_report(st, &res, state);  /* something stays: it is still carried */
     else if (st == 0)
-        snprintf(s, sizeof s, "%d of %d %s not moved, because %d %s skipped.\nTheir copies are in %s, and their "
-                 "originals are where they were.", res.kept, ncarry, res.kept == 1 ? "was" : "were", res.skipped,
-                 res.skipped == 1 ? "was" : "were", mid.dir);
-    else if (st > 0)
-        snprintf(s, sizeof s, "Stopped, as you asked.\n%d copied; no original was removed.", res.files);
+        carry_free();                  /* all moved: nothing is carried now */
     else
-        snprintf(s, sizeof s, "Stopped at %s: %s %d of the originals %s still where %s.", res.failed[0] ? res.failed : mid.dir,
-                 res.why, res.kept, res.kept == 1 ? "is" : "are", res.kept == 1 ? "it was" : "they were");
-    ui_message(st == 0 ? "Not moved" : "Stopped", s);
+        report(st, &res, total);
+    free(state);
 }
 
 void panel_delete(void)

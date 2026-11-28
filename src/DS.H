@@ -287,13 +287,33 @@ typedef struct {
     int  (*special)(const char *path, int attr);/* read-only, hidden or system, about to be replaced or
                                                  * deleted (a move's original too) */
     int  (*progress)(const char *path);         /* before each file: 1 stops here */
+    /* A move's original that is read-only, hidden or system: asked before
+     * anything is copied or removed (NULL: special is asked). ANS_SKIP
+     * leaves it where it is, uncopied; ANS_STOP stops with nothing done. */
+    int  (*original)(const char *path, int attr);
 } OpsAsk;
-/* kept: a move copied this many of the things it was given but left
- * their originals where they were (something was skipped, or it was
- * stopped, or an original was read-only and the answer was to skip). */
-typedef struct { int files, folders, skipped, kept; char failed[DS_PATH]; char why[80]; } OpsResult;
+/* files: files copied, moved or deleted; folders: made or removed;
+ * skipped: files and folders skipped. A move also counts each of the
+ * things it was given by what became of it; the counts add up to n:
+ *   moved      in its new place, the original gone
+ *   copied     copied whole, the original kept where it was
+ *   part       copied in part (something in it skipped, or a failure),
+ *              the original kept
+ *   notcopied  nothing of it copied, because it was skipped
+ *   unreached  not started: stopped, or failed, before it
+ *   here       already in that folder: nothing to do
+ *   rmpart     copied whole, but its original only partly removed
+ * ops_run_states also gives each one's OS_ state, in state (n bytes). */
+enum { OS_UNREACHED, OS_MOVED, OS_COPIED, OS_PART, OS_NOTCOPIED, OS_HERE, OS_RMPART };
+typedef struct {
+    int files, folders, skipped;
+    int moved, copied, part, notcopied, unreached, here, rmpart;
+    char failed[DS_PATH]; char why[80];
+} OpsResult;
 int  ops_count(const char *path, int *files, int *folders);  /* the path itself and all inside it; 0, or -1 */
 int  ops_run(int op, const char *const *paths, int n, const char *dest, const OpsAsk *ask, OpsResult *res);
+int  ops_run_states(int op, const char *const *paths, int n, const char *dest, const OpsAsk *ask, OpsResult *res,
+                    unsigned char *state);
 int  ops_rename(const char *path, const char *new_name);     /* 0, or -1 and ops_why */
 int  ops_mkdir(const char *dir, const char *name);           /* 0, or -1 and ops_why */
 int  ops_valid_name(const char *name);                       /* no \ / : * ? " < > | , not empty, not . or .. */
