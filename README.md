@@ -7,11 +7,15 @@ own in any DOS system with a 386 or newer and a DPMI server (CWSDPMI).
 
 This is DS 0.1, being built. So far DS starts in the current folder and
 shows it in three columns: the folder above on the left, the folder's
-entries in the middle, and a column on the right that will hold a preview
-(it is empty for now). The arrow keys, PgUp, PgDn, Home and End move;
-Right or Enter goes into a folder, Left or Backspace goes up; typing a
-name's first letters finds it; F2 picks a drive. Alt+X ends DS. The menus
-are drawn but do not open yet.
+entries in the middle, and a preview of the selected entry on the right.
+The preview shows the first lines of a source or text file (source in
+its syntax colours), the entries of a folder, what a DOSDev project's
+`project.ini` says, or the size, date and attributes of any other file.
+The status row says what the selected entry is, its size, and what Enter
+will do with it. The arrow keys, PgUp, PgDn, Home and End move; Right or
+Enter goes into a folder, Left or Backspace goes up; typing a name's
+first letters finds it; F2 picks a drive. Enter does not open files yet.
+Alt+X ends DS. The menus are drawn but do not open yet.
 
 ## Building
 

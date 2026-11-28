@@ -1,0 +1,121 @@
+/* DS - what a file is: its kind, from its name (and for a folder, from
+ * whether it holds a project.ini), what DS calls it, and what Enter does
+ * with it. The lists and the preview draw an entry's icon from its kind
+ * with kind_icon(), the one place that draws one. */
+#include <ctype.h>
+#include <string.h>
+#include "DS.H"
+
+/* The extension of a name in capitals ("C" for MAIN.c), or "" if it has
+ * none or one longer than 7 characters. */
+static void ext_of(const char *name, char *out)
+{
+    const char *dot = strrchr(name, '.');
+    int i;
+    out[0] = 0;
+    if (!dot || dot == name || strlen(dot + 1) > 7)
+        return;
+    for (i = 0; dot[1 + i]; i++)
+        out[i] = (char)toupper((unsigned char)dot[1 + i]);
+    out[i] = 0;
+}
+
+/* Is the extension one of a list such as " C H CPP "? */
+static int ext_in(const char *ext, const char *list)
+{
+    const char *p = list;
+    size_t n = strlen(ext);
+    if (!n)
+        return 0;
+    while ((p = strstr(p, ext)) != NULL) {
+        if (p[-1] == ' ' && p[n] == ' ')
+            return 1;
+        p++;
+    }
+    return 0;
+}
+
+#define SOURCE_EXTS " C H CPP HPP ASM INC S PAS PP BAS MAK "
+#define TEXT_EXTS   " TXT INI CFG LOG LSM MD DIZ NFO CONF ME "
+
+int kind_of(const char *dir, const Entry *e)
+{
+    char ext[8], p[DS_PATH], ini[DS_PATH];
+    if (e->attr & FA_DIR) {
+        if (!dir[0] && isalpha((unsigned char)e->name[0]) && e->name[1] == ':' && !e->name[2])
+            return K_DRIVE;
+        fs_join(dir, e->name, p);
+        fs_join(p, "project.ini", ini);
+        return fs_exists(ini) ? K_PROJECT : K_FOLDER;
+    }
+    ext_of(e->name, ext);
+    if (eq_nocase(e->name, "Makefile") || ext_in(ext, SOURCE_EXTS))
+        return K_SOURCE;
+    if (eq_nocase(e->name, "README") || eq_nocase(e->name, "LICENSE") || eq_nocase(e->name, "COPYING")
+        || ext_in(ext, TEXT_EXTS))
+        return K_TEXT;
+    if (ext_in(ext, " EXE COM "))
+        return K_PROGRAM;
+    if (ext_in(ext, " BAT "))
+        return K_BATCH;
+    return K_OTHER;
+}
+
+const char *kind_name(int kind, const char *name)
+{
+    char ext[8];
+    switch (kind) {
+    case K_FOLDER: return "Folder";
+    case K_PROJECT: return "DOSDev project";
+    case K_TEXT: return "Text";
+    case K_PROGRAM: return "Program";
+    case K_BATCH: return "Batch file";
+    case K_DRIVE: return "Drive";
+    case K_SOURCE:
+        ext_of(name, ext);
+        if (eq_nocase(name, "Makefile") || ext_in(ext, " MAK "))
+            return "Makefile";
+        if (ext_in(ext, " H "))
+            return "C header";
+        if (ext_in(ext, " CPP "))
+            return "C++ source";
+        if (ext_in(ext, " HPP "))
+            return "C++ header";
+        if (ext_in(ext, " ASM INC S "))
+            return "Assembly source";
+        if (ext_in(ext, " PAS PP "))
+            return "Pascal source";
+        if (ext_in(ext, " BAS "))
+            return "BASIC source";
+        return "C source";
+    default: return "File";
+    }
+}
+
+int kind_enter(int kind)
+{
+    switch (kind) {
+    case K_FOLDER: case K_PROJECT: case K_DRIVE: return E_ENTER;
+    case K_SOURCE: case K_TEXT: return E_EDIT;
+    case K_PROGRAM: return E_RUN;
+    case K_BATCH: return E_ASK;
+    default: return E_SHOW;
+    }
+}
+
+const char *kind_enter_text(int kind)
+{
+    switch (kind_enter(kind)) {
+    case E_ENTER: return "Enter goes in";
+    case E_EDIT: return "Enter opens it in DE";
+    case E_RUN: return "Enter runs it";
+    case E_ASK: return "Enter asks: run or edit";
+    default: return "";
+    }
+}
+
+void kind_icon(int r, int c, int kind, int a)
+{
+    put(r, c, kind == K_FOLDER || kind == K_PROJECT || kind == K_DRIVE ? 0x10 : ' ', a);
+    put(r, c + 1, ' ', a);
+}

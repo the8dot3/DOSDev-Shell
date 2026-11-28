@@ -193,3 +193,19 @@ void plat_drive_dir(int letter, char *out)
     if (toupper(out[0]) != toupper(letter))
         snprintf(out, DS_PATH, "%c:\\", toupper(letter));
 }
+
+/* ---- files ------------------------------------------------------------------- */
+/* FS.C opens files with this in the tests (on DOS, with fopen): the host's
+ * file for a DS path. It counts the files opened; FS.C counts the reads of
+ * fs_load and the bytes they read. */
+int t_file_opens, t_file_reads;
+long t_file_bytes;
+
+FILE *t_fopen(const char *path)
+{
+    char p[DS_PATH + 64];
+    t_file_opens++;
+    if (host_path(path, p, sizeof p))
+        return NULL;
+    return fopen(p, "rb");
+}

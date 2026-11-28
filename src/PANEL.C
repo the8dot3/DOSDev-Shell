@@ -27,7 +27,7 @@ static long find_ms;
  * extra goes to the right column. */
 #define LEFT_W 16
 #define MID_W  31
-#define CH_MARK 0x10                   /* the marker on the row you are on, and a folder's plain icon */
+#define CH_MARK 0x10                   /* the marker on the row you are on */
 
 static int list_rows(void)
 {
@@ -40,12 +40,25 @@ static void set_list(List *l, const char *dir, Entry *e, int n)
 {
     free(l->e);
     free(l->mark);
+    free(l->kind);
     snprintf(l->dir, sizeof l->dir, "%s", dir);
     l->e = e;
     l->n = n;
     l->cur = l->top = 0;
     l->mark = xrealloc(NULL, n);
     memset(l->mark, 0, n);
+    l->kind = xrealloc(NULL, n);
+    memset(l->kind, 0xFF, n);
+}
+
+/* An entry's kind, found the first time it is asked for: a folder's
+ * means looking for its project.ini, so it is done only for the rows
+ * drawn, and once. */
+static int list_kind(List *l, int i)
+{
+    if (l->kind[i] == 0xFF)
+        l->kind[i] = (unsigned char)kind_of(l->dir, &l->e[i]);
+    return l->kind[i];
 }
 
 /* The drives, as the left column shows them at a drive's root: "C:" ... */
@@ -136,6 +149,11 @@ int panel_go(const char *dir)
 const Entry *panel_sel(void)
 {
     return mid.n ? &mid.e[mid.cur] : NULL;
+}
+
+int panel_sel_kind(void)
+{
+    return mid.n ? list_kind(&mid, mid.cur) : -1;
 }
 
 void panel_reread(void)
@@ -327,19 +345,6 @@ static void size_text(long s, char *out, size_t n)
         snprintf(out, n, "%ld G", s / 1073741824 + (s % 1073741824 >= 536870912));
 }
 
-/* 9214 as 9,214. */
-static void commas(long v, char *out)
-{
-    char d[24];
-    int n = snprintf(d, sizeof d, "%ld", v), i, j = 0;
-    for (i = 0; i < n; i++) {
-        out[j++] = d[i];
-        if (d[i] != '-' && (n - 1 - i) % 3 == 0 && i < n - 1)
-            out[j++] = ',';
-    }
-    out[j] = 0;
-}
-
 /* today, Nov 27, or a year. */
 static void date_text(long t, const struct tm *now, char *out, size_t n)
 {
@@ -422,8 +427,7 @@ static void column(List *l, int r, int c, int h, int w, int middle, const char *
         fill(rr, x, 1, iw, ' ', a);
         if (k == l->cur)
             put(rr, x, CH_MARK, a);
-        if (e->attr & FA_DIR)
-            put(rr, x + 1, CH_MARK, a);
+        kind_icon(rr, x + 1, list_kind(l, k), a);
         text(rr, x + 3, e->name, a, nw);
         if (middle) {
             char s[24];
@@ -451,19 +455,26 @@ void panel_draw(void)
     preview_draw(r + 1, rc + 1, h - 2, rw - 2);
 }
 
+/* Left: what the selection is, its size in bytes (not for a folder) and
+ * what Enter does with it, "C source \xFA 9,214 bytes \xFA Enter opens it
+ * in DE"; or the find text. Right: the folder's counts. */
 void panel_status(void)
 {
-    char l[DS_PATH + 48], r[64], n[24];
+    char l[DS_PATH + 48], r[64], n[32];
     const Entry *e = panel_sel();
     if (nfind)
         snprintf(l, sizeof l, "Find: %s", find);
     else if (!e)
         l[0] = 0;
-    else if (e->attr & FA_DIR)
-        snprintf(l, sizeof l, "%s", e->name);
     else {
-        commas(e->size, n);
-        snprintf(l, sizeof l, "%s \xFA %s byte%s", e->name, n, e->size == 1 ? "" : "s");
+        int k = panel_sel_kind();
+        size_t len = (size_t)snprintf(l, sizeof l, "%s", kind_name(k, e->name));
+        if (!(e->attr & FA_DIR)) {
+            commas(e->size, n);
+            len += (size_t)snprintf(l + len, sizeof l - len, " \xFA %s byte%s", n, e->size == 1 ? "" : "s");
+        }
+        if (kind_enter_text(k)[0])
+            snprintf(l + len, sizeof l - len, " \xFA %s", kind_enter_text(k));
     }
     snprintf(r, sizeof r, "%d folder%s, %d file%s", nfolders, nfolders == 1 ? "" : "s", nfiles, nfiles == 1 ? "" : "s");
     ui_status(l, mid.dir[0] ? r : "");

@@ -68,6 +68,12 @@ int  fs_ready(const char *path);            /* 1 if the folder can be read now *
 void fs_parent(const char *path, char *out);/* "D:\A\B" -> "D:\A"; a root gives itself */
 void fs_join(const char *dir, const char *name, char *out);
 int  fs_is_root(const char *path);
+/* Files, through C's stdio. fs_load reads the start of a file into buf:
+ * at most max bytes, in pieces, stopping early once it holds lines line
+ * ends (0: no such limit). It returns the bytes read, or -1 if the file
+ * can't be opened. fs_exists: 1 if the file can be opened. */
+long fs_load(const char *path, char *buf, long max, int lines);
+int  fs_exists(const char *path);
 /* The platform: every entry of a folder but . and .., one call of each
  * for each; each returns 1 to stop early. 0, or -1 if the folder can't be
  * read. On DOS it never asks "Abort, Retry, Fail": a drive that isn't
@@ -82,6 +88,7 @@ void *xrealloc(void *p, size_t n);     /* never NULL: out of memory ends DS */
 char *xstrdup(const char *s);
 int   eq_nocase(const char *a, const char *b);
 const char *base_name(const char *path);   /* the name after the last \ / or : */
+void commas(long v, char *out);            /* 9214 as "9,214"; out holds 32 */
 
 /* ---- the screen and colours: SCREEN.C (DE's) ------------------------------ */
 /* The colour roles are DE's; DS draws with the ones that fit its parts. */
@@ -170,22 +177,40 @@ int  ui_message(const char *title, const char *text);
  * letter: returns its number, or -1 for Esc. */
 int  ui_list(const char *title, const char *const *items, int n, int sel, int r, int c);
 
+/* ---- what a file is: KIND.C ------------------------------------------------- */
+/* A kind comes from the name alone, but for K_PROJECT: a folder that
+ * holds a project.ini. K_DRIVE is a drive in the drives list ("C:"). */
+enum { K_FOLDER, K_PROJECT, K_SOURCE, K_TEXT, K_PROGRAM, K_BATCH, K_OTHER, K_DRIVE, K_COUNT };
+enum { E_ENTER, E_EDIT, E_RUN, E_ASK, E_SHOW };            /* what Enter does */
+int         kind_of(const char *dir, const Entry *e);
+const char *kind_name(int kind, const char *name);         /* "C source", "Folder" ... */
+int         kind_enter(int kind);
+const char *kind_enter_text(int kind);                     /* "Enter opens it in DE" ... */
+/* The two cells in front of a name in the lists and the folder preview,
+ * for an entry of this kind. Plain characters: \x10 and a space for a
+ * folder, a project or a drive; two spaces for the rest. */
+void        kind_icon(int r, int c, int kind, int a);
+
 /* ---- the three columns: PANEL.C ---------------------------------------------- */
 /* The left column is the folder above (at a drive's root: the drives),
  * its cursor on the folder you are in; the middle one is where you are;
  * the right one shows what is selected (PREVIEW.C). mark holds one byte
  * for each entry (marking comes in a later task; a marked one is drawn in
- * A_SELECT). */
-typedef struct { char dir[DS_PATH]; Entry *e; int n, cur, top; unsigned char *mark; } List;
+ * A_SELECT). kind holds each entry's K_ kind once it is known, 0xFF before. */
+typedef struct { char dir[DS_PATH]; Entry *e; int n, cur, top; unsigned char *mark, *kind; } List;
 extern List mid, left;
 int  panel_go(const char *dir);             /* 0, or -1 with the lists unchanged */
 void panel_draw(void);                      /* the three frames, lists, scroll bars */
 void panel_status(void);                    /* the status row */
 int  panel_key(int k);                      /* 1 if it used the key */
 const Entry *panel_sel(void);               /* NULL in an empty folder */
+int  panel_sel_kind(void);                  /* its K_ kind; -1 in an empty folder */
 void panel_reread(void);                    /* keeps the selection by name when it can */
 
 /* ---- the right column's inside: PREVIEW.C ------------------------------------ */
+/* Draws a preview of the selected entry into rows r to r + h - 1,
+ * columns c to c + w - 1. A file or folder is read when the selection
+ * changes to it, not on each draw. */
 void preview_draw(int r, int c, int h, int w);
 
 /* ---- starting and the main loop: MAIN.C ------------------------------------- */

@@ -55,6 +55,19 @@ const char *base_name(const char *path)
     return p;
 }
 
+/* 9214 as 9,214. */
+void commas(long v, char *out)
+{
+    char d[24];
+    int n = snprintf(d, sizeof d, "%ld", v), i, j = 0;
+    for (i = 0; i < n; i++) {
+        out[j++] = d[i];
+        if (d[i] != '-' && (n - 1 - i) % 3 == 0 && i < n - 1)
+            out[j++] = ',';
+    }
+    out[j] = 0;
+}
+
 /* ---- the screen and the main loop -------------------------------------------------- */
 
 void ds_paint(void)

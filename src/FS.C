@@ -1,6 +1,7 @@
-/* DS - the file system layer: paths, reading a folder, the drives. It is
- * plain C; the platform (DOS.C, or the tests' stand-in) does the reading,
- * an entry at a time, and this file keeps, filters and sorts them.
+/* DS - the file system layer: paths, reading a folder, the drives, and
+ * the start of a file. It is plain C; the platform (DOS.C, or the tests'
+ * stand-in) reads a folder, an entry at a time, and this file keeps,
+ * filters and sorts them. Files are read with C's stdio.
  *
  * A path is DOS's: a drive letter, a colon and names joined by \. A
  * drive's root is "D:\"; no other path ends in \. */
@@ -107,4 +108,53 @@ int fs_ready(const char *path)
 int fs_drives(char *letters)
 {
     return plat_drives(letters);
+}
+
+/* ---- files -------------------------------------------------------------------------- */
+/* Plain stdio: on DOS a DS path is the file's name. The tests open the
+ * host's file for it instead (test/HOSTPLAT.C), and count what is read. */
+#ifdef DS_TEST
+FILE *t_fopen(const char *path);
+extern int t_file_reads;
+extern long t_file_bytes;
+#define open_file(p) t_fopen(p)
+#else
+#define open_file(p) fopen((p), "rb")
+#endif
+
+#define PIECE 4096                      /* fs_load reads this much at a time */
+
+long fs_load(const char *path, char *buf, long max, int lines)
+{
+    FILE *f = open_file(path);
+    long n = 0;
+    int ends = 0;
+    if (!f)
+        return -1;
+#ifdef DS_TEST
+    t_file_reads++;
+#endif
+    while (n < max && (!lines || ends < lines)) {
+        size_t want = max - n < PIECE ? (size_t)(max - n) : PIECE, got = fread(buf + n, 1, want, f), i;
+#ifdef DS_TEST
+        t_file_bytes += (long)got;
+#endif
+        for (i = 0; i < got; i++)
+            if (buf[n + i] == '\n')
+                ends++;
+        n += (long)got;
+        if (got < want)
+            break;
+    }
+    fclose(f);
+    return n;
+}
+
+int fs_exists(const char *path)
+{
+    FILE *f = open_file(path);
+    if (!f)
+        return 0;
+    fclose(f);
+    return 1;
 }

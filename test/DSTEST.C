@@ -25,6 +25,8 @@ extern unsigned char t_pal[48];
 extern long t_ms;
 extern char fs_test_root[DS_PATH], t_dir_fail[DS_PATH];
 extern int t_dir_reads;
+extern int t_file_opens, t_file_reads;
+extern long t_file_bytes;
 
 /* The script's own keys, which DS never sees (HOSTPLAT.C). */
 #define T_SNAP 0x10000
@@ -385,7 +387,12 @@ static void test_message(void)
  *            year), lower.c, MAIN.C (9,214, today), My notes.txt,
  *            OLD.TXT (last year), README.TXT (24 K), .hidden
  *   D/BIG/   F0000.TXT ... F4999.TXT
- *   E/       (empty) */
+ *   D/TEXTS/ HUGE.TXT (1 MB, one line), README, RO.DAT (read-only),
+ *            TAB.TXT, ZERO.TXT (a zero byte: not text)
+ *   D/WIRE/  a DOSDev project: SRC/, MAIN.C, project.ini
+ *   E/       (empty)
+ * MAIN.C holds a C comment of three lines and a function; the other files
+ * in PROJ are zero bytes. */
 static char root[200];
 static long t_today, t_thisyear, t_lastyear;
 static char thisyear_text[8], lastyear_text[8];
@@ -414,11 +421,35 @@ static void make_file(const char *rel, long size, long mtime)
     }
 }
 
+/* A file holding text, made up to size bytes with line ends. */
+static void make_text(const char *rel, const char *text, long size, long mtime)
+{
+    FILE *f;
+    long n = (long)strlen(text);
+    make_file(rel, 0, 0);
+    f = fopen(at(rel), "wb");
+    if (!f) {
+        perror(at(rel));
+        exit(2);
+    }
+    fputs(text, f);
+    for (; n < size; n++)
+        fputc('\n', f);
+    fclose(f);
+    if (mtime) {
+        struct utimbuf u;
+        u.actime = u.modtime = (time_t)mtime;
+        utime(at(rel), &u);
+    }
+}
+
+#define MAIN_C_TEXT "/* MAIN.C: where it starts.\n * The second line of the comment.\n */\nint main(void)\n{\n\treturn 0;\n}\n"
+
 static void make_tree(void)
 {
     static const char *const dirs[] = {
         "C", "D", "D/PROJ", "D/PROJ/A_VERY_LONG_FOLDER_NAME", "D/PROJ/A_VERY_LONG_FOLDER_NAME/ANOTHER_LONG_NAME",
-        "D/PROJ/EMPTY", "D/PROJ/LIBS", "D/PROJ/LOCKED", "D/BIG", "E",
+        "D/PROJ/EMPTY", "D/PROJ/LIBS", "D/PROJ/LOCKED", "D/BIG", "D/TEXTS", "D/WIRE", "D/WIRE/SRC", "E",
     };
     static const char *const months[] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
     time_t now = time(NULL);
@@ -455,7 +486,7 @@ static void make_tree(void)
     make_file("D/PROJ/DATA.BIN", 3L * 1024 * 1024, t_thisyear);
     make_file("D/PROJ/GFX.C", 212, t_thisyear);
     make_file("D/PROJ/lower.c", 1, t_thisyear);
-    make_file("D/PROJ/MAIN.C", 9214, t_today);
+    make_text("D/PROJ/MAIN.C", MAIN_C_TEXT, 9214, t_today);
     make_file("D/PROJ/My notes.txt", 5, t_thisyear);
     make_file("D/PROJ/OLD.TXT", 10, t_lastyear);
     make_file("D/PROJ/README.TXT", 24 * 1024, t_thisyear);
@@ -464,6 +495,36 @@ static void make_tree(void)
         snprintf(name, sizeof name, "D/BIG/F%04d.TXT", i);
         make_file(name, 0, 0);
     }
+    {
+        FILE *f = fopen(at("D/TEXTS/HUGE.TXT"), "wb");
+        long k;
+        if (!f) {
+            perror(at("D/TEXTS/HUGE.TXT"));
+            exit(2);
+        }
+        fputs("HUGE starts here ", f);
+        for (k = 17; k < 1024L * 1024; k++)
+            fputc('a' + (int)((k - 17) % 26), f);
+        fclose(f);
+    }
+    make_text("D/TEXTS/README", "Read this first.\n", 0, 0);
+    make_text("D/TEXTS/RO.DAT", "kept\n", 0, t_thisyear);
+    chmod(at("D/TEXTS/RO.DAT"), 0444);
+    make_text("D/TEXTS/TAB.TXT", "\tindented\nnot\n", 0, 0);
+    make_text("D/TEXTS/ZERO.TXT", "abc", 0, 0);
+    {
+        FILE *f = fopen(at("D/TEXTS/ZERO.TXT"), "ab");
+        if (f) {
+            fputs("\001\002", f);
+            fputc(0, f);
+            fputs("def\n", f);
+            fclose(f);
+        }
+    }
+    make_text("D/WIRE/MAIN.C", "int x;\n", 0, 0);
+    make_text("D/WIRE/project.ini",
+              "# A DOSDev project\n[project]\nname = Wireframe demo\ntemplate = c-djgpp\n"
+              "  build_on=dos\noutput = build/WIRE.EXE\n\n[other]\nname = not this one\n", 0, 0);
     snprintf(fs_test_root, sizeof fs_test_root, "%s", root);
 }
 
@@ -632,16 +693,18 @@ static void test_columns(void)
     CHECK(char_at(4, 18) == 0x10 && char_at(6, 18) == ' ', "the icon cell: a folder's plain mark, a file's spaces");
     CHECK(screen_has(23, "4 folders, 7 files") && col_of(23, "4 folders, 7 files") + 18 == 79,
           "the status row's right side counts folders and files");
-    CHECK(col_of(23, "A_VERY_LONG_FOLDER_NAME") == 1 && !screen_has(23, "bytes"), "...its left side names a folder");
+    CHECK(col_of(23, "Folder \xFA Enter goes in") == 1 && !screen_has(23, "bytes"),
+          "...its left side says a folder is a folder, and what Enter does");
     CHECK(screen_has(24, "F2 Drives"), "the key row offers F2 for the drives");
 
     reset();
     start_in("D/PROJ", "<End><Alt-X>");
-    CHECK(!strcmp(sel_name(), "README.TXT") && screen_has(23, "README.TXT \xFA 24,576 bytes"),
-          "for a file the status row gives its size in bytes, with commas");
+    CHECK(!strcmp(sel_name(), "README.TXT") && col_of(23, "Text \xFA 24,576 bytes \xFA Enter opens it in DE") == 1,
+          "for a file the status row gives its kind, its size in bytes with commas, and what Enter does");
     reset();
     start_in("D/PROJ", "<End><Up><Up><Up><Up><Up><Up><Alt-X>");
-    CHECK(!strcmp(sel_name(), "DATA.BIN") && screen_has(23, "DATA.BIN \xFA 3,145,728 bytes"), "...3,145,728 bytes");
+    CHECK(!strcmp(sel_name(), "DATA.BIN") && col_of(23, "File \xFA 3,145,728 bytes ") == 1 && !screen_has(23, "Enter"),
+          "...3,145,728 bytes; a file Enter only describes says nothing about Enter");
     reset();
     start_in("D/PROJ/LIBS", "<Alt-X>");
     CHECK(screen_has(23, "0 folders, 1 file") && !screen_has(23, "1 files"), "one file is \"1 file\"");
@@ -808,6 +871,258 @@ static void test_drives(void)
     CHECK(screen_has(1, " D:\\PROJ "), "...and DS stays where it was");
 }
 
+/* ---- Task 3: what a file is, and the preview -------------------------------------- */
+/* The right column on 80: its frame 47-79, its rows 2-21; a preview's text
+ * starts at column 49 and is 29 wide. */
+#define PV_COL 49
+#define PV_W   29
+
+static char *pv_row(int r)
+{
+    return cells(r, PV_COL, PV_W);
+}
+
+/* The first preview row holding s, or -1. */
+static int pv_find(const char *s)
+{
+    int r;
+    for (r = 2; r < 22; r++)
+        if (strstr(pv_row(r), s))
+            return r;
+    return -1;
+}
+
+static void test_kinds(void)
+{
+    static const struct { const char *dir, *name; int attr, kind; const char *kname, *enter; } v[] = {
+        { "D:\\PROJ", "MAIN.C", 0, K_SOURCE, "C source", "Enter opens it in DE" },
+        { "D:\\PROJ", "main.c", 0, K_SOURCE, "C source", "Enter opens it in DE" },
+        { "D:\\PROJ", "UTIL.H", 0, K_SOURCE, "C header", "Enter opens it in DE" },
+        { "D:\\PROJ", "util.h", 0, K_SOURCE, "C header", "Enter opens it in DE" },
+        { "D:\\PROJ", "VIEW.CPP", 0, K_SOURCE, "C++ source", "Enter opens it in DE" },
+        { "D:\\PROJ", "view.hpp", 0, K_SOURCE, "C++ header", "Enter opens it in DE" },
+        { "D:\\PROJ", "BOOT.ASM", 0, K_SOURCE, "Assembly source", "Enter opens it in DE" },
+        { "D:\\PROJ", "macros.inc", 0, K_SOURCE, "Assembly source", "Enter opens it in DE" },
+        { "D:\\PROJ", "start.s", 0, K_SOURCE, "Assembly source", "Enter opens it in DE" },
+        { "D:\\PROJ", "GAME.PAS", 0, K_SOURCE, "Pascal source", "Enter opens it in DE" },
+        { "D:\\PROJ", "unit.pp", 0, K_SOURCE, "Pascal source", "Enter opens it in DE" },
+        { "D:\\PROJ", "DEMO.BAS", 0, K_SOURCE, "BASIC source", "Enter opens it in DE" },
+        { "D:\\PROJ", "Makefile", 0, K_SOURCE, "Makefile", "Enter opens it in DE" },
+        { "D:\\PROJ", "MAKEFILE", 0, K_SOURCE, "Makefile", "Enter opens it in DE" },
+        { "D:\\PROJ", "rules.mak", 0, K_SOURCE, "Makefile", "Enter opens it in DE" },
+        { "D:\\PROJ", "NOTES.TXT", 0, K_TEXT, "Text", "Enter opens it in DE" },
+        { "D:\\PROJ", "notes.txt", 0, K_TEXT, "Text", "Enter opens it in DE" },
+        { "D:\\PROJ", "DS.INI", 0, K_TEXT, "Text", "Enter opens it in DE" },
+        { "D:\\PROJ", "file_id.diz", 0, K_TEXT, "Text", "Enter opens it in DE" },
+        { "D:\\PROJ", "READ.ME", 0, K_TEXT, "Text", "Enter opens it in DE" },
+        { "D:\\PROJ", "README", 0, K_TEXT, "Text", "Enter opens it in DE" },
+        { "D:\\PROJ", "readme", 0, K_TEXT, "Text", "Enter opens it in DE" },
+        { "D:\\PROJ", "LICENSE", 0, K_TEXT, "Text", "Enter opens it in DE" },
+        { "D:\\PROJ", "Copying", 0, K_TEXT, "Text", "Enter opens it in DE" },
+        { "D:\\PROJ", "DS.EXE", 0, K_PROGRAM, "Program", "Enter runs it" },
+        { "D:\\PROJ", "tool.com", 0, K_PROGRAM, "Program", "Enter runs it" },
+        { "D:\\PROJ", "BUILD.BAT", 0, K_BATCH, "Batch file", "Enter asks: run or edit" },
+        { "D:\\PROJ", "run.bat", 0, K_BATCH, "Batch file", "Enter asks: run or edit" },
+        { "D:\\PROJ", "DATA.BIN", 0, K_OTHER, "File", "" },
+        { "D:\\PROJ", "notes.doc", 0, K_OTHER, "File", "" },
+        { "D:\\PROJ", "README.OLD", 0, K_OTHER, "File", "" },
+        { "D:\\PROJ", "C", 0, K_OTHER, "File", "" },
+        { "D:\\PROJ", "LIBS", FA_DIR, K_FOLDER, "Folder", "Enter goes in" },
+        { "D:\\PROJ", "src.c", FA_DIR, K_FOLDER, "Folder", "Enter goes in" },
+        { "D:\\", "WIRE", FA_DIR, K_PROJECT, "DOSDev project", "Enter goes in" },
+        { "", "C:", FA_DIR, K_DRIVE, "Drive", "Enter goes in" },
+    };
+    static const int enter[K_COUNT] = { E_ENTER, E_ENTER, E_EDIT, E_EDIT, E_RUN, E_ASK, E_SHOW, E_ENTER };
+    int i, ok;
+    char what[200];
+    puts("What a file is");
+    reset();
+    for (i = 0; i < (int)(sizeof v / sizeof v[0]); i++) {
+        Entry e;
+        int k;
+        memset(&e, 0, sizeof e);
+        snprintf(e.name, sizeof e.name, "%s", v[i].name);
+        e.attr = (unsigned char)v[i].attr;
+        k = kind_of(v[i].dir, &e);
+        snprintf(what, sizeof what, "%s: \"%s\", \"%s\"", v[i].name, v[i].kname, v[i].enter);
+        CHECK(k == v[i].kind && !strcmp(kind_name(k, e.name), v[i].kname) && !strcmp(kind_enter_text(k), v[i].enter), what);
+    }
+    for (i = 0, ok = 1; i < K_COUNT; i++)
+        if (kind_enter(i) != enter[i])
+            ok = 0;
+    CHECK(ok, "kind_enter: folders, projects and drives go in; source and text edit; programs run; batch files ask; others show");
+    CHECK(!strcmp(kind_enter_text(K_OTHER), "") && kind_enter(K_OTHER) == E_SHOW, "a file of no known kind: Enter shows what it is");
+}
+
+static void test_status_kind(void)
+{
+    puts("The status row says what a file is");
+    reset();
+    start_in("D/PROJ", "ma<Esc><Alt-X>");
+    CHECK(!strcmp(sel_name(), "MAIN.C") && col_of(23, "C source \xFA 9,214 bytes \xFA Enter opens it in DE") == 1,
+          "MAIN.C, 9,214 bytes: C source \xFA 9,214 bytes \xFA Enter opens it in DE");
+    reset();
+    start_in("D", "<End><Alt-X>");
+    CHECK(!strcmp(sel_name(), "WIRE") && col_of(23, "DOSDev project \xFA Enter goes in") == 1,
+          "a folder holding project.ini is a DOSDev project");
+    CHECK(char_at(mid_row("WIRE"), 18) == 0x10 && char_at(mid_row("WIRE"), 19) == ' ', "...with a folder's plain icon");
+    reset();
+    start_in("D/PROJ/A_VERY_LONG_FOLDER_NAME/ANOTHER_LONG_NAME", "<Alt-X>");
+    CHECK(col_of(23, "Text \xFA 1 byte \xFA") == 1, "one byte is \"1 byte\"");
+}
+
+static void test_preview_text(void)
+{
+    int r, c;
+    puts("The preview of a source or text file");
+    reset();
+    start_in("D/PROJ", "ma<Esc><Alt-X>");
+    CHECK(col_of(1, " MAIN.C ") == 48, "the preview's title is the selected name");
+    CHECK(!strcmp(pv_row(2), "/* MAIN.C: where it starts.") && col_of(2, "/* MAIN.C") == PV_COL,
+          "a C file's preview starts with its first line");
+    CHECK(attr_at(2, PV_COL) == attr[A_COMMENT] && attr_at(2, PV_COL + 10) == attr[A_COMMENT],
+          "...its comment in the comment colour");
+    CHECK(!strcmp(pv_row(3), " * The second line of the com"), "...then the lines after it, cut to the column");
+    CHECK(attr_at(3, PV_COL + 3) == attr[A_COMMENT], "...a comment's next line is still a comment");
+    CHECK(!strcmp(pv_row(5), "int main(void)") && attr_at(5, PV_COL) == attr[A_TYPE] && attr_at(5, PV_COL + 4) == attr[A_TEXT],
+          "...and after the comment ends, a type in the type colour");
+    CHECK(!strcmp(pv_row(7), "    return 0;") && attr_at(7, PV_COL + 4) == attr[A_KEYWORD], "...a tab is 4 spaces");
+    CHECK(char_at(3, 78) == ' ' && char_at(3, 79) == CH_V, "...and a long line stops before the frame");
+
+    reset();
+    start_in("D/TEXTS", "t<Esc><Alt-X>");
+    CHECK(!strcmp(sel_name(), "TAB.TXT") && !strcmp(pv_row(2), "    indented") && !strcmp(pv_row(3), "not"),
+          "a tab at the start of a line expands to 4 spaces");
+    for (c = PV_COL, r = 1; c < PV_COL + 4; c++)
+        if (char_at(2, c) != ' ' || attr_at(2, c) != attr[A_TEXT])
+            r = 0;
+    CHECK(r && attr_at(2, PV_COL + 4) == attr[A_TEXT], "...drawn as blanks; plain text keeps the text colour");
+    reset();
+    start_in("D/TEXTS", "rea<Esc><Alt-X>");
+    CHECK(!strcmp(sel_name(), "README") && !strcmp(pv_row(2), "Read this first.") && !strcmp(pv_row(3), ""),
+          "a file called README is text and previewed");
+}
+
+static void test_preview_limits(void)
+{
+    int i, opens;
+    char script[4000];
+    puts("What a preview reads");
+    reset();
+    t_file_reads = 0;
+    t_file_bytes = 0;
+    start_in("D/TEXTS", "<Alt-X>");
+    CHECK(!strcmp(sel_name(), "HUGE.TXT") && !strncmp(pv_row(2), "HUGE starts here abcdefghijkl", 29),
+          "a 1 MB text file of one line previews its start, cut to the column");
+    CHECK(t_file_reads == 1 && t_file_bytes == 65536, "...reading 64 KB of it, no more, once");
+
+    reset();
+    t_file_reads = 0;
+    t_file_bytes = 0;
+    start_in("D/PROJ", "ma<Esc><F2><Esc><F2><Esc><Alt-X>");
+    CHECK(t_file_reads == 1, "drawing the same selection again (under a dialog, twice) doesn't read the file again");
+    CHECK(t_file_bytes == 4096, "...and a file is read in pieces, only until the column's lines are there");
+
+    reset();
+    t_file_reads = 0;
+    t_file_opens = 0;
+    start_in("D/BIG", "<Alt-X>");
+    opens = t_file_opens;
+    CHECK(t_file_reads == 1 && opens == 5, "DS in BIG reads the file selected, and looks once in each folder on the left for project.ini");
+    reset();
+    strcpy(script, "");
+    for (i = 0; i < 30; i++)
+        strcat(script, "<Down>");
+    strcat(script, "<Alt-X>");
+    t_file_reads = 0;
+    t_file_opens = 0;
+    start_in("D/BIG", script);
+    /* F0000.TXT is still kept from the last start; the four folders on
+     * the left are looked at again, as the lists are read again */
+    CHECK(!strcmp(sel_name(), "F0030.TXT") && t_file_reads == 30 && t_file_opens == 4 + 30,
+          "holding Down across 30 files reads each newly selected file once, and nothing else");
+    reset();
+    t_file_reads = 0;
+    t_batch = 1;
+    start_in("D/BIG", script);
+    CHECK(t_file_reads == 0, "when the keys come faster than DS draws, no file is read until they stop");
+
+    reset();
+    keys("x");
+    t_batch = 1;
+    t_file_reads = 0;
+    mid.cur = 7;
+    panel_draw();
+    CHECK(t_file_reads == 0 && !strcmp(cells(2, 48, 31), ""), "a new selection while a key waits: the preview is left blank");
+    t_batch = 0;
+    panel_draw();
+    panel_draw();
+    CHECK(t_file_reads == 1, "...and read once the keys stop, then not again");
+    t_nkeys = t_kpos = 0;
+}
+
+static void test_preview_facts(void)
+{
+    char s[64];
+    struct tm *tm;
+    time_t t;
+    puts("The preview of other files");
+    reset();
+    t_file_reads = 0;
+    start_in("D/PROJ", "da<Esc><Alt-X>");
+    t = (time_t)t_thisyear;
+    tm = localtime(&t);
+    strftime(s, sizeof s, "%Y-%m-%d %H:%M", tm);
+    CHECK(!strcmp(sel_name(), "DATA.BIN") && !strcmp(pv_row(2), "File") && !strcmp(pv_row(3), "3,145,728 bytes"),
+          "a file of no known kind: its kind and its size in bytes");
+    CHECK(!strcmp(pv_row(4), s), "...its date and time");
+    CHECK(!strcmp(pv_row(5), "") && t_file_reads == 0, "...no attributes when it has none; and it isn't read");
+    reset();
+    start_in("D/TEXTS", "ro<Esc><Alt-X>");
+    CHECK(!strcmp(sel_name(), "RO.DAT") && !strcmp(pv_row(5), "read-only"), "attributes in words: read-only");
+    reset();
+    start_in("D/TEXTS", "z<Esc><Alt-X>");
+    CHECK(!strcmp(sel_name(), "ZERO.TXT") && !strcmp(pv_row(2), "Text") && !strcmp(pv_row(3), "10 bytes"),
+          "a .TXT with a zero byte in its first 512: the facts");
+    CHECK(pv_find("abc") < 0 && pv_find("isn't text") > 3, "...not its bytes, and that it isn't text");
+    reset();
+    start_in("D/PROJ", "gf<Esc><Alt-X>");
+    CHECK(!strcmp(sel_name(), "GFX.C") && !strcmp(pv_row(2), "C source") && pv_find("isn't text") > 0,
+          "...a C file of zero bytes too");
+}
+
+static void test_preview_folders(void)
+{
+    puts("The preview of a folder or project");
+    reset();
+    start_in("D/PROJ", "<Alt-X>");
+    CHECK(!strcmp(sel_name(), "A_VERY_LONG_") && !strcmp(pv_row(2), "\x10 ANOTHER_LONG_NAME"),
+          "a folder's preview lists its entries, a folder with its icon");
+    reset();
+    start_in("D/PROJ", "li<Esc><Alt-X>");
+    CHECK(!strcmp(cells(2, PV_COL, PV_W), "  UTIL.C"), "...a file with its (blank) icon");
+    reset();
+    start_in("D/PROJ", "<Down><Alt-X>");
+    CHECK(!strcmp(sel_name(), "EMPTY") && !strcmp(pv_row(2), "(empty)"), "an empty folder: (empty)");
+    reset();
+    strcpy(t_dir_fail, "D:\\PROJ\\LOCKED");
+    start_in("D/PROJ", "lo<Esc><Alt-X>");
+    CHECK(!strcmp(sel_name(), "LOCKED") && !strcmp(pv_row(2), "(can't be read)"), "a folder that can't be read: (can't be read)");
+    t_dir_fail[0] = 0;
+    reset();
+    start_in("D", "<Alt-X>");
+    CHECK(!strcmp(sel_name(), "BIG") && !strcmp(pv_row(2), "  F0000.TXT") && !strcmp(pv_row(20), "  F0018.TXT")
+          && !strcmp(pv_row(21), "and 4,981 more"), "a folder longer than the column: as many as fit, then how many more");
+    reset();
+    start_in("D", "<End><Alt-X>");
+    CHECK(!strcmp(pv_row(2), "DOSDev project") && attr_at(2, PV_COL) == attr[A_KEYWORD], "a project's preview says it is one");
+    CHECK(!strcmp(pv_row(3), "Name      Wireframe demo") && !strcmp(pv_row(4), "Output    build/WIRE.EXE")
+          && !strcmp(pv_row(5), "Template  c-djgpp"), "...then name, output and template from its project.ini");
+    CHECK(pv_find("not this one") < 0, "...only from its [project] section");
+    CHECK(!strcmp(pv_row(7), "\x10 SRC") && !strcmp(pv_row(8), "  MAIN.C") && !strcmp(pv_row(9), "  project.ini"),
+          "...then its entries");
+}
+
 int main(int argc, char **argv)
 {
     t_rows = 25;
@@ -828,6 +1143,12 @@ int main(int argc, char **argv)
     test_big();
     test_reread();
     test_drives();
+    test_kinds();
+    test_status_kind();
+    test_preview_text();
+    test_preview_limits();
+    test_preview_facts();
+    test_preview_folders();
     printf("\n%d passed, %d failed\n", passes, fails);
     return fails != 0;
 }
