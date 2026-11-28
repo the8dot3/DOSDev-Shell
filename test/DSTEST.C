@@ -4058,6 +4058,16 @@ static void test_settings(void)
     start_as("C:\\CFG\\DS.EXE", "D/PROJ", "<Alt-V>5<Alt-X>");
     CHECK(SR == 25 && strstr(read_ini(), "lines = 25\r\n"), "...and View > 50 lines goes back to 25 and says so");
 
+    write_ini("icons = yes\nicons = no\n");
+    look_reset();
+    start_as("C:\\CFG\\DS.EXE", "D/PROJ", "<Alt-X>");
+    CHECK(!icons_on, "a key written twice: the last line counts");
+    look_reset();
+    start_as("C:\\CFG\\DS.EXE", "D/PROJ", "<Alt-V>i<Alt-X>");
+    look_reset();
+    start_as("C:\\CFG\\DS.EXE", "D/PROJ", "<Alt-X>");
+    CHECK(icons_on && !strstr(read_ini(), "icons = no"), "...and a change is written to every line of it, so it lasts");
+
     write_ini("lines = 7\nicons = maybe\nhidden = what\n");
     look_reset();
     start_as("C:\\CFG\\DS.EXE", "D/PROJ", "<Alt-X>");

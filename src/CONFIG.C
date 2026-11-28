@@ -8,8 +8,10 @@
  *
  * The file is read line by line; a line DS doesn't know (a comment,
  * another key, a [section]) is kept, as it was, when DS writes the file.
- * A known key's line is written with its new value where it was, and one
- * the file didn't have is added at its end. The file is written under
+ * A known key's line is written with its new value where it was (every
+ * line of it, if the key is there twice: load takes the last one, so
+ * each must say the new value), and one the file didn't have is added at
+ * its end. The file is written under
  * another name, DS$INI.TMP, and given its own name only once it is
  * whole. Inside DOSDev, DS.EXE is on E:, which can't be written: the
  * write goes to DOSDev's overlay, as any other. A file that can't be read
@@ -158,7 +160,7 @@ void config_save(void)
         const char *line = kept[i];
         if (key_of(line, key, sizeof key))
             for (j = 0; j < 3; j++)
-                if (!strcmp(key, keys[j]) && !done[j]) {
+                if (!strcmp(key, keys[j])) {
                     line_for(keys[j], s, sizeof s);
                     line = s;
                     done[j] = 1;
