@@ -1,0 +1,11 @@
+# DS 0.2: extra fixes, found while the code tour was being written (fix all, test first)
+
+1. Out-of-bounds read, src/KIND.C ~31 (ext_in). A name whose extension starts with a space ("a. c") gives the extension " C"; strstr finds it at the start of the list and p[-1] reads the byte before the string (the sanitizer stops with global-buffer-overflow). The same code makes "x.C H" a C source. Fix: an extension containing a space matches nothing, and never read before the list. Test both names.
+2. src/CONFIG.C: a DS.INI with a key written twice: config_load uses the last line, config_save rewrites only the first, so the next start brings back the old value. Make save rewrite the line that load used (the last), or every one. Test.
+3. src/MAIN.C ~205: stale comment says "PANEL.C asks"; it is WORK.C.
+4. src/DS.H: CH_TRACK, CH_THUMB, CH_DOT and CH_SYSTEM are defined and unused, while UI.C writes "\xF0" and PANEL.C writes \xFA directly. Use the names or remove them.
+5. src/OPS.C ~295-321 (copy_file, "Not renamed" path): the old file kept under a DS$TMP name has lost its read-only bit, which lines ~295-296 cleared. Put the bit back on that path. Test with the rename-failure hook.
+6. test/DSTEST.C ~977: `enter[K_COUNT]` has 8 values; a ninth kind would silently get 0. Make the test fail to compile or fail when K_COUNT changes. And ~1846 `row_keys` in test_manual is a fixed list: derive it from the key row's own table so a new key is checked against the manual.
+7. test/DSTEST.C ~3448-3453: the check that each icon's right half has a blank last column looks only at the 16-row pictures; check the 8-row ones too.
+8. DS.TXT: say that while icons are on, a few characters used for icons show as "." in names and previews (on code page 437 they are box-drawing characters; on other code pages some are accented letters), and that View > Icons off shows them as themselves. And ~line 291: a program DS runs gets DOS's number of lines only when that is 25 or 50; make the sentence true.
+9. WORK.C's functions are still named panel_... from before the split: rename them work_... (and their uses and tests), so the names say where the code lives. SHARED.md names DE's msg_box where DS's function is box_run: say both names.
