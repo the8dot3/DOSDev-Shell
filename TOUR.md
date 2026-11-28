@@ -20,6 +20,7 @@ glossary at the end (section 6).
 ## Contents
 
 - [0. What DS is, in one page](#0-what-ds-is-in-one-page)
+- [0b. The C you will meet](#0b-the-c-you-will-meet)
 - [1. The map](#1-the-map)
 - [2. The journey of one key press](#2-the-journey-of-one-key-press)
 - [3. The parts, one chapter each](#3-the-parts-one-chapter-each)
@@ -77,6 +78,159 @@ includes `DS.H`, and `DS.H` declares what those two files need, as their
 first comment lists; for DE 0.7 that meant `L_CPP` and three more
 functions (`src/DS.H:234-239`). The others are forks of DE's files as they
 were when DS began. `SHARED.md` lists exactly what came from where.
+
+---
+
+## 0b. The C you will meet
+
+Each piece of C below appears in DS. One short example of each, copied
+from `src/`, with its file and function. Read this first, or come back
+to it when a line puzzles you.
+
+**Header guards and `extern`.** Every file includes `DS.H`, wrapped in
+`#ifndef DS_H` / `#define DS_H` / `#endif` so a second inclusion is
+skipped; DE's two files include `DE.H`, whose one line is `#include
+"DS.H"`. `extern` in a header says a variable exists in some other
+file. `PANEL.C` makes the two lists, and every file can use them
+(`DS.H`, at the top level): `extern List mid, left;`.
+
+**`enum` as bits, and masks.** Each of a file's attributes is one bit,
+so the `enum` gives them 1, 2, 4, 8 and 16, and one byte holds them
+all. `&` asks whether a bit is set; `|` puts bits together, as
+`FA_SPECIAL` does (`DS.H`, at the top level):
+
+```c
+enum { FA_DIR = 1, FA_RDONLY = 2, FA_HIDDEN = 4, FA_SYSTEM = 8, FA_LINK = 16 };
+#define FA_SPECIAL (FA_RDONLY | FA_HIDDEN | FA_SYSTEM)
+```
+
+`gather` in `FS.C` leaves out hidden entries with `e->attr & FA_HIDDEN`.
+
+**Macros with arguments.** The preprocessor pastes the argument in as
+text, so each use of it is in brackets (`DS.H`, at the top level):
+
+```c
+#define M_PRESSED(ev) ((ev) == M_PRESS || (ev) == M_DOUBLE)
+```
+
+**Structs, and `->`.** An `Entry` is one name in a folder: its name,
+size, time and attribute bits. A struct can be copied whole with `=`.
+`g->v[g->n++] = *e;` in `gather` copies the entry `e` points to into
+the next place of the array. From `DS.H`, at the top level:
+
+```c
+typedef struct { char name[DS_PATH]; long size; long mtime; unsigned char attr; } Entry;
+```
+
+**A pointer to a pointer.** A C function returns one value. `fs_read`
+returns 0 or -1, and also gives back an array it made, by writing
+through `Entry **out`: `out` is where the caller keeps its pointer
+(`FS.C`, `fs_read`):
+
+```c
+*out = g.v;
+*n = g.n;
+```
+
+**A callback with `void *ctx`, and `realloc` growth.** `plat_dir` reads
+a folder and calls a function for each entry; it does not know what
+the caller keeps. So it passes along a `void *`, an address of any
+type, which `gather` turns back into its own `Gather *`. When the array
+is full, its room is doubled (`FS.C`, `gather`):
+
+```c
+Gather *g = ctx;
+...
+    g->cap = g->cap ? g->cap * 2 : 64;
+    g->v = xrealloc(g->v, g->cap * sizeof *g->v);
+```
+
+**`qsort` and a comparison function.** C's `qsort` sorts any array.
+It is given the size of one element and a function that compares two
+of them, as `const void *`; that function turns them back into entries
+(`FS.C`, `entry_cmp`):
+
+```c
+const Entry *x = a, *y = b;
+int d = fs_order(x, y);
+return d ? d : strcmp(x->name, y->name);
+```
+
+**A struct of pointers to functions.** `OPS.C` does file work and never
+draws. When it must ask ("replace it?"), it calls a function it was
+given in an `OpsAsk`. `WORK.C` gives it functions that show boxes;
+`test/DSTEST.C` gives it functions that answer as the test set them to
+(`WORK.C`, at the top level):
+
+```c
+static const OpsAsk asker = { ask_exists, ask_special, ask_progress, ask_original };
+```
+
+`OPS.C` calls one only if it is there: `r->ask->progress &&
+r->ask->progress(path)`.
+
+**`unsigned char`, and why bytes are unsigned.** A plain `char` is
+signed in DJGPP, so a name with the byte 82h (an e with an accent in
+code page 437) would hold -126, and `toupper` wants 0 to 255. So the
+names are read as unsigned bytes (`FS.C`, `fs_order`):
+
+```c
+const unsigned char *s = (const unsigned char *)x->name, *t = (const unsigned char *)y->name;
+```
+
+**`static`, on functions and on variables.** At the top of a file,
+`static` keeps a function or variable inside that file. Inside a
+function, a `static` variable keeps its value between calls: in
+`out_of_memory` (`MAIN.C`), `static int busy;` makes sure the screen is
+put back only once.
+
+**`const char *const *`.** `ops_run` (declared in `DS.H`) takes a list
+of paths as `const char *const *paths`: a pointer to the first of
+several pointers, and `ops_run` changes neither those pointers nor the
+characters they point to.
+
+**`#ifdef` for the tests, and `(void)x`.** The tests build DS on Linux
+with `-DDS_TEST`, and a few lines differ there. On DOS a path is the
+file's name; in the tests it is mapped to a folder on the host. The
+array `h` is used only in a test build, so `(void)h;` keeps the
+compiler from warning that it is unused (`FS.C`, `fs_open`):
+
+```c
+char h[DS_PATH + 64];
+(void)h;
+return fopen(HOST(path, h), mode);
+```
+
+`HOST(p, buf)` is `(p)` on DOS and a call to `t_host` in the tests.
+
+**Signals, and `volatile sig_atomic_t`.** `signal` names a function to
+run when the program crashes. `crashed` puts the screen back, then
+lets the crash go on as it would have. A variable a signal handler
+changes is `volatile sig_atomic_t`: a type C promises can be written in
+one step, read from memory every time (`MAIN.C`, `crashed`):
+
+```c
+static volatile sig_atomic_t busy;
+signal(sig, SIG_DFL);
+```
+
+**Reaching the hardware: ports and DOS memory.** `outportb` and
+`inportb` talk to the VGA's registers, which are I/O ports, not memory
+(`DOS.C`, `font_block_0`):
+
+```c
+outportb(0x3C4, 0x03);             /* sequencer: character map select */
+return (inportb(0x3C5) & 0x3F) == 0;
+```
+
+The critical-error handler is 16 bytes of real-mode code, `static const
+unsigned char crit_code[16]`, that `crit_install` copies below 1 MB
+with `dosmemput`, where DOS can run it.
+
+Where each is met first: a mask (`KBASE`) in chapter 2; `#ifdef
+DS_TEST` in 3.1; `extern`, `List` and `unsigned char *mark` in 3.3;
+the callback, `qsort` and interrupt 24h in 3.4; `M_PRESSED` in 3.7;
+`OpsAsk` in 3.8; `crashed` and the VGA's ports in 3.9.
 
 ---
 
