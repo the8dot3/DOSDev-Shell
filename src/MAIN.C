@@ -61,14 +61,37 @@ void ds_paint(void)
 {
     ui_bar();
     fill(DESK_TOP, 0, DESK_ROWS, SC, ' ', attr[A_TEXT]);
-    ui_status("", "");
-    ui_keys("F1 Help|F10 Menu|Alt-X Exit");
+    panel_draw();
+    panel_status();
+    ui_keys("F1 Help|Enter Open|F2 Drives|Alt-X Exit");
 }
 
 void ds_key(int k)
 {
     if (k == (KM_ALT | 'X'))
         running = 0;
+    else
+        panel_key(k);
+}
+
+/* DS starts in the current folder; if that can't be read, at its
+ * drive's root, else at the first drive that can be read. */
+static void start_folder(void)
+{
+    char d[DS_PATH], letters[27];
+    int i;
+    plat_cwd(d);
+    if (!panel_go(d))
+        return;
+    snprintf(d + 1, sizeof d - 1, ":\\");
+    if (!panel_go(d))
+        return;
+    fs_drives(letters);
+    for (i = 0; letters[i]; i++) {
+        snprintf(d, sizeof d, "%c:\\", letters[i]);
+        if (!panel_go(d))
+            return;
+    }
 }
 
 void ds_step(void)
@@ -92,6 +115,7 @@ int ds_main(int argc, char **argv)
     }
     scr_init();
     theme_set(0);
+    start_folder();
     running = 1;
     while (running)
         ds_step();

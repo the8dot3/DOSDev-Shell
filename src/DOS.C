@@ -9,15 +9,30 @@
  * all. So what can be read from the BIOS's own memory is read there (is a
  * key waiting, the Shift keys, the clock), and the screen is written only
  * where it changed. */
+#include <crt0.h>
+#include <ctype.h>
+#include <dir.h>
 #include <dpmi.h>
 #include <go32.h>
+#include <limits.h>
 #include <pc.h>
 #include <sys/farptr.h>
+#include <sys/movedata.h>
+#include <sys/stat.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <sys/exceptn.h>
+/* <dir.h> names DOS's attribute bits FA_..., the names DS gives its own
+ * (DS.H); its are put away here, and DOS_... below stand for them. */
+#undef FA_RDONLY
+#undef FA_HIDDEN
+#undef FA_SYSTEM
+#undef FA_LABEL
+#undef FA_DIREC
+#undef FA_ARCH
 #include "DS.H"
 
 Mouse mouse;
@@ -184,11 +199,59 @@ static void take_screen(void)
     buttons = 0;
 }
 
+/* ---- DOS's critical errors -------------------------------------------------------- */
+/* When a drive isn't ready (a floppy drive with no disk in it), DOS calls
+ * interrupt 24h, whose usual handler asks "Abort, Retry, Fail?" over DS's
+ * screen. While DS has the screen, a handler of its own answers instead:
+ * Fail, so the call that met the error just fails (Ignore if DOS doesn't
+ * allow Fail for that call). It is real-mode code, in DOS memory:
+ *     test ah, 08h ; jnz fail ; test ah, 20h ; jnz ignore
+ *     fail: mov al, 3 ; iret
+ *     ignore: mov al, 0 ; iret
+ * DOS puts back the vector it found when DS ends, in any way. */
+static const unsigned char crit_code[16] = {
+    0xF6, 0xC4, 0x08, 0x75, 0x05, 0xF6, 0xC4, 0x20, 0x75, 0x03, 0xB0, 0x03, 0xCF, 0xB0, 0x00, 0xCF,
+};
+static __dpmi_raddr crit_old;
+static int crit_seg = -1, crit_on;
+
+static void crit_install(void)
+{
+    __dpmi_raddr a;
+    int sel;
+    if (crit_on)
+        return;
+    if (crit_seg < 0) {
+        int seg = __dpmi_allocate_dos_memory(1, &sel);
+        if (seg == -1)
+            return;
+        crit_seg = seg;
+        dosmemput(crit_code, sizeof crit_code, (unsigned long)seg * 16);
+    }
+    if (__dpmi_get_real_mode_interrupt_vector(0x24, &crit_old))
+        return;
+    a.segment = (unsigned short)crit_seg;
+    a.offset16 = 0;
+    if (!__dpmi_set_real_mode_interrupt_vector(0x24, &a))
+        crit_on = 1;
+}
+
+/* DOS's own handler back: when DS ends, and (from a later task) before it
+ * starts a program, which should see DOS's usual question. */
+static void crit_remove(void)
+{
+    if (crit_on) {
+        __dpmi_set_real_mode_interrupt_vector(0x24, &crit_old);
+        crit_on = 0;
+    }
+}
+
 int plat_init(void)
 {
     if (ScreenRows() < 25 || ScreenCols() < 80)
         return 1;
     keep_user_screen();
+    crit_install();
     __djgpp_set_ctrl_c(0);             /* Ctrl+C is a key (Copy), and Ctrl+Break */
     signal(SIGINT, SIG_IGN);           /* ... doesn't end DS */
     take_screen();
@@ -208,6 +271,7 @@ static void give_screen(void)
 
 void plat_done(void)
 {
+    crit_remove();
     give_screen();
     free(shown);
     shown = NULL;
@@ -404,4 +468,145 @@ int plat_key(void)
         }
         __dpmi_yield();                /* let DOSBox-X rest while nothing happens */
     }
+}
+
+/* ---- folders and drives ---------------------------------------------------------- */
+/* DJGPP's findfirst and findnext give long names where DOS has them
+ * (Windows 9x, DOSLFN, DOSBox-X), and 8.3 names elsewhere; one call each
+ * gives an entry's name, size, date and attributes. */
+#define DOS_RDONLY 0x01
+#define DOS_HIDDEN 0x02
+#define DOS_SYSTEM 0x04
+#define DOS_DIREC  0x10
+#define DOS_ARCH   0x20
+
+/* A DOS date and time as the C library's time. */
+static long dos_time(unsigned short d, unsigned short t)
+{
+    struct tm tm;
+    memset(&tm, 0, sizeof tm);
+    tm.tm_year = ((d >> 9) & 0x7F) + 80;
+    tm.tm_mon = ((d >> 5) & 15) - 1;
+    tm.tm_mday = d & 31;
+    tm.tm_hour = t >> 11;
+    tm.tm_min = (t >> 5) & 63;
+    tm.tm_sec = (t & 31) * 2;
+    tm.tm_isdst = -1;
+    return (long)mktime(&tm);
+}
+
+/* Can the drive be read? Its free space, which DOS can't give for a
+ * drive that doesn't exist or isn't ready (AX = FFFFh). */
+static int drive_ok(int letter)
+{
+    __dpmi_regs r;
+    memset(&r, 0, sizeof r);
+    r.h.ah = 0x36;
+    r.h.dl = (unsigned char)(toupper(letter) - 'A' + 1);
+    bios(0x21, &r);
+    return r.x.ax != 0xFFFF;
+}
+
+/* A search stopped before its end: with long names, DOS keeps a handle
+ * open for it until it is closed (AX=71A1h). */
+static void find_close(struct ffblk *f)
+{
+    __dpmi_regs r;
+    if (memcmp(f->lfn_magic, "LFN32", 6))
+        return;
+    memset(&r, 0, sizeof r);
+    r.x.ax = 0x71A1;
+    r.x.bx = (unsigned short)f->lfn_handle;
+    bios(0x21, &r);
+}
+
+int plat_dir(const char *dir, int (*each)(const Entry *e, void *ctx), void *ctx)
+{
+    char pat[DS_PATH];
+    struct ffblk f;
+    Entry e;
+    if (strlen(dir) > DS_PATH - 5)
+        return -1;
+    fs_join(dir, "*.*", pat);
+    /* An empty root has no . and .., so it finds nothing at all; that
+     * is no error if the drive itself can be read. */
+    if (findfirst(pat, &f, DOS_RDONLY | DOS_HIDDEN | DOS_SYSTEM | DOS_DIREC | DOS_ARCH))
+        return fs_is_root(dir) && drive_ok(dir[0]) ? 0 : -1;
+    do {
+        if (!strcmp(f.ff_name, ".") || !strcmp(f.ff_name, ".."))
+            continue;
+        memset(&e, 0, sizeof e);
+        snprintf(e.name, sizeof e.name, "%s", f.ff_name);
+        e.size = f.ff_fsize > (unsigned long)LONG_MAX ? LONG_MAX : (long)f.ff_fsize;
+        e.mtime = dos_time(f.ff_fdate, f.ff_ftime);
+        e.attr = (f.ff_attrib & DOS_DIREC ? FA_DIR : 0) | (f.ff_attrib & DOS_RDONLY ? FA_RDONLY : 0)
+                 | (f.ff_attrib & DOS_HIDDEN ? FA_HIDDEN : 0) | (f.ff_attrib & DOS_SYSTEM ? FA_SYSTEM : 0);
+        if (f.ff_attrib & DOS_DIREC)
+            e.size = 0;
+        if (each(&e, ctx)) {
+            find_close(&f);
+            return 0;
+        }
+    } while (!findnext(&f));
+    return 0;
+}
+
+/* The drives DOS has: C: to Z: are those DOS lets DS make current (that
+ * doesn't touch the disk); A: likewise, B: only when the BIOS says there
+ * are two floppy drives, as on one DOS makes B: a second name for A: and
+ * asks for a disk to be swapped. */
+int plat_drives(char *letters)
+{
+    int n = 0, d, cur = getdisk(), eq = _farpeekw(_dos_ds, 0x410);
+    int floppies = (eq & 1) ? ((eq >> 6) & 3) + 1 : 0;
+    for (d = 0; d < 26; d++) {
+        if (d == 1 && floppies < 2)
+            continue;
+        setdisk(d);
+        if (getdisk() == d)
+            letters[n++] = (char)('A' + d);
+    }
+    setdisk(cur);
+    letters[n] = 0;
+    return n;
+}
+
+/* A path as DJGPP's _fixpath makes it ("c:/djgpp/bin"), as DS keeps it
+ * ("C:\DJGPP\BIN"). Without the flag, _fixpath gives 8.3 names in small
+ * letters; with it, as they are on the disk, as findfirst does. */
+static void fixed(const char *in, char *out)
+{
+    char buf[DS_PATH];                 /* _fixpath writes at most FILENAME_MAX, 260 */
+    int keep = _crt0_startup_flags;
+    size_t n;
+    char *s;
+    _crt0_startup_flags |= _CRT0_FLAG_PRESERVE_FILENAME_CASE;
+    _fixpath(in, buf);
+    _crt0_startup_flags = keep;
+    snprintf(out, DS_PATH, "%s", buf);
+    for (s = out; *s; s++)
+        if (*s == '/')
+            *s = '\\';
+    if (out[0] && out[1] == ':')
+        out[0] = (char)toupper((unsigned char)out[0]);
+    n = strlen(out);
+    if (n == 2 && out[1] == ':')
+        strcat(out, "\\");
+    while (n > 3 && out[n - 1] == '\\')
+        out[--n] = 0;
+}
+
+void plat_cwd(char *out)
+{
+    fixed(".", out);
+}
+
+void plat_drive_dir(int letter, char *out)
+{
+    char in[4];
+    in[0] = (char)letter;
+    in[1] = ':';
+    in[2] = '.';
+    in[3] = 0;
+    fixed(in, out);
 }

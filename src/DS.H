@@ -54,6 +54,29 @@ long plat_ms(void);            /* a clock, in milliseconds (DOS: 55 ms steps) */
  * NULL puts back the colours DS found. */
 void plat_palette(const unsigned char rgb[48]);
 
+/* ---- folders and drives: FS.C, and the platform's part of it -------------- */
+/* A path is DOS's: "D:\WIREFRAM\MAIN.C", a drive's root "D:\". On the
+ * host, the stand-in platform maps a drive to a folder. */
+enum { FA_DIR = 1, FA_RDONLY = 2, FA_HIDDEN = 4, FA_SYSTEM = 8 };
+typedef struct { char name[DS_PATH]; long size; long mtime; unsigned char attr; } Entry;
+/* A folder's entries, sorted: folders first, then by name without regard
+ * to case. Hidden ones only if hidden is set. 0, or -1 (and *out = NULL,
+ * *n = 0) if the folder can't be read. */
+int  fs_read(const char *dir, Entry **out, int *n, int hidden);
+int  fs_drives(char *letters);              /* "CDE": drives that exist; returns how many */
+int  fs_ready(const char *path);            /* 1 if the folder can be read now */
+void fs_parent(const char *path, char *out);/* "D:\A\B" -> "D:\A"; a root gives itself */
+void fs_join(const char *dir, const char *name, char *out);
+int  fs_is_root(const char *path);
+/* The platform: every entry of a folder but . and .., one call of each
+ * for each; each returns 1 to stop early. 0, or -1 if the folder can't be
+ * read. On DOS it never asks "Abort, Retry, Fail": a drive that isn't
+ * ready just fails. */
+int  plat_dir(const char *dir, int (*each)(const Entry *e, void *ctx), void *ctx);
+int  plat_drives(char *letters);            /* as fs_drives */
+void plat_cwd(char *out);                   /* the current folder, as a path */
+void plat_drive_dir(int letter, char *out); /* that drive's current folder, "C:\DOS" */
+
 /* ---- memory and names: MAIN.C -------------------------------------------- */
 void *xrealloc(void *p, size_t n);     /* never NULL: out of memory ends DS */
 char *xstrdup(const char *s);
@@ -142,6 +165,28 @@ void ui_status(const char *left, const char *right);   /* draws the status row *
 void ui_keys(const char *spec);
 /* A message in a box, over DS, until Enter (0) or Esc (-1). */
 int  ui_message(const char *title, const char *text);
+/* A short list in a box at row r, column c, item sel lit first, until
+ * Enter takes the one lit, or a key takes the item starting with its
+ * letter: returns its number, or -1 for Esc. */
+int  ui_list(const char *title, const char *const *items, int n, int sel, int r, int c);
+
+/* ---- the three columns: PANEL.C ---------------------------------------------- */
+/* The left column is the folder above (at a drive's root: the drives),
+ * its cursor on the folder you are in; the middle one is where you are;
+ * the right one shows what is selected (PREVIEW.C). mark holds one byte
+ * for each entry (marking comes in a later task; a marked one is drawn in
+ * A_SELECT). */
+typedef struct { char dir[DS_PATH]; Entry *e; int n, cur, top; unsigned char *mark; } List;
+extern List mid, left;
+int  panel_go(const char *dir);             /* 0, or -1 with the lists unchanged */
+void panel_draw(void);                      /* the three frames, lists, scroll bars */
+void panel_status(void);                    /* the status row */
+int  panel_key(int k);                      /* 1 if it used the key */
+const Entry *panel_sel(void);               /* NULL in an empty folder */
+void panel_reread(void);                    /* keeps the selection by name when it can */
+
+/* ---- the right column's inside: PREVIEW.C ------------------------------------ */
+void preview_draw(int r, int c, int h, int w);
 
 /* ---- starting and the main loop: MAIN.C ------------------------------------- */
 extern int running;                /* the main loop goes on while this is set */

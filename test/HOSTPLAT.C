@@ -1,12 +1,22 @@
 /* DS tests: a platform for Linux, in place of DOS.C. It plays keys from a
  * script, keeps the last screen shown, and counts the calls DS makes, so
  * the tests can look at what DS did. */
+#include <ctype.h>
+#include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #include "DS.H"
 
 Mouse mouse;
+
+/* Two keys DS never sees: the script's own. T_SNAP keeps the screen
+ * showing then in t_snap; T_WAIT moves the clock on by the number that
+ * follows it, in milliseconds. */
+#define T_SNAP 0x10000
+#define T_WAIT 0x10001
 
 /* The keys to play: DSTEST.C fills these in. */
 int t_keys[100000], t_nkeys, t_kpos, t_extra;
@@ -68,8 +78,17 @@ void plat_show(const unsigned short *cells, int row, int col, int cursor)
  * that keeps asking after that is stuck, and the tests stop. */
 int plat_key(void)
 {
-    if (t_kpos < t_nkeys) {
+    while (t_kpos < t_nkeys) {
         int k = t_keys[t_kpos++];
+        if (k == T_SNAP) {
+            memcpy(t_snap, t_screen, sizeof t_snap);
+            t_snapped = 1;
+            continue;
+        }
+        if (k == T_WAIT) {
+            t_ms += t_keys[t_kpos++];
+            continue;
+        }
         if (k == DK_MOUSE) {
             mouse.event = t_keys[t_kpos++];
             mouse.row = t_keys[t_kpos++];
@@ -86,4 +105,91 @@ int plat_key(void)
         abort();
     }
     return DK_ESC;
+}
+
+/* ---- folders and drives ------------------------------------------------------- */
+/* A drive is a folder: with fs_test_root "/tmp/t", C:\X is /tmp/t/C/X. */
+char fs_test_root[DS_PATH];
+char t_dir_fail[DS_PATH];              /* a folder plat_dir says it can't read */
+int t_dir_reads;                       /* plat_dir calls */
+
+/* The host's path for a DS path; -1 if it has no drive. */
+static int host_path(const char *p, char *out, size_t size)
+{
+    size_t i, n;
+    if (!isalpha((unsigned char)p[0]) || p[1] != ':')
+        return -1;
+    n = (size_t)snprintf(out, size, "%s/%c%s", fs_test_root, toupper((unsigned char)p[0]), p + 2);
+    for (i = strlen(fs_test_root); i < n && i < size; i++)
+        if (out[i] == '\\')
+            out[i] = '/';
+    return 0;
+}
+
+int plat_dir(const char *dir, int (*each)(const Entry *e, void *ctx), void *ctx)
+{
+    char path[DS_PATH + 64], full[2 * DS_PATH + 64];
+    DIR *d;
+    struct dirent *de;
+    t_dir_reads++;
+    if (t_dir_fail[0] && eq_nocase(dir, t_dir_fail))
+        return -1;
+    if (host_path(dir, path, sizeof path) || !(d = opendir(path)))
+        return -1;
+    while ((de = readdir(d)) != NULL) {
+        struct stat st;
+        Entry e;
+        if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, "..") || strlen(de->d_name) >= DS_PATH)
+            continue;
+        snprintf(full, sizeof full, "%s/%s", path, de->d_name);
+        if (stat(full, &st))
+            continue;
+        memset(&e, 0, sizeof e);
+        strcpy(e.name, de->d_name);
+        e.size = S_ISDIR(st.st_mode) ? 0 : (long)st.st_size;
+        e.mtime = (long)st.st_mtime;
+        e.attr = (S_ISDIR(st.st_mode) ? FA_DIR : 0) | (de->d_name[0] == '.' ? FA_HIDDEN : 0)
+                 | ((st.st_mode & 0222) ? 0 : FA_RDONLY);
+        if (each(&e, ctx))
+            break;
+    }
+    closedir(d);
+    return 0;
+}
+
+int plat_drives(char *letters)
+{
+    char path[DS_PATH + 8];
+    struct stat st;
+    int n = 0, c;
+    for (c = 'A'; c <= 'Z'; c++) {
+        snprintf(path, sizeof path, "%s/%c", fs_test_root, c);
+        if (!stat(path, &st) && S_ISDIR(st.st_mode))
+            letters[n++] = (char)c;
+    }
+    letters[n] = 0;
+    return n;
+}
+
+/* The process's own folder, if it is inside a drive; else C:\. */
+void plat_cwd(char *out)
+{
+    char cwd[4096];
+    size_t n = strlen(fs_test_root);
+    strcpy(out, "C:\\");
+    if (!n || !getcwd(cwd, sizeof cwd) || strncmp(cwd, fs_test_root, n) || cwd[n] != '/'
+        || !isupper((unsigned char)cwd[n + 1]) || (cwd[n + 2] && cwd[n + 2] != '/'))
+        return;
+    snprintf(out, DS_PATH, "%c:\\%s", cwd[n + 1], cwd[n + 2] ? cwd + n + 3 : "");
+    for (; *out; out++)
+        if (*out == '/')
+            *out = '\\';
+}
+
+/* The current folder on the drive DS starts on; a root on the others. */
+void plat_drive_dir(int letter, char *out)
+{
+    plat_cwd(out);
+    if (toupper(out[0]) != toupper(letter))
+        snprintf(out, DS_PATH, "%c:\\", toupper(letter));
 }

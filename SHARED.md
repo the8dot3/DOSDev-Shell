@@ -15,12 +15,12 @@ files are forks: DS changes them freely.
 | `src/SYNTAX.C` | `src/SYNTAX.C` | identical | |
 | `src/DE.H` | (new) | new | One line, `#include "DS.H"`, so that DE's two files above compile unchanged. |
 | `src/DS.H` | `src/DE.H` | changed | Keeps DE's keys, mouse, platform, screen, colour and syntax declarations, word for word, for what DS uses. The editor's types and functions are left out. DS's own names, version, layout and UI are added. |
-| `src/DOS.C` | `src/DOS.C` | changed | Fork. Running programs, key repeat, file times and full paths are taken out until DS needs them. The rest (screen, keys, mouse, colours, Ctrl+C and Ctrl+Break) is DE's. |
-| `src/UI.C` | `src/DIALOG.C` | changed | Fork. The message box (`msg_box`, `frame`, `button`, `wrap`) is DE's, drawing DS beneath. The menu bar has DS's menus and is only drawn so far. The status row and key row are new; DE draws them in `EDITOR.C`. |
+| `src/DOS.C` | `src/DOS.C` | changed | Fork. Running programs, key repeat, file times and full paths are taken out until DS needs them. The rest (screen, keys, mouse, colours, Ctrl+C and Ctrl+Break) is DE's. New: reading a folder (`plat_dir`, with DJGPP's `findfirst`), the drives, the current folder of each drive, and a critical-error handler (interrupt 24h) that fails a call to a drive that isn't ready instead of asking "Abort, Retry, Fail". |
+| `src/UI.C` | `src/DIALOG.C` | changed | Fork. The message box (`msg_box`, `frame`, `button`, `wrap`) is DE's, drawing DS beneath. The menu bar has DS's menus and is only drawn so far. The status row and key row are new; DE draws them in `EDITOR.C`. `ui_list` (the drive list) is new. |
 | `src/MAIN.C` | `src/MAIN.C`, `src/BUFFER.C`, `src/EDITOR.C` | changed | New main loop. `xrealloc`, `xstrdup` and `eq_nocase` are DE's (from `BUFFER.C`); out of memory puts the screen back and ends. `base_name` is DE's (from `EDITOR.C`); `SYNTAX.C` needs it. |
-| `test/HOSTPLAT.C` | `test/HOSTPLAT.C` | changed | Fork: only the platform calls DS has; it also counts `plat_init` and `plat_done`. |
+| `test/HOSTPLAT.C` | `test/HOSTPLAT.C` | changed | Fork: only the platform calls DS has; it also counts `plat_init` and `plat_done`. Its folders and drives are folders under `fs_test_root`, and a script can hold two keys of its own (keep the screen, move the clock on). |
 | `test/DSTEST.C` | `test/DETEST.C` | changed | The harness is DE's idea, rewritten: keys come from a script string, and the screen is read by row and by search. |
 | `test/run.sh` | `test/run.sh` | changed | DS's files and names. |
-| `test/stubs/` | `test/stubs/` | identical | Stand-ins for DJGPP's headers, for type-checking `DOS.C`. |
+| `test/stubs/` | `test/stubs/` | changed | Stand-ins for DJGPP's headers, for type-checking `DOS.C`. DE's files, with `dpmi.h` extended (real-mode addresses, DOS memory, interrupt vectors) and `dir.h`, `crt0.h` and `sys/movedata.h` added for DS's folder calls. |
 | `Makefile`, `BUILD.BAT`, `project.ini` | the same names | changed | DS's files and names. `make test DE=...` also runs `test/shared.sh`. |
 | `.gitattributes` | `.gitattributes` | changed | `BUILD.BAT` is kept with CRLF line ends in the repository too, not only in a checkout. |

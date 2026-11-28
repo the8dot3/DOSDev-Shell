@@ -5,9 +5,13 @@ full screen with menus, in the style of the Borland IDEs. It is part of
 DOSDev, a DOS development environment for Linux, and it also works on its
 own in any DOS system with a 386 or newer and a DPMI server (CWSDPMI).
 
-This is DS 0.1, being built. So far DS starts, draws its frame (the menu
-bar, an empty desktop, the status row and the key row) and ends with
-Alt+X. The menus are drawn but do not open yet.
+This is DS 0.1, being built. So far DS starts in the current folder and
+shows it in three columns: the folder above on the left, the folder's
+entries in the middle, and a column on the right that will hold a preview
+(it is empty for now). The arrow keys, PgUp, PgDn, Home and End move;
+Right or Enter goes into a folder, Left or Backspace goes up; typing a
+name's first letters finds it; F2 picks a drive. Alt+X ends DS. The menus
+are drawn but do not open yet.
 
 ## Building
 

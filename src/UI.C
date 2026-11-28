@@ -27,17 +27,20 @@ void ui_bar(void)
 /* ---- the status row and the key row ----------------------------------------------- */
 
 /* The left text from column 1, the right text ending a column from the
- * edge; the left one is cut so as never to cover the right one. */
+ * edge; the left one is cut so as never to cover the right one, and when
+ * the right one fills the row the left one isn't drawn at all. */
 void ui_status(const char *left, const char *right)
 {
-    int r = ROW_STATUS, rw = (int)strlen(right), rc = SC - 1 - rw;
+    int r = ROW_STATUS, rw = (int)strlen(right), rc = SC - 1 - rw, lw;
     fill(r, 0, 1, SC, ' ', attr[A_STATUS]);
     if (rc < 1) {
         rc = 1;
         rw = SC - 2;
     }
     text(r, rc, right, attr[A_STATUS], rw);
-    text(r, 1, left, attr[A_STATUS], rw ? rc - 2 : SC - 2);
+    lw = rw ? rc - 2 : SC - 2;         /* a space between the two */
+    if (lw > 0)
+        text(r, 1, left, attr[A_STATUS], lw);
 }
 
 void ui_keys(const char *spec)
@@ -168,4 +171,62 @@ int ui_message(const char *title, const char *msgtext)
 {
     static const char *const ok[] = { "   OK   " };
     return box_run(title, msgtext, ok, 1);
+}
+
+/* ---- a short list ---------------------------------------------------------------- */
+
+int ui_list(const char *title, const char *const *items, int n, int sel, int r, int c)
+{
+    int w = (int)strlen(title) + 6, h, rows, top = 0, i, k;
+    if (n <= 0)
+        return -1;
+    for (i = 0; i < n; i++)
+        if ((int)strlen(items[i]) + 4 > w)
+            w = (int)strlen(items[i]) + 4;
+    if (w > SC - 4)
+        w = SC - 4;
+    rows = n < DESK_ROWS - 3 ? n : DESK_ROWS - 3;
+    h = rows + 2;
+    if (r + h + 1 > ROW_STATUS)
+        r = ROW_STATUS - h - 1;
+    if (r < DESK_TOP)
+        r = DESK_TOP;
+    if (c + w + 2 > SC)
+        c = SC - w - 2;
+    if (c < 0)
+        c = 0;
+    if (sel < 0 || sel >= n)
+        sel = 0;
+    for (;;) {
+        if (sel < top)
+            top = sel;
+        if (sel >= top + rows)
+            top = sel - rows + 1;
+        ds_paint();
+        frame(r, c, h, w, title);
+        for (i = 0; i < rows; i++) {
+            int a = attr[top + i == sel ? A_LISTSEL : A_DIALOG];
+            fill(r + 1 + i, c + 1, 1, w - 2, ' ', a);
+            text(r + 1 + i, c + 2, items[top + i], a, w - 4);
+        }
+        show(0, 0, 0);
+        k = plat_key();
+        if (k == DK_ENTER)
+            return sel;
+        if (k == DK_ESC)
+            return -1;
+        if (k == DK_UP && sel > 0)
+            sel--;
+        else if (k == DK_DOWN && sel < n - 1)
+            sel++;
+        else if (k == DK_HOME || k == DK_PGUP)
+            sel = 0;
+        else if (k == DK_END || k == DK_PGDN)
+            sel = n - 1;
+        else if (k > ' ' && k < 256) {
+            for (i = 0; i < n; i++)
+                if (toupper((unsigned char)items[i][0]) == toupper(k))
+                    return i;
+        }
+    }
 }
