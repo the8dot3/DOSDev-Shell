@@ -3273,7 +3273,7 @@ static void test_work_marks(void)
     reset();
     start_in("D/OPS/A", "<Down><Ctrl-C><Alt-E>d<Alt-X>");
     CHECK(!screen_has(23, "Carrying"), "Edit > Drop what is being carried empties it");
-    panel_drop();
+    work_drop();
     reset();
     start_in("D/OPS/A", "<Ctrl-V><Snap>\n<Alt-X>");
     CHECK(snap_has("Nothing is being carried."), "Ctrl+V with nothing carried says how to pick things up");
@@ -3299,7 +3299,7 @@ static void test_work_paste(void)
     reset();
     start_in("D/OPS/B", "<Ctrl-V>r<Alt-X>");
     CHECK(holds("D/OPS/B/ONE.TXT", "hello") && temps("D/OPS/B") == 0, "...R replaces it");
-    panel_drop();
+    work_drop();
 
     make_ops();
     reset();
@@ -3312,7 +3312,7 @@ static void test_work_paste(void)
     reset();
     start_in("D/OPS/A", "<Down><Ctrl-C><Ctrl-V><Alt-X>");
     CHECK(holds("D/OPS/A/Copy of ONE.TXT", "hello"), "Ctrl+V in the folder it came from makes \"Copy of ONE.TXT\"");
-    panel_drop();
+    work_drop();
 
     make_ops();
     reset();
@@ -3329,13 +3329,13 @@ static void test_work_paste(void)
     ops_test_fail_after_bytes = -1;
     CHECK(snap_has("Stopped at D:\\OPS\\A\\ONE.TXT: The drive is full. 0") && snap_has("done, 1 not.") && !there("D/OPS/B/ONE.TXT")
           && temps("D/OPS/B") == 0, "a failure says where it stopped, why, and how many were done");
-    panel_drop();
+    work_drop();
 
     make_ops();
     reset();
     start_in("D/OPS/A", "<Ctrl-C><Right><Ctrl-V><Snap>\n<Alt-X>");
     CHECK(snap_has("A folder can't be put inside itself.") && !there("D/OPS/A/T/T"), "a folder put down inside itself: refused, plainly");
-    panel_drop();
+    work_drop();
 
     /* Esc between files */
     make_ops();
@@ -3345,7 +3345,7 @@ static void test_work_paste(void)
     t_batch = 0;
     CHECK(snap_has("Stop here?") && !there("D/OPS/B/ONE.TXT") && !there("D/OPS/B/TWO.TXT"),
           "Esc while it works asks \"Stop here?\"; Enter stops it, before the next file");
-    panel_drop();
+    work_drop();
 }
 
 static int hook_vanish_two(int cmd)
@@ -3385,7 +3385,7 @@ static void test_work_kept(void)
           && snap_has("This original is where it was:") && !snap_has("not reached"),
           "a move that replaced a file and couldn't remove the old one says the copy is there, and names the old one");
     CHECK(holds("C/OPSC/ONE.TXT", "hello") && holds("C/OPSC/DS$TMP.001", "old") && holds("D/OPS/A/ONE.TXT", "hello"), "...as the files are");
-    panel_drop();
+    work_drop();
 
     /* a move refused before anything is touched: the plain reason only */
     make_ops();
@@ -3393,7 +3393,7 @@ static void test_work_kept(void)
     start_in("D/OPS/A", "<Ctrl-X><Right><Ctrl-V><Snap>\n<Alt-X>");
     CHECK(snap_has("A folder can't be put inside itself.") && !snap_has("Nothing was moved") && there("D/OPS/A/T/U")
           && !there("D/OPS/A/T/T"), "a move refused before it starts gives only the reason");
-    panel_drop();
+    work_drop();
 
     /* a copy DS finds gone when it comes to remove the original */
     make_ops();
@@ -3406,7 +3406,7 @@ static void test_work_kept(void)
           "a copy DS found gone is named as perhaps not complete, never \"copied whole\"");
     CHECK(holds("D/OPS/A/ONE.TXT", "hello") && holds("D/OPS/A/TWO.TXT", "second") && !there("C/OPSC/ONE.TXT")
           && holds("C/OPSC/TWO.TXT", "second"), "...as the files are");
-    panel_drop();
+    work_drop();
 
     /* two gone, neither original nor copy found: "of them", not "of it" */
     make_ops();
@@ -3416,7 +3416,7 @@ static void test_work_kept(void)
     ops_test_before_removal = NULL;
     CHECK(snap_has("2 are no longer where they were, and DS can't find") && snap_has("a copy of them.") && !snap_has("of it."),
           "two that DS can't find anywhere: \"a copy of them\"");
-    panel_drop();
+    work_drop();
 
     /* an original left under a temporary name */
     make_ops();
@@ -3428,7 +3428,7 @@ static void test_work_kept(void)
     fs_test_rename_fail_at = fs_test_rename_fails = fs_test_remove_fail_at = 0;
     CHECK(snap_has("ONE.TXT is now DS$TMP.000, in the same folder.") && !snap_has("partly removed")
           && holds("D/OPS/A/DS$TMP.000", "hello") && holds("C/OPSC/ONE.TXT", "hello"), "an original left under a temporary name is named");
-    panel_drop();
+    work_drop();
 
     /* many names, or one too long to list: counted, singular or plural */
     make_ops();
@@ -3440,7 +3440,7 @@ static void test_work_kept(void)
     reset();
     start_in("D/OPS/A", "LL<Ctrl-X><Alt-G>gC:\\OPSC\n<Ctrl-V>\n<Snap>\n<Alt-X>");
     CHECK(snap_has("1 original is where it was.") && !snap_has("1 originals"), "one original whose name is too long to list: \"1 original\"");
-    panel_drop();
+    work_drop();
     make_ops();
     make_text("D/OPS/A/F1.TXT", "1", 0, 0);
     make_text("D/OPS/A/F2.TXT", "2", 0, 0);
@@ -3450,7 +3450,7 @@ static void test_work_kept(void)
     start_in("D/OPS/A", "<Alt-E>a<Ctrl-X><Alt-G>gC:\\OPSC\n<Ctrl-V>\n<Snap>\n<Alt-X>");
     CHECK(snap_has("6 originals are where they were.") && there("D/OPS/A/F1.TXT") && !there("C/OPSC/F1.TXT"),
           "...and many: \"6 originals are where they were.\"");
-    panel_drop();
+    work_drop();
 
     /* after a move that moved some: what moved is no longer carried */
     make_ops();
@@ -3458,8 +3458,8 @@ static void test_work_kept(void)
     t_batch = 1;
     start_in("D/OPS/A", "<Down><Space><Space><Ctrl-X><Alt-G>gD:\\OPS\\B\n<Ctrl-V><Esc><Right>\n<Esc>\n\n<Alt-X>");
     t_batch = 0;
-    CHECK(panel_carrying(NULL) == 1 && there("D/OPS/B/ONE.TXT"), "after a move that moved one of two, one is carried");
-    panel_drop();
+    CHECK(work_carrying(NULL) == 1 && there("D/OPS/B/ONE.TXT"), "after a move that moved one of two, one is carried");
+    work_drop();
 
     /* a skip on a name already there, across drives */
     make_ops();
@@ -3473,7 +3473,7 @@ static void test_work_kept(void)
           && holds("D/OPS/A/TWO.TXT", "second") && screen_has(23, "Carrying 2 to move"),
           "...and that is how the files are: the user's own ONE.TXT there untouched; both originals; still carried");
     CHECK(!snap_has("copies are in"), "...it never calls the user's file a copy");
-    panel_drop();
+    work_drop();
 
     /* stopped at the question about a read-only original: nothing touched */
     make_ops();
@@ -3484,13 +3484,13 @@ static void test_work_kept(void)
           && !snap_has("copied"), "stopped at the question about a read-only original: nothing moved, nothing copied");
     CHECK(holds("D/OPS/A/ONE.TXT", "hello") && holds("D/OPS/A/TWO.TXT", "second") && !there("C/OPSC/ONE.TXT")
           && !there("C/OPSC/TWO.TXT") && temps("C/OPSC") == 0, "...and nothing was touched");
-    panel_drop();
+    work_drop();
     reset();
     make_ops();
     chmod(at("D/OPS/A/TWO.TXT"), 0444);
     start_in("D/OPS/A", "<Down><Space><Space><Ctrl-X><Alt-G>gC:\\OPSC\n<Ctrl-V><Snap>\n\n<Alt-X>");
     CHECK(snap_has("TWO.TXT is read-only.") && snap_has("Move it anyway?") && snap_has(" Move "), "...the question says Move");
-    panel_drop();
+    work_drop();
 
     /* stopped half way */
     make_ops();
@@ -3502,7 +3502,7 @@ static void test_work_kept(void)
           && snap_has("1 was not reached.") && snap_has("ONE.TXT, TWO.TXT"), "a move stopped half way gives the exact counts");
     CHECK(holds("D/OPS/A/ONE.TXT", "hello") && holds("D/OPS/A/TWO.TXT", "second") && holds("C/OPSC/ONE.TXT", "hello")
           && !there("C/OPSC/TWO.TXT") && screen_has(23, "Carrying 2 to move"), "...as the files are");
-    panel_drop();
+    work_drop();
 
     /* stopped half way on one drive: what was renamed is moved */
     make_ops();
@@ -3513,7 +3513,7 @@ static void test_work_kept(void)
     CHECK(snap_has("1 was moved.") && snap_has("1 was not reached.") && snap_has("This original is where it was:") && snap_has(" TWO.TXT ") && !snap_has("copied"),
           "...on one drive, 1 moved and 1 not reached, nothing called a copy");
     CHECK(there("D/OPS/B/ONE.TXT") && !there("D/OPS/A/ONE.TXT") && there("D/OPS/A/TWO.TXT"), "...as the files are");
-    panel_drop();
+    work_drop();
 
     /* a removal that fails half way */
     make_ops();
@@ -3526,7 +3526,7 @@ static void test_work_kept(void)
           "a removal that fails half way gives the exact numbers");
     CHECK(holds("C/OPSC/T/U/V/deep.txt", "deep") && holds("C/OPSC/ONE.TXT", "hello") && holds("C/OPSC/TWO.TXT", "second")
           && there("D/OPS/A/T") && holds("D/OPS/A/ONE.TXT", "hello") && holds("D/OPS/A/TWO.TXT", "second"), "...as the files are");
-    panel_drop();
+    work_drop();
 
     make_ops();
     reset();
@@ -3535,7 +3535,7 @@ static void test_work_kept(void)
     t_command_hook = NULL;
     CHECK(snap_has("1 of what you picked up isn't there any more.") && holds("D/OPS/B/ONE.TXT", "hello"),
           "putting down when some of it is gone says how many, and puts down the rest");
-    panel_drop();
+    work_drop();
 
     make_ops();
     reset();
@@ -3650,7 +3650,7 @@ static void test_work_double(void)
     reset();
     start_in("D/OPS/A", "<Down><Space><Space><Ctrl-C><Alt-G>gD:\\OPS\\B\n<Ctrl-V><Snap><Esc><Esc><Alt-X>");
     CHECK(snap_at("Replace", "Stop", &r, &c) == 0, "(the Replace button, found)");
-    panel_drop();
+    work_drop();
     reset();
     keys("<Down><Space><Space><Ctrl-C><Alt-G>gD:\\OPS\\B\n<Ctrl-V>");
     mouse_ev(M_PRESS, r, c + 1);
@@ -3661,7 +3661,7 @@ static void test_work_double(void)
     CHECK(holds("D/OPS/B/ONE.TXT", "hello") && holds("D/OPS/B/TWO.TXT", "old2"),
           "a double press on Replace replaces one file, not the next one too");
     CHECK(snap_has("TWO.TXT is already there."), "...the second question waits for its own answer");
-    panel_drop();
+    work_drop();
 
     /* Delete, then the second press lands on the list under the box */
     make_ops();

@@ -719,7 +719,7 @@ void panel_status(void)
 {
     char l[DS_PATH + 48], r[64], n[32];
     const Entry *e = panel_sel();
-    int move, ncarry = panel_carrying(&move);
+    int move, ncarry = work_carrying(&move);
     if (nfind)
         snprintf(l, sizeof l, "Find: %s", find);
     else if (!e)
@@ -737,7 +737,7 @@ void panel_status(void)
     if (ncarry)
         snprintf(r, sizeof r, "Carrying %d to %s", ncarry, move ? "move" : "copy");
     else {
-        int m = panel_marked(), len = 0;
+        int m = work_marked(), len = 0;
         if (m)
             len = snprintf(r, sizeof r, "%d marked " S_DOT " ", m);
         snprintf(r + len, sizeof r - len, "%d folder%s, %d file%s", nfolders, nfolders == 1 ? "" : "s", nfiles, nfiles == 1 ? "" : "s");

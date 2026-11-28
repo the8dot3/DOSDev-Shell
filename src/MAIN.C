@@ -203,15 +203,15 @@ void do_command(int cmd)
         break;
     case C_SHELL: open_shell(); break;
     /* File work: WORK.C asks, OPS.C does it. */
-    case C_NEWDIR: panel_newdir(); break;
-    case C_RENAME: panel_rename(); break;
-    case C_DELETE: panel_delete(); break;
-    case C_MARK: panel_mark(); break;
-    case C_MARKALL: panel_mark_all(); break;
-    case C_COPY: panel_pick(0); break;
-    case C_CUT: panel_pick(1); break;
-    case C_PASTE: panel_paste(); break;
-    case C_DROP: panel_drop(); break;
+    case C_NEWDIR: work_newdir(); break;
+    case C_RENAME: work_rename(); break;
+    case C_DELETE: work_delete(); break;
+    case C_MARK: work_mark(); break;
+    case C_MARKALL: work_mark_all(); break;
+    case C_COPY: work_pick(0); break;
+    case C_CUT: work_pick(1); break;
+    case C_PASTE: work_paste(); break;
+    case C_DROP: work_drop(); break;
     case C_LINES50: view_lines(); break;
     case C_ICONS: view_icons(); break;
     case C_HIDDEN: view_hidden(); break;

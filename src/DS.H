@@ -442,16 +442,16 @@ void panel_move(int i);                     /* mid's selection to entry i, or th
  * carried (picked up with Ctrl+C or Ctrl+X) is a list of whole paths,
  * and stays while DS goes elsewhere, until it is put down (a move) or
  * dropped. */
-int  panel_marked(void);                    /* how many of mid's entries are marked */
-void panel_mark(void);                      /* Space: mark or unmark, and move down */
-void panel_mark_all(void);                  /* all marked; if they were already, none */
-void panel_pick(int move);                  /* Ctrl+C (0) or Ctrl+X (1) */
-void panel_drop(void);
-void panel_paste(void);                     /* Ctrl+V: into the shown folder */
-void panel_rename(void);                    /* F6 */
-void panel_newdir(void);                    /* F7 */
-void panel_delete(void);                    /* F8, Del */
-int  panel_carrying(int *move);             /* how many things are carried; *move 1 if to move them */
+int  work_marked(void);                     /* how many of mid's entries are marked */
+void work_mark(void);                       /* Space: mark or unmark, and move down */
+void work_mark_all(void);                   /* all marked; if they were already, none */
+void work_pick(int move);                   /* Ctrl+C (0) or Ctrl+X (1) */
+void work_drop(void);
+void work_paste(void);                      /* Ctrl+V: into the shown folder */
+void work_rename(void);                     /* F6 */
+void work_newdir(void);                     /* F7 */
+void work_delete(void);                     /* F8, Del */
+int  work_carrying(int *move);              /* how many things are carried; *move 1 if to move them */
 
 /* ---- the right column's inside: PREVIEW.C ------------------------------------ */
 /* Draws a preview of the selected entry into rows r to r + h - 1,
