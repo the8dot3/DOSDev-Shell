@@ -57,8 +57,8 @@ looks wrong.
    on the status line.
 9. In `D:\`, select one of your projects (the folder itself, without
    going into it).
-   You should see, on the right, what its `project.ini` says (its name,
-   how it builds). Then go into it and select a `.C` file: on the right,
+   You should see, on the right, what its `project.ini` says: its Name,
+   Output and Template. Then go into it and select a `.C` file: on the right,
    you should see the first lines of the source in colour.
 10. Press **F2**.
     You should see a short list of the drives. Press **Esc** to close it.
@@ -178,6 +178,8 @@ the file back. Never try these steps on a project you want to keep.
 36. Select the program the build made and press **Enter**.
     You should see it run, then "Press a key to go back to DS." Press a
     key.
+    Note: Ctrl+Break does not stop a program that DS started. If you try
+    it, write down what happened.
 37. Turn on 50 lines (**Alt+V**, **50 lines**) and run the program again
     (**Enter**).
     You should see the program on DOS's usual 25 lines, then, after a
@@ -187,37 +189,50 @@ the file back. Never try these steps on a project you want to keep.
     You should see it open in DE, the DOSDev Editor. Press **Alt+X** in
     DE to leave it (if DE asks to save, choose not to).
     You should see DS again, where you were.
-39. In `COPY1`, select a file and press **Ctrl+X**. Go into another
+39. Still in `COPY1`, select a source or text file (`MAIN.C` will do)
+    and press **F6**. Type `My notes.txt`.
+    You should see it renamed to `My notes.txt`. If DS says a name is up
+    to 8 characters on this drive, write that down and go on to step 40.
+    Press **F4**.
+    You should see `My notes.txt` open in DE. Press **Alt+X** in DE to
+    leave it.
+    You should see DS again, with `My notes.txt` lit.
+40. In `COPY1`, select a file and press **Ctrl+X**. Go into another
     folder inside `COPY1` (or make one with **F7**), and press **Ctrl+V**.
     You should see the file moved: it is in the new folder, and gone from
     where it was.
-40. Press **Backspace** to go up to `DSTEST`. Select `COPY1` and press
-    **F8**.
+41. Press **Backspace** to go up to `COPY1`. Select the folder you put the
+    file in and press **Ctrl+X**. Press **Backspace** to go up to
+    `DSTEST`, and press **Ctrl+V**.
+    You should see the folder in `DSTEST`, and no longer in `COPY1`. Go
+    into it: the file you moved in step 40 should be there, with the same
+    size as before. Press **Backspace** to go back up to `DSTEST`.
+42. Select `COPY1` and press **F8**.
     You should see the question "Delete the folder COPY1 (... inside)?",
     with **Cancel** lit. Press **Enter**.
     You should see nothing deleted: `COPY1` is still there.
-41. Select `COPY1` again, press **F8**, and this time press **D** (for
+43. Select `COPY1` again, press **F8**, and this time press **D** (for
     Delete).
     You should see `COPY1` gone.
-42. Press **Backspace** to go to `D:\`. Check that the project you copied
+44. Press **Backspace** to go to `D:\`. Check that the project you copied
     in step 31 is still there and whole.
 
 ## H. Leave DS
 
-43. Go into `DSTEST` and press **Alt+X**.
+45. Go into `DSTEST` and press **Alt+X**.
     You should see the DOS prompt in that folder: `D:\DSTEST>`.
-44. Type `DS`, go to `D:\`, select `DSTEST` and press **F8**, then **D**,
+46. Type `DS`, go to `D:\`, select `DSTEST` and press **F8**, then **D**,
     to delete the test folder. Press **Alt+X**, and type `EXIT` to close
     the Workbench.
 
 ## I. Set the package aside and add it again
 
-45. In DOSDev, open **Modules**, then **DOS tools**, and select **DS, the
+47. In DOSDev, open **Modules**, then **DOS tools**, and select **DS, the
     DOSDev Shell**. Press **Del** and choose **Remove**.
     You should see DS gone from the list.
-46. Start the Workbench and type `DS`.
+48. Start the Workbench and type `DS`.
     You should see DOS say it doesn't know the command. Type `EXIT`.
-47. Add the package again, as in step 1, and start DS in the Workbench
+49. Add the package again, as in step 1, and start DS in the Workbench
     (steps 3 and 4).
     You should see DS start as before.
 
