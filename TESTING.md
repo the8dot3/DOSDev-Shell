@@ -1,4 +1,4 @@
-# Testing DS 0.2 by hand
+# Testing DS 0.2.1 by hand
 
 These are the checks to do on a real desktop, with a real screen and a
 mouse, in DOSDev. The automatic tests can't judge how DS looks or how the
@@ -17,7 +17,7 @@ How keys are written here:
   names.
 - Type a name means type its letters, then press Enter.
 
-You need the file `ds-0.2.ddev`. Save it somewhere you can find it, such
+You need the file `ds-0.2.1.ddev`. Save it somewhere you can find it, such
 as your Downloads folder.
 
 Keep a note open beside DOSDev as you go. Write down anything that felt
@@ -74,15 +74,23 @@ step 4 (start DS) first, then these. When you write one down, call it
    bottom row.
    You should see the menu close, and nothing else: the manual does not
    open. A single click on **F1 Help** then opens it; press **Esc**.
+9. (New in 0.2.1.) Select a `.CPP` file. If you have none, make two:
+   open the first menu, choose **DOS prompt**, type
+   `ECHO class Shape { };> D:\SHAPE.CPP`, then
+   `ECHO class Shape { };> D:\SHAPE.C`, then `EXIT`. In `D:\`, select
+   `SHAPE.CPP`, then `SHAPE.C`.
+   You should see C++ colours in the preview of the `.CPP` file, as DE
+   shows them: `class` in the keyword colour. In the `.C` file, `class`
+   is plain text. Delete the two files with **F8** if you made them.
 
 ## A. Add the package
 
 1. Start DOSDev. In its menu, open **Modules**, then choose **Add a
-   package**. Pick `ds-0.2.ddev` where you saved it.
+   package**. Pick `ds-0.2.1.ddev` where you saved it.
    You should see a message: "Added DS, the DOSDev Shell."
 2. In **Modules**, look under **DOS tools**.
    You should see **DS, the DOSDev Shell**, marked "added", with version
-   0.2.
+   0.2.1.
 
 ## B. Start DS
 
@@ -130,7 +138,7 @@ step 4 (start DS) first, then these. When you write one down, call it
     item shows its key at the right.
 14. Open the first menu, the mark at the left end of the bar: press
     **F10**, then **Left**, then **Enter**. Choose **About DS**.
-    You should see DS's version, 0.2, and its licence. Press **Enter**.
+    You should see DS's version, 0.2.1, and its licence. Press **Enter**.
 
 ## D. How it looks in each theme
 

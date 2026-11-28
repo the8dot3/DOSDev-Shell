@@ -1615,7 +1615,7 @@ static void test_command_work(void)
 
     reset();
     start_in("D/PROJ", "<F10><Left><Enter>a<Snap>\n<Alt-X>");
-    CHECK(snap_has(" About DS ") && snap_has("DOSDev Shell 0.2") && snap_has("GNU General Public License"),
+    CHECK(snap_has(" About DS ") && snap_has("DOSDev Shell 0.2.1") && snap_has("GNU General Public License"),
           "About DS: its name, version and licence");
     run_reset();
     unsetenv("COMSPEC");

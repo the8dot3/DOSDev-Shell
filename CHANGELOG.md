@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.2.1
+
+The preview colours C++ as DE 0.7 does.
+
+- DS has DE 0.7's syntax colours (SYNTAX.C) and SCREEN.C. C++ is a
+  language of its own: a `.CPP` file's keywords, such as `class` and
+  `template`, are coloured, and a `.C` file's are C's only. Raw strings
+  (`R"x( ... )x"`) are strings on every line, also when the preview is
+  scrolled into one.
+- A `.H` file is coloured as C++ when its first 4 KB show C++, as in DE
+  (a line that starts with `class`, `namespace`, `template <` or
+  `#include <name>` with no dot in the name).
+- `.CXX`, `.CC`, `.HH` and `.HXX` are C++ files, as in DE: "C++ source"
+  and "C++ header", which open in DE.
+
 ## 0.2
 
 The preview scrolls.

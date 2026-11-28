@@ -5,7 +5,7 @@ full screen with menus, in the style of the Borland IDEs. It is part of
 DOSDev, a DOS development environment for Linux, and it also works on its
 own in any DOS system with a 386 or newer and a DPMI server (CWSDPMI).
 
-This is DS 0.2. The manual is `DS.TXT`. It is also inside DS: press F1.
+This is DS 0.2.1. The manual is `DS.TXT`. It is also inside DS: press F1.
 
 ## What it does
 
@@ -45,7 +45,7 @@ and what Enter will do with it.
   on 50 lines, the icons and hidden files; DS keeps these in `DS.INI`,
   beside `DS.EXE`.
 
-## What 0.2 does not do
+## What 0.2.1 does not do
 
 - It doesn't look inside ZIP files.
 - It doesn't search across folders: typing finds a name in the folder
@@ -69,7 +69,7 @@ such as the one in DOSDev's Terminal (Tools > Terminal):
 
     make            builds build/DS.EXE
     make test       runs the host tests
-    make package    builds build/ds-0.2.ddev and build/DS.ZIP
+    make package    builds build/ds-0.2.1.ddev and build/DS.ZIP
     make clean      removes the output folder
 
 `make CC=...` names another compiler. `make OUT=...` names another output
@@ -94,7 +94,7 @@ no network.
 with DE, the DOSDev Editor, are still the same as DE's. `SHARED.md` lists
 those files and what DS changed in the others.
 
-When `build/ds-0.2.ddev` is there, `make test` checks the package too
+When `build/ds-0.2.1.ddev` is there, `make test` checks the package too
 (`test/package.sh`). `TESTING.md` is the list of checks to do by hand, on a
 real screen, in DOSDev.
 
@@ -102,7 +102,7 @@ real screen, in DOSDev.
 
 `make package` makes two files in `build`:
 
-- `ds-0.2.ddev`, the package for DOSDev. Add it with Modules > Add a
+- `ds-0.2.1.ddev`, the package for DOSDev. Add it with Modules > Add a
   package. It puts `DS.EXE` in `E:\BIN`, which is on the Workbench's PATH,
   so `DS` starts it there. The manual, the licence and the source go to
   Folders > Docs & sources in DOSDev's menu (`~/DOSDev/docs`). It is
@@ -120,7 +120,7 @@ The names in the `.ddev` are sorted, and its owners, modes and times are
 fixed, so two packages made from the same `DS.EXE` and source are the
 same, byte for byte. To see what is in one before adding it:
 
-    dosdev inspect build/ds-0.2.ddev
+    dosdev inspect build/ds-0.2.1.ddev
 
 ## Layout
 

@@ -11,7 +11,7 @@
 #include <stddef.h>
 
 #define DS_NAME    "DOSDev Shell"
-#define DS_VERSION "0.2"
+#define DS_VERSION "0.2.1"
 #define DS_PATH    260
 
 /* ---- keys -------------------------------------------------------------- */
