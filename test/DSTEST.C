@@ -2980,6 +2980,16 @@ static void test_ops_failing(void)
     CHECK(st == -1 && !strcmp(res.why, "Not renamed: the new copy is DS$TMP.000, the old file DS$TMP.001.")
           && holds("D/OPS/B/DS$TMP.000", "hello") && holds("D/OPS/B/DS$TMP.001", "old"),
           "...and if the old one can't go back either, the message names both temporary files, which hold them");
+    make_ops();
+    make_text("D/OPS/B/ONE.TXT", "old", 0, 0);
+    chmod(at("D/OPS/B/ONE.TXT"), 0444);
+    answers(ANS_YES, ANS_YES, ANS_YES, ANS_YES);
+    fs_test_rename_fail_at = 2;
+    fs_test_rename_fails = 2;
+    st = run1(OP_COPY, "D:\\OPS\\A\\ONE.TXT", "D:\\OPS\\B", &res);
+    fs_test_rename_fail_at = fs_test_rename_fails = 0;
+    CHECK(st == -1 && holds("D/OPS/B/DS$TMP.001", "old") && (fs_attr("D:\\OPS\\B\\DS$TMP.001") & FA_RDONLY),
+          "...the old one kept under its temporary name is read-only again, as it was");
 
     /* replacing: the file replaced can't be removed after */
     make_ops();

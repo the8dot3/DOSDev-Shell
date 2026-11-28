@@ -316,6 +316,8 @@ static int copy_file(Run *r, const char *src, const Entry *se, const char *dir, 
         }
         {
             char why[80];
+            if (te.attr & FA_RDONLY)   /* kept under its temporary name, read-only as it was */
+                fs_set_attr(old, te.attr);
             snprintf(why, sizeof why, "Not renamed: the new copy is %s, the old file %s.", base_name(tmp), base_name(old));
             return fail(r, to, why);
         }
