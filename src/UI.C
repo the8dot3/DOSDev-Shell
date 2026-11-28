@@ -2,6 +2,11 @@
  * the manual. Each of the menus, dialogs and the manual runs its own
  * little loop until it has an answer, drawing DS beneath it.
  *
+ * They act on a single press of the mouse button (M_PRESS) and do
+ * nothing with a double press (M_DOUBLE). The first press of a double
+ * one has already answered a box or opened a menu; the second is not
+ * meant as an answer to the next box, which may ask something else.
+ *
  * This file began as DE's DIALOG.C and HELP.C (the DOSDev Editor's); see
  * SHARED.md. */
 #include <ctype.h>
@@ -203,7 +208,7 @@ static int menu_run(int m)
             int row = mouse.row - r - 1;
             if (mouse.row == ROW_BAR) {
                 int mm = menu_at(mouse.col);
-                if (M_PRESSED(mouse.event) && mm == m)
+                if (mouse.event == M_PRESS && mm == m)
                     return C_NONE;
                 if (mm >= 0 && mm != m) {
                     m = mm;
@@ -217,7 +222,7 @@ static int menu_run(int m)
                     return items[sel].cmd;      /* press, then let go on it */
                 continue;
             }
-            if (M_PRESSED(mouse.event))
+            if (mouse.event == M_PRESS)
                 return C_NONE;
             continue;
         }
@@ -253,7 +258,7 @@ static int bar_run(void)
             return menu_run(m);
         else if (k == DK_MOUSE) {
             int mm = mouse.row == ROW_BAR ? menu_at(mouse.col) : -1;
-            if (M_PRESSED(mouse.event))
+            if (mouse.event == M_PRESS)
                 return mm >= 0 ? menu_run(mm) : C_NONE;
         } else if (!(k & (KM_SHIFT | KM_CTRL)) && KBASE(k) < 256 && menu_for_key(k) >= 0)
             return menu_run(menu_for_key(k));
@@ -267,7 +272,7 @@ int ui_menu_key(int k)
         return bar_run();
     if ((k & KM_ALL) == KM_ALT && (m = menu_for_key(k)) >= 0)
         return menu_run(m);
-    if (k == DK_MOUSE && mouse.row == ROW_BAR && M_PRESSED(mouse.event) && (m = menu_at(mouse.col)) >= 0)
+    if (k == DK_MOUSE && mouse.row == ROW_BAR && mouse.event == M_PRESS && (m = menu_at(mouse.col)) >= 0)
         return menu_run(m);
     return -1;
 }
@@ -432,7 +437,7 @@ static int box_run(const char *title, const char *msgtext, const char *const *bu
         else if (k == DK_RIGHT || k == DK_TAB)
             sel = (sel + 1) % nb;
         else if (k == DK_MOUSE) {
-            if (M_PRESSED(mouse.event) && mouse.row == r + h - 3)
+            if (mouse.event == M_PRESS && mouse.row == r + h - 3)
                 for (i = 0; i < nb; i++)
                     if (mouse.col >= bx[i] && mouse.col < bx[i] + hotlen(buttons[i]) + 4)
                         return i;
@@ -544,7 +549,7 @@ int ui_list(const char *title, const char *const *items, int n, int sel, int r, 
             sel = 0;
         else if (k == DK_END || k == DK_PGDN)
             sel = n - 1;
-        else if (k == DK_MOUSE && M_PRESSED(mouse.event)) {
+        else if (k == DK_MOUSE && mouse.event == M_PRESS) {
             int at = mouse.row - r - 1;
             if (at >= 0 && at < rows && mouse.col > c && mouse.col < c + w - 1)
                 return top + at;
@@ -590,11 +595,11 @@ int ui_input(const char *title, const char *label, char *buf, int max)
         if (k == DK_ESC)
             return -1;
         if (k == DK_MOUSE) {
-            if (M_PRESSED(mouse.event) && mouse.row == r + 5) {
+            if (mouse.event == M_PRESS && mouse.row == r + 5) {
                 if (mouse.col >= okx && mouse.col < okx + 12) return 0;
                 if (mouse.col >= cax && mouse.col < cax + 12) return -1;
             }
-            if (M_PRESSED(mouse.event) && mouse.row == r + 3 && mouse.col >= c + 3 && mouse.col < c + 3 + fw) {
+            if (mouse.event == M_PRESS && mouse.row == r + 3 && mouse.col >= c + 3 && mouse.col < c + 3 + fw) {
                 pos = off + mouse.col - c - 3;
                 if (pos > len) pos = len;
                 fresh = 0;
@@ -737,7 +742,7 @@ void ui_manual(const char *name)
             else if (k == DK_END) sel = ntopics - 1;
             else if ((k == DK_ENTER || k == DK_RIGHT) && ntopics)
                 topic = sel;
-            else if (k == DK_MOUSE && M_PRESSED(mouse.event)) {
+            else if (k == DK_MOUSE && mouse.event == M_PRESS) {
                 int at = mouse.row - row;
                 if (at >= 0 && at < lh && top + at < ntopics)
                     topic = sel = top + at;
@@ -784,7 +789,7 @@ void ui_manual(const char *name)
             case DK_MOUSE:
                 if (mouse.event == M_WHEEL)
                     top += 3 * mouse.wheel;
-                else if (M_PRESSED(mouse.event) && (mouse.row < r || mouse.row >= r + h)) {
+                else if (mouse.event == M_PRESS && (mouse.row < r || mouse.row >= r + h)) {
                     sel = topic;
                     topic = -1;
                     top = 0;

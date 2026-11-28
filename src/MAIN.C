@@ -81,10 +81,12 @@ int in_dosdev(void)
 /* The last press, to tell a double press from two single ones. */
 static int press_row = -1, press_col = -1;
 static long press_ms;
+int mouse_presses;
 
 int mouse_press(int row, int col)
 {
     long now = plat_ms();
+    mouse_presses++;
     if (row == press_row && col == press_col && now - press_ms < DOUBLE_MS) {
         press_row = press_col = -1;    /* a third press is a single one */
         return M_DOUBLE;

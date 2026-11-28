@@ -269,10 +269,12 @@ static void scroll_by(int d)
         mid.cur = 0;
 }
 
+static int own_press = -1;             /* mouse_presses at the last single press on a row of the middle column */
+
 int panel_mouse(void)
 {
     int rows = list_rows(), r0 = DESK_TOP + 1, row = mouse.row - r0, col = mouse.col;
-    int bar = LEFT_W + MID_W - 1, pressed = M_PRESSED(mouse.event);
+    int bar = LEFT_W + MID_W - 1, pressed = M_PRESSED(mouse.event), open;
     if (mouse.row < DESK_TOP || mouse.row >= DESK_TOP + DESK_ROWS)
         return 0;
     if (col >= LEFT_W && col < LEFT_W + MID_W) {
@@ -293,8 +295,16 @@ int panel_mouse(void)
         }
         if (!pressed || row < 0 || row >= rows || col == LEFT_W || col >= bar || mid.top + row >= mid.n)
             return 1;
+        /* A double press opens the row only if its first press was a
+         * press here, on this row, so the row was selected already. When
+         * the first press answered a box that has closed since (Delete,
+         * say), the second lands on whatever row is under it now: that
+         * row is selected, and nothing is opened. */
+        open = mouse.event == M_DOUBLE && mid.cur == mid.top + row && own_press == mouse_presses - 1;
         mid.cur = mid.top + row;
-        return mouse.event == M_DOUBLE ? 2 : 1;
+        if (mouse.event == M_PRESS)
+            own_press = mouse_presses;
+        return open ? 2 : 1;
     }
     if (col < LEFT_W) {
         /* the folder above: a press there goes up to it, with that entry selected */

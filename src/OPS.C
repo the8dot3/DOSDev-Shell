@@ -18,6 +18,7 @@
  *     didn't stop, and each only once its copy is there at the same size.
  *   - A delete removes a link (the host's tests have them; DOS has none)
  *     as a link, and never goes into what it leads to. */
+#include <ctype.h>
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -604,6 +605,56 @@ static int refuse(Run *r, const char *why)
     return FAILED;
 }
 
+/* Names in the order of their capitals, for qsort: "one.txt" and
+ * "ONE.TXT" come out side by side, as equal. */
+static int name_cmp(const void *a, const void *b)
+{
+    const unsigned char *s = *(const unsigned char *const *)a, *t = *(const unsigned char *const *)b;
+    for (; *s && toupper(*s) == toupper(*t); s++, t++)
+        ;
+    return toupper(*s) - toupper(*t);
+}
+
+/* Do two of the paths have the same name (without regard to case)? A
+ * copy or move puts each into the one folder under its own name, so the
+ * second would replace the first, and a move would then remove both
+ * originals. Sorted, two such names are side by side, so 5,000 marked
+ * cost a sort, not 5,000 times 5,000 comparisons. */
+static int same_name_twice(const char *const *paths, int n)
+{
+    const char **names = xrealloc(NULL, n * sizeof *names);
+    int i, found = 0;
+    for (i = 0; i < n; i++)
+        names[i] = base_name(paths[i]);
+    qsort(names, n, sizeof *names, name_cmp);
+    for (i = 1; i < n && !found; i++)
+        found = same(names[i - 1], names[i]);
+    free(names);
+    return found;
+}
+
+/* Is one of the paths a folder that holds another of them? That one
+ * would be copied or moved twice. When all are in one folder (as when
+ * they are marked in one list), none can hold another, since no two have
+ * the same name; only otherwise is each pair looked at. */
+static int one_inside_another(const char *const *paths, const Entry *se, int n)
+{
+    char first[DS_PATH], up[DS_PATH];
+    int i, j, one_folder = 1;
+    fs_parent(paths[0], first);
+    for (i = 1; i < n && one_folder; i++) {
+        fs_parent(paths[i], up);
+        one_folder = same(up, first);
+    }
+    if (one_folder)
+        return 0;
+    for (i = 0; i < n; i++)
+        for (j = 0; j < n; j++)
+            if (i != j && is_dir(&se[i]) && inside(paths[j], paths[i]))
+                return 1;
+    return 0;
+}
+
 /* What ops_run knows of each thing a move was given (beside the disk). */
 enum { F_HERE = 1, F_RENAMED = 2, F_WROTE = 4, F_WHOLE = 8, F_SKIP = 16, F_TOUCHED = 32, F_ASKED = 64, F_TMP = 128 };
 
@@ -670,6 +721,14 @@ int ops_run_states(int op, const char *const *paths, int n, const char *dest, co
                 st = refuse(&r, "A folder can't be put inside itself.");
                 goto done;
             }
+        if (same_name_twice(paths, n)) {
+            st = refuse(&r, "Two of these have the same name, so one would replace the other.");
+            goto done;
+        }
+        if (one_inside_another(paths, se, n)) {
+            st = refuse(&r, "One of these is inside another of them.");
+            goto done;
+        }
         for (i = 0; i < n; i++) {
             char parent[DS_PATH];
             int f = 0, d = 0;

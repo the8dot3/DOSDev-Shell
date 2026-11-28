@@ -45,6 +45,10 @@ extern Mouse mouse;
  * A third press is a single one again. In MAIN.C. */
 int  mouse_press(int row, int col);
 #define DOUBLE_MS 400
+/* Every press mouse_press has seen, single or double, counted. A part of
+ * DS that keeps the count at its own press can tell whether the press
+ * before this one was its own too (PANEL.C). */
+extern int mouse_presses;
 
 /* ---- the platform: DOS.C on DOS, test/HOSTPLAT.C in the tests ----------- */
 int  plat_init(void);          /* 0: ready */
@@ -407,7 +411,8 @@ void panel_drive(int letter);
  * taken from the shown folder. */
 int  panel_visit(const char *path);
 /* A mouse event over the columns: 0 if it wasn't for them, 1 if they used
- * it, 2 if it asks to open the selection (a double press), as Enter. */
+ * it, 2 if it asks to open the selection, as Enter: a double press whose
+ * first press selected that row. */
 int  panel_mouse(void);
 extern int panel_gen;                       /* goes up each time a folder is read into the lists */
 /* File work on the shown folder. Marks belong to it and go when DS

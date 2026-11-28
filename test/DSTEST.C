@@ -1657,6 +1657,7 @@ static void test_mouse(void)
     start_in("D/RUNS", "<Alt-X>");
     r = mid_row("MAIN.C");
     run_reset();
+    wait_ms(1000);                         /* not a double press with the last script's press */
     mouse_ev(M_PRESS, r, 25);
     mouse_ev(M_PRESS, r, 25);
     start_in("D/RUNS", "<Alt-X>");
@@ -1743,6 +1744,20 @@ static void test_mouse(void)
     start_in("D/PROJ", "<Alt-X>");
     CHECK(snap_has("Go to a folder by name") && col_of(1, " D:\\ ") == 17,
           "a press on Go in the bar opens it; a press and release on Up goes up");
+    reset();
+    mouse_ev(M_PRESS, 0, i);
+    mouse_ev(M_RELEASE, 0, i);
+    mouse_ev(M_PRESS, 0, i);
+    mouse_ev(M_RELEASE, 0, i);
+    start_in("D/PROJ", "<Snap><Esc><Alt-X>");
+    CHECK(snap_has("Go to a folder by name"), "a double press on Go opens it once: the second press doesn't close it");
+    reset();
+    keys("<F2>");
+    mouse_ev(M_PRESS, 4, 22);              /* the list's second row, D:, then again: over LIBS once the list is gone */
+    mouse_ev(M_PRESS, 4, 22);
+    start_in("D/PROJ", "<Alt-X>");
+    CHECK(screen_has(1, " D:\\PROJ ") && !strcmp(sel_name(), "LIBS"),
+          "a double press on a drive in the F2 list goes to it; the second press selects the row under it, and opens nothing");
     reset();
     start_in("D/PROJ", "<Alt-X>");
     i = col_of(24, "F1 Help");
@@ -2216,6 +2231,70 @@ static void test_ops_conflicts(void)
           "stopped between files: the one done is whole, the next isn't started");
 }
 
+/* Two of the things given would end up under one name in the folder they
+ * go to, or one is inside another: refused before anything is touched. */
+static void test_ops_same_name(void)
+{
+    static const char *const why_name = "Two of these have the same name, so one would replace the other.";
+    OpsResult res;
+    const char *v[2];
+    int st, op;
+    puts("File work: two with the same name, or one inside another");
+    v[0] = "D:\\OPS\\A\\ONE.TXT";
+    v[1] = "D:\\OPS\\B\\ONE.TXT";
+    for (op = OP_COPY; op <= OP_MOVE; op++) {
+        const char *what = op == OP_COPY ? "copy" : "move";
+        char s[200];
+        make_ops();
+        make_text("D/OPS/B/ONE.TXT", "other", 0, 0);
+        answers(ANS_YES, ANS_YES, ANS_YES, ANS_YES);
+        st = ops_run(op, v, 2, "D:\\OPS\\A\\T", &asker, &res);
+        snprintf(s, sizeof s, "a %s of A\\ONE.TXT and B\\ONE.TXT into one folder is refused, with why", what);
+        CHECK(st == -1 && !res.failed[0] && !strcmp(res.why, why_name), s);
+        snprintf(s, sizeof s, "...nothing is made and nothing removed (%s, one drive)", what);
+        CHECK(!there("D/OPS/A/T/ONE.TXT") && temps("D/OPS/A/T") == 0 && holds("D/OPS/A/ONE.TXT", "hello")
+              && holds("D/OPS/B/ONE.TXT", "other") && n_exists == 0 && n_progress == 0, s);
+        make_ops();
+        make_text("D/OPS/B/ONE.TXT", "other", 0, 0);
+        answers(ANS_YES, ANS_YES, ANS_YES, ANS_YES);
+        st = ops_run(op, v, 2, "C:\\OPSC", &asker, &res);
+        snprintf(s, sizeof s, "...nor across drives (%s)", what);
+        CHECK(st == -1 && !strcmp(res.why, why_name) && !there("C/OPSC/ONE.TXT") && temps("C/OPSC") == 0
+              && holds("D/OPS/A/ONE.TXT", "hello") && holds("D/OPS/B/ONE.TXT", "other") && n_progress == 0, s);
+    }
+
+    /* the same name in other capitals is the same name to DOS */
+    make_ops();
+    make_text("D/OPS/B/one.txt", "other", 0, 0);
+    v[1] = "D:\\OPS\\B\\one.txt";
+    answers(ANS_YES, ANS_YES, ANS_YES, ANS_YES);
+    st = ops_run(OP_COPY, v, 2, "C:\\OPSC", &asker, &res);
+    CHECK(st == -1 && !strcmp(res.why, why_name) && !there("C/OPSC/ONE.TXT") && !there("C/OPSC/one.txt"),
+          "...ONE.TXT and one.txt are the same name");
+
+    /* one inside another: it would be done twice */
+    v[0] = "D:\\OPS\\A\\T";
+    v[1] = "D:\\OPS\\A\\T\\U";
+    for (op = OP_COPY; op <= OP_MOVE; op++) {
+        make_ops();
+        answers(ANS_YES, ANS_YES, ANS_YES, ANS_YES);
+        st = ops_run(op, v, 2, "D:\\OPS\\B", &asker, &res);
+        CHECK(st == -1 && !res.failed[0] && !strcmp(res.why, "One of these is inside another of them.")
+              && !there("D/OPS/B/T") && !there("D/OPS/B/U") && holds("D/OPS/A/T/U/V/deep.txt", "deep"),
+              op == OP_COPY ? "a copy of T and T\\U is refused: nothing made" : "...and a move of them: nothing moved");
+    }
+
+    /* a delete is not refused for either: nothing goes anywhere */
+    make_ops();
+    make_text("D/OPS/B/ONE.TXT", "other", 0, 0);
+    v[0] = "D:\\OPS\\A\\ONE.TXT";
+    v[1] = "D:\\OPS\\B\\ONE.TXT";
+    answers(ANS_YES, ANS_YES, ANS_YES, ANS_YES);
+    st = ops_run(OP_DELETE, v, 2, NULL, &asker, &res);
+    CHECK(st == 0 && res.files == 2 && !there("D/OPS/A/ONE.TXT") && !there("D/OPS/B/ONE.TXT"),
+          "a delete of two files with one name deletes both");
+}
+
 static void test_ops_move(void)
 {
     OpsResult res;
@@ -2395,19 +2474,19 @@ static void test_ops_move(void)
         CHECK(n_original == 0 && holds("D/OPS/A/ONE.TXT", "hello") && sv[0] == OS_COPIED && sv[1] == OS_MOVED && !there("D/OPS/A/TWO.TXT"),
               "an original that turned read-only after the questions is kept, not removed unasked");
 
+        /* Two with one name used to be the way to get here; they are now
+         * refused before the start (test_ops_same_name), so DOS refuses
+         * the rename instead. */
         make_ops();
-        make_text("D/OPS/A/T/ONE.TXT", "inner", 0, 0);
-        chmod(at("D/OPS/A/T/ONE.TXT"), 0444);
-        {
-            const char *w[2];
-            w[0] = "D:\\OPS\\A\\ONE.TXT";
-            w[1] = "D:\\OPS\\A\\T\\ONE.TXT";
-            answers(ANS_YES, ANS_YES, ANS_SKIP, ANS_SKIP);
-            st = ops_run_states(OP_MOVE, w, 2, "D:\\OPS\\B", &asker, &res, sv);
-            CHECK(n_original == 1 && !strcmp(asked_path, "D:\\OPS\\A\\T\\ONE.TXT") && holds("D/OPS/A/T/ONE.TXT", "inner")
-                  && holds("D/OPS/B/ONE.TXT", "hello") && sv[0] == OS_MOVED && sv[1] == OS_NOTCOPIED,
-                  "a rename that turns into a copy (its name taken by another of them) asks about the original first");
-        }
+        chmod(at("D/OPS/A/ONE.TXT"), 0444);
+        answers(ANS_YES, ANS_YES, ANS_SKIP, ANS_SKIP);
+        fs_test_rename_fail_at = 1;
+        fs_test_rename_fails = 0;
+        st = ops_run_states(OP_MOVE, v, 1, "D:\\OPS\\B", &asker, &res, sv);
+        fs_test_rename_fail_at = 0;
+        CHECK(n_original == 1 && !strcmp(asked_path, "D:\\OPS\\A\\ONE.TXT") && holds("D/OPS/A/ONE.TXT", "hello")
+              && !there("D/OPS/B/ONE.TXT") && sv[0] == OS_NOTCOPIED,
+              "a rename that turns into a copy (DOS wouldn't rename it) asks about the original first");
 
         make_ops();
         mkdir(at("D/OUTSIDE"), 0755);
@@ -3066,6 +3145,93 @@ static void test_work_files(void)
     CHECK(there("D/OPS/A/New one") && !strcmp(sel_name(), "New one"), "F7 makes a folder, and selects it");
 }
 
+/* A double press on a button: its first press answers the box, and its
+ * second must answer nothing else (the next box, or the list under it). */
+static int opened;
+
+static int hook_count_open(int cmd)
+{
+    if (cmd == C_OPEN) {
+        opened++;
+        return 1;                      /* counted, not done */
+    }
+    return 0;
+}
+
+/* Where a button is on the screen kept by <Snap>: the row that holds the
+ * text row_has (the row of buttons), and the column where label starts
+ * on it; 0, or -1 if it isn't there. */
+static int snap_at(const char *label, const char *row_has, int *row, int *col)
+{
+    use_snap();
+    *row = screen_find(row_has);
+    *col = *row < 0 ? -1 : col_of(*row, label);
+    return *col < 0 ? -1 : 0;
+}
+
+static void test_work_double(void)
+{
+    char script[200];
+    int r, c, i, k;
+    puts("File work: a double press on a button");
+    make_ops();
+    make_text("D/OPS/B/ONE.TXT", "old1", 0, 0);
+    make_text("D/OPS/B/TWO.TXT", "old2", 0, 0);
+    reset();
+    start_in("D/OPS/A", "<Down><Space><Space><Ctrl-C><Alt-G>gD:\\OPS\\B\n<Ctrl-V><Snap><Esc><Esc><Alt-X>");
+    CHECK(snap_at("Replace", "Stop", &r, &c) == 0, "(the Replace button, found)");
+    panel_drop();
+    reset();
+    keys("<Down><Space><Space><Ctrl-C><Alt-G>gD:\\OPS\\B\n<Ctrl-V>");
+    mouse_ev(M_PRESS, r, c + 1);
+    mouse_ev(M_RELEASE, r, c + 1);
+    mouse_ev(M_PRESS, r, c + 1);
+    mouse_ev(M_RELEASE, r, c + 1);
+    start_in("D/OPS/A", "<Snap><Esc><Esc><Alt-X>");
+    CHECK(holds("D/OPS/B/ONE.TXT", "hello") && holds("D/OPS/B/TWO.TXT", "old2"),
+          "a double press on Replace replaces one file, not the next one too");
+    CHECK(snap_has("TWO.TXT is already there."), "...the second question waits for its own answer");
+    panel_drop();
+
+    /* Delete, then the second press lands on the list under the box */
+    make_ops();
+    for (i = 0; i < 20; i++) {
+        char rel[40];
+        snprintf(rel, sizeof rel, "D/OPS/A/F%02d.TXT", i);
+        make_text(rel, "f", 0, 0);
+    }
+    reset();
+    start_in("D/OPS/A", "<Down><Del><Snap><Esc><Alt-X>");
+    CHECK(snap_at("Delete", "Cancel", &r, &c) == 0 && r - 2 > 1 && r - 2 < 21, "(the Delete button, found over the list)");
+    opened = 0;
+    reset();
+    keys("<Down><Del>");                   /* F00.TXT; the row under the button is another */
+    mouse_ev(M_PRESS, r, c + 1);
+    mouse_ev(M_RELEASE, r, c + 1);
+    mouse_ev(M_PRESS, r, c + 1);
+    mouse_ev(M_RELEASE, r, c + 1);
+    t_command_hook = hook_count_open;
+    start_in("D/OPS/A", "<Alt-X>");
+    t_command_hook = NULL;
+    CHECK(!there("D/OPS/A/F00.TXT") && opened == 0, "a double press on Delete deletes, and opens nothing under the box");
+    k = r - 2;                             /* the entry on the row under the button */
+    snprintf(script, sizeof script, "<Home>");
+    for (i = 0; i < k; i++)
+        strcat(script, "<Down>");
+    strcat(script, "<Del>");
+    opened = 0;
+    reset();
+    keys(script);
+    mouse_ev(M_PRESS, r, c + 1);
+    mouse_ev(M_RELEASE, r, c + 1);
+    mouse_ev(M_PRESS, r, c + 1);
+    mouse_ev(M_RELEASE, r, c + 1);
+    t_command_hook = hook_count_open;
+    start_in("D/OPS/A", "<Alt-X>");
+    t_command_hook = NULL;
+    CHECK(opened == 0 && mid.n == 21, "...even when the entry selected after the delete is the one under the button");
+}
+
 /* ---- Task 7: icons, 50 lines and settings -------------------------------------- */
 
 extern int t_shapes_ok, t_shape_calls, t_shape_n, t_shape_height, t_shape_dones, t_shapes_live;
@@ -3546,6 +3712,7 @@ int main(int argc, char **argv)
     test_ops_copy();
     test_ops_safety();
     test_ops_conflicts();
+    test_ops_same_name();
     test_ops_move();
     test_ops_delete();
     test_ops_names();
@@ -3554,6 +3721,7 @@ int main(int argc, char **argv)
     test_work_marks();
     test_work_paste();
     test_work_files();
+    test_work_double();
     test_work_kept();
     clear_ops();
     test_icons();
