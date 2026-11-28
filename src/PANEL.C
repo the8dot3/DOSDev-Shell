@@ -34,9 +34,10 @@ static long find_ms;
 #define LEFT_W 16
 #define MID_W  31
 #define CH_MARK 0x10                   /* the marker on the row you are on */
-/* The frame of the column with the focus: a colour role that differs
- * from the frames' own in every theme, so the eye finds the active
- * column at once. SCREEN.C has no role for it, and stays DE's. */
+/* The column with the focus has a double frame, in a colour role that
+ * differs from the frames' own in every theme. The double lines are the
+ * cue that works in any colours (and on a monochrome screen); the colour
+ * is a second one. SCREEN.C has no role for it, and stays DE's. */
 #define A_ACTIVE A_TYPE
 
 static int list_rows(void)
@@ -57,9 +58,15 @@ static void give_focus(void)
         return;                        /* nothing to scroll: Tab does nothing */
     fs_join(mid.dir, e->name, focus_path);
     panel_focus = 1;
+    nfind = 0;                         /* letters typed before are no longer a find */
 }
 
-static void check_focus(void)
+/* The focus back to the list if the selection is no longer the one the
+ * preview took it on. This is checked before each key and mouse event,
+ * not only when DS draws: while keys are waiting nothing is drawn, and a
+ * key that changed the selection (Enter into a folder, Edit > Mark, F2)
+ * must not leave the keys after it going to the preview. */
+static void focus_moved(void)
 {
     char p[DS_PATH];
     const Entry *e = panel_sel();
@@ -69,8 +76,14 @@ static void check_focus(void)
         fs_join(mid.dir, e->name, p);
     if (!e || strcmp(p, focus_path))
         panel_focus = 0;
-    else if (preview_ready(list_rows(), 0) && !preview_can_scroll())
-        panel_focus = 0;               /* read again, and now it fits */
+}
+
+/* At each draw, also: the same file read again, that now fits. */
+static void check_focus(void)
+{
+    focus_moved();
+    if (panel_focus && preview_ready(list_rows(), 0) && !preview_can_scroll())
+        panel_focus = 0;
 }
 
 /* ---- the lists ------------------------------------------------------------------------ */
@@ -329,6 +342,7 @@ int panel_mouse(void)
     int bar = LEFT_W + MID_W - 1, pressed = M_PRESSED(mouse.event), open;
     if (mouse.row < DESK_TOP || mouse.row >= DESK_TOP + DESK_ROWS)
         return 0;
+    focus_moved();
     if (col >= LEFT_W && col < LEFT_W + MID_W) {
         nfind = 0;
         if (pressed)
@@ -516,6 +530,7 @@ static void find_key(int k)
 int panel_key(int k)
 {
     int rows = list_rows();
+    focus_moved();
     if (panel_focus) {
         /* The preview has the focus: the keys that move scroll it, and
          * the list's own keys (letters to find, Space, Backspace, Right)
@@ -641,10 +656,13 @@ static void scroll_bar(int r, int c, int h, int n, int top)
     }
 }
 
-/* One column: frame (in colour fa), title and the rows in view. In the
- * middle column a row also has the size and date, and the cursor is the
- * highlight bar; in the left one the cursor is the folder you are in. */
-static void column(List *l, int r, int c, int h, int w, int middle, const char *name, int fa)
+/* One column: frame, title and the rows in view. In the middle column a
+ * row also has the size and date, and the cursor is the highlight bar;
+ * in the left one the cursor is the folder you are in. focus: the frame
+ * is double, in A_ACTIVE. In the middle column without the focus (the
+ * preview has it), the cursor is its marker alone, without the bar, so
+ * the lit bar is never where the keys are not. */
+static void column(List *l, int r, int c, int h, int w, int middle, const char *name, int focus)
 {
     int rows = h - 2, iw = w - 2, nw = middle ? iw - 17 : iw - 3, i;
     time_t now = time(NULL);
@@ -652,7 +670,7 @@ static void column(List *l, int r, int c, int h, int w, int middle, const char *
     if (tp)
         tnow = *tp;
     fill(r + 1, c + 1, rows, iw, ' ', attr[A_TEXT]);
-    border(r, c, h, w, fa, 0);
+    border(r, c, h, w, attr[focus ? A_ACTIVE : A_FRAME], focus);
     title(r, c, w, name);
     if (l->cur >= l->n)
         l->cur = l->n ? l->n - 1 : 0;
@@ -669,7 +687,7 @@ static void column(List *l, int r, int c, int h, int w, int middle, const char *
     for (i = 0; i < rows && l->top + i < l->n; i++) {
         int k = l->top + i, rr = r + 1 + i, x = c + 1, a = attr[A_TEXT];
         const Entry *e = &l->e[k];
-        if (k == l->cur)
+        if (k == l->cur && (!middle || focus))
             a = attr[middle ? A_LISTSEL : A_SELECT];
         else if (l->mark[k])
             a = attr[A_SELECT];
@@ -694,18 +712,18 @@ static void column(List *l, int r, int c, int h, int w, int middle, const char *
         scroll_bar(r + 1, c + w - 1, rows, l->n, l->top);
 }
 
-/* The column with the focus has its frame in A_ACTIVE: the middle one,
- * or the right one while the preview is scrolled. The preview has a
+/* The column with the focus has a double frame in A_ACTIVE: the middle
+ * one, or the right one while the preview is scrolled. The preview has a
  * scroll bar on its right edge when it holds more than fits. */
 void panel_draw(void)
 {
     int r = DESK_TOP, h = DESK_ROWS, rc = LEFT_W + MID_W, rw = SC - rc, top, n;
     const Entry *e = panel_sel();
     check_focus();
-    column(&left, r, 0, h, LEFT_W, 0, !mid.dir[0] ? "" : left.dir[0] ? left.dir : "Drives", attr[A_FRAME]);
-    column(&mid, r, LEFT_W, h, MID_W, 1, mid.dir, attr[panel_focus ? A_FRAME : A_ACTIVE]);
+    column(&left, r, 0, h, LEFT_W, 0, !mid.dir[0] ? "" : left.dir[0] ? left.dir : "Drives", 0);
+    column(&mid, r, LEFT_W, h, MID_W, 1, mid.dir, !panel_focus);
     fill(r + 1, rc + 1, h - 2, rw - 2, ' ', attr[A_TEXT]);
-    border(r, rc, h, rw, attr[panel_focus ? A_ACTIVE : A_FRAME], 0);
+    border(r, rc, h, rw, attr[panel_focus ? A_ACTIVE : A_FRAME], panel_focus);
     title(r, rc, rw, e ? e->name : "");
     preview_draw(r + 1, rc + 1, h - 2, rw - 2);
     if (preview_bar(&top, &n))

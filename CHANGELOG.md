@@ -5,7 +5,9 @@
 The preview scrolls.
 
 - Tab moves from the file list to the preview on the right, and back.
-  The frame of the column you are working in has a colour of its own.
+  The column you are working in has a double frame, in a colour of its
+  own; while the preview has the keys, the list's selected entry keeps
+  its marker but not its bright bar.
   While the preview has the focus, Up, Down, PgUp, PgDn, Home and End
   scroll it; Tab, Left or Esc go back to the list; Enter and F4 open the
   selected file, as from the list.

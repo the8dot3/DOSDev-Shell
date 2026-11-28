@@ -33,9 +33,11 @@ step 4 (start DS) first, then these. When you write one down, call it
 
 1. Go into one of your projects and select a source file longer than the
    right column, such as its biggest `.C` file. Press **Tab**.
-   You should see the frame of the right column take the colour the
-   middle column's had, and the middle one's go plain. The bottom row
-   shows **Tab List** instead of **Tab Preview**.
+   You should see the right column's frame turn to double lines, in
+   another colour, and the middle one's to single lines. The selected
+   entry in the middle keeps its small arrow but loses its bright bar.
+   The bottom row shows **Tab List** instead of **Tab Preview**. Is it
+   plain at a glance which column the keys go to?
 2. Press **Down** a few times, then **PgDn**, **End**, **PgUp** and
    **Home**.
    You should see the preview scroll, not the list: the lit entry stays.
@@ -61,8 +63,8 @@ step 4 (start DS) first, then these. When you write one down, call it
    You should see the preview scroll three lines a step, then the list
    scroll, then nothing at all.
 6. Click inside the right column, then press **Down**.
-   You should see the right column's frame lit and the preview scroll a
-   line. Click on the arrows at the ends of its scroll bar, and on its
+   You should see the right column's frame turn double and the preview
+   scroll a line. Click on the arrows at the ends of its scroll bar, and on its
    track: it moves a screen, or to that part of the file. Click on an
    entry in the middle column: the list has the focus again.
 7. Select a program (`.EXE`) and press **Tab**.

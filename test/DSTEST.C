@@ -585,7 +585,20 @@ static int sel_row(void)
     for (r = 2; r < 22; r++)
         if (attr_at(r, MID_NAME) == attr[A_LISTSEL])
             return r;
+    for (r = 2; r < 22; r++)           /* the preview has the focus: the marker alone */
+        if (char_at(r, 17) == 0x10)
+            return r;
     return -1;
+}
+
+/* Is the middle column's highlight bar lit (the list has the focus)? */
+static int bar_lit(void)
+{
+    int r;
+    for (r = 2; r < 22; r++)
+        if (attr_at(r, MID_NAME) == attr[A_LISTSEL])
+            return 1;
+    return 0;
 }
 
 static const char *sel_name(void)
@@ -677,8 +690,9 @@ static void test_columns(void)
     reset();
     start_in("D/PROJ", "<Alt-X>");
     CHECK(screen_has(1, " D:\\PROJ ") && col_of(1, " D:\\PROJ ") == 17, "DS starts in the current folder: its path is the middle title");
-    CHECK(char_at(1, 0) == CH_TL && char_at(1, 15) == CH_TR && char_at(1, 16) == CH_TL && char_at(1, 46) == CH_TR
-          && char_at(1, 47) == CH_TL && char_at(1, 79) == CH_TR && char_at(22, 46) == CH_BR,
+    /* the middle column has the focus at first: its frame is double */
+    CHECK(char_at(1, 0) == CH_TL && char_at(1, 15) == CH_TR && char_at(1, 16) == CH_TLL && char_at(1, 46) == CH_TRR
+          && char_at(1, 47) == CH_TL && char_at(1, 79) == CH_TR && char_at(22, 46) == CH_BRR,
           "on 80 columns the columns are 16, 31 and 33 wide, down to the status row");
     CHECK(col_of(1, " D:\\ ") == 1, "the left column's title is the folder above");
     r = -1;
@@ -765,7 +779,7 @@ static void test_moving(void)
 
     reset();
     start_in("D/PROJ/A_VERY_LONG_FOLDER_NAME/ANOTHER_LONG_NAME", "<Alt-X>");
-    CHECK(!strcmp(cells(1, 17, 29), " ...R_NAME\\ANOTHER_LONG_NAME") && char_at(1, 45) == ' ' && char_at(1, 46) == CH_TR,
+    CHECK(!strcmp(cells(1, 17, 29), " ...R_NAME\\ANOTHER_LONG_NAME") && char_at(1, 45) == ' ' && char_at(1, 46) == CH_TRR,
           "a title longer than its frame is cut from the left, starting with ...");
     CHECK(!strcmp(cells(1, 1, 13), " ...LDER_NAME") && char_at(1, 14) == ' ' && char_at(1, 15) == CH_TR,
           "...in the left column too");
@@ -1382,7 +1396,8 @@ static void test_after_run(void)
     t_run_hook = hook_50_rows;
     t_lines_ok = 0;                    /* a display whose lines DS can't set */
     start_in("D/RUNS", "main.e\n<Alt-X>");
-    CHECK(SR == 50 && screen_has(49, "F1 Help") && screen_has(48, "folders,") && char_at(47, 16) == CH_BL,
+    /* (row 47 is the middle column's bottom edge: double, as it has the focus) */
+    CHECK(SR == 50 && screen_has(49, "F1 Help") && screen_has(48, "folders,") && char_at(47, 16) == CH_BLL,
           "a program that leaves 50 rows: DS reads the size again and draws on all of them");
     t_lines_ok = 1;
     t_rows = 25;
@@ -1888,18 +1903,39 @@ static void make_scroll(void)
 
 #define PV_BAR 79
 
+/* Before Read the folder again: LONG.C made 50 lines long. */
+static int hook_shorten(int cmd)
+{
+    if (cmd == C_REREAD) {
+        FILE *f = fopen(at("D/SCROLL/LONG.C"), "wb");
+        int i;
+        for (i = 1; f && i <= 50; i++)
+            fprintf(f, "int w%03d;\n", i);
+        if (f)
+            fclose(f);
+    }
+    return 0;
+}
+
 /* The frames' colours on row 1: is the middle column's the active one
  * (and the right one's not), or the right one's? */
+/* The column with the focus has a double frame, in its own colour; the
+ * others single, in the frames' colour. While the preview has it, the
+ * list's current row has its marker but not the lit bar. */
 static int list_active(void)
 {
-    return attr_at(1, 16) != attr[A_FRAME] && attr_at(1, 46) == attr_at(1, 16) && attr_at(1, 47) == attr[A_FRAME]
-           && attr_at(1, 0) == attr[A_FRAME];
+    return char_at(1, 16) == CH_TLL && char_at(12, 16) == CH_VV && char_at(22, 46) == CH_BRR
+           && attr_at(1, 16) != attr[A_FRAME] && attr_at(22, 46) == attr_at(1, 16)
+           && char_at(1, 47) == CH_TL && char_at(12, 47) == CH_V && attr_at(1, 47) == attr[A_FRAME]
+           && char_at(1, 0) == CH_TL && attr_at(1, 0) == attr[A_FRAME] && bar_lit();
 }
 
 static int preview_active(void)
 {
-    return attr_at(1, 47) != attr[A_FRAME] && attr_at(12, 47) == attr_at(1, 47) && attr_at(1, 16) == attr[A_FRAME]
-           && attr_at(1, 46) == attr[A_FRAME] && attr_at(1, 0) == attr[A_FRAME];
+    return char_at(1, 47) == CH_TLL && char_at(12, 47) == CH_VV && char_at(22, 79) == CH_BRR
+           && attr_at(1, 47) != attr[A_FRAME] && attr_at(12, 47) == attr_at(1, 47)
+           && char_at(1, 16) == CH_TL && char_at(12, 16) == CH_V && attr_at(1, 16) == attr[A_FRAME]
+           && char_at(1, 0) == CH_TL && attr_at(1, 0) == attr[A_FRAME] && !bar_lit() && sel_row() > 0;
 }
 
 static void test_preview_scroll(void)
@@ -2160,6 +2196,62 @@ static void test_preview_scroll(void)
     CHECK(preview_active(), "...in Midnight too");
     unsetenv("DOSDEV_PALETTE");
     theme_set(0);
+
+    /* keys typed ahead: the focus goes with its selection at once, not at
+     * the next draw (nothing is drawn while keys wait) */
+    reset();
+    t_batch = 1;
+    start_in("D/SCROLL", "ma<Tab><Enter><Down><Alt-X>");
+    t_batch = 0;
+    CHECK(!strcmp(mid.dir, "D:\\SCROLL\\MANY") && mid.cur == 1 && !panel_focus,
+          "keys typed ahead: after Enter into the folder, Down moves the new list, and the focus is the list's");
+    reset();
+    t_batch = 1;
+    start_in("D/SCROLL", "lo<Tab><Alt-E>m<Down><Alt-X>");
+    t_batch = 0;
+    CHECK(mid.cur == 5 && !panel_focus, "...and after Edit > Mark has moved the selection on");
+
+    /* the preview's place when the file or the screen changes */
+    reset();
+    ncmds = 0;
+    t_command_hook = hook_shorten;
+    start_in("D/SCROLL", "lo<Tab><End><Ctrl-R><Alt-X>");
+    t_command_hook = NULL;
+    CHECK(!strcmp(pv_row(21), "int w050;") && !strcmp(pv_row(2), "int w031;") && preview_active(),
+          "a file scrolled to its end, made shorter and read again: its last line is on the last row");
+    make_scroll();                     /* LONG.C as it was */
+    reset();
+    t_lines_ok = 1;
+    start_in("D/SCROLL", "lo<Tab><End><Alt-V>5<Alt-X>");
+    CHECK(SR == 50 && !strcmp(pv_row(46), "int v100;") && !strcmp(pv_row(2), "int v056;"),
+          "at the end, 25 lines to 50: the last line is on the last row");
+    reset();
+    start_in("D/SCROLL", "lo<Tab><End><Alt-V>5<Alt-V>5<Alt-X>");
+    CHECK(SR == 25 && !strcmp(pv_row(2), "int v056;") && preview_active(), "...and back to 25, it stays where it was");
+    t_rows = 25;
+
+    /* in a project, with F9 on the key row, Tab still fits on 80 columns */
+    make_text("D/SCROLL/PRJ/LONG.TXT", "", 200, 0);
+    reset();
+    start_in("D/SCROLL/PRJ", "lo<Alt-X>");
+    CHECK(screen_has(24, "F9 Build") && screen_has(24, "Tab Preview") && screen_has(24, "F10 Menu"),
+          "in a project, the key row has F9 Build, Tab Preview and F10 Menu");
+
+    /* a double press in the preview, and the find text */
+    run_reset();
+    wait_ms(1000);
+    keys("lo");
+    mouse_ev(M_PRESS, 10, 60);
+    mouse_ev(M_PRESS, 10, 60);
+    start_in("D/SCROLL", "<Alt-X>");
+    CHECK(t_nruns == 0 && !strcmp(sel_name(), "LONG.C") && preview_active(), "a double press in the preview opens nothing");
+    reset();
+    keys("lo");
+    mouse_ev(M_PRESS, 10, 60);
+    keys("<Snap>");
+    start_in("D/SCROLL", "<Alt-X>");
+    use_snap();
+    CHECK(preview_active() && !screen_has(23, "Find:"), "a press that gives the preview the focus forgets the find text");
 
     {
         char cmd[600];

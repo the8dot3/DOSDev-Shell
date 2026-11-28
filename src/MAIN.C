@@ -240,14 +240,17 @@ static const struct { int key, cmd; } shortcuts[] = {
 /* The key row: each item, its key, and when it is shown: always, only
  * when there is a project to build, or only when the preview can scroll
  * (Tab, which says where it goes: to the preview, or back to the list).
- * A press on an item is its key. Tab and the file work's keys come last,
- * so they are the ones left out when the row is full (the File menu has
- * the file work, and the manual has Tab). */
+ * A press on an item is its key. Items that don't fit are left out from
+ * the end. Tab comes before F10 Menu, so it is shown in a project's
+ * folder too, where F9 Build takes room; there, on 80 columns, Alt+X
+ * Exit is the one left out (File > Exit, and Alt+X itself, still work).
+ * The file work's keys come last: the File menu has them all. */
 enum { KR_ALWAYS, KR_PROJECT, KR_TO_PREVIEW, KR_TO_LIST };
 static const struct { const char *text; int key, when; } key_row[] = {
     { "F1 Help", DK_F1, KR_ALWAYS }, { "Enter Open", DK_ENTER, KR_ALWAYS }, { "F2 Drives", DK_F2, KR_ALWAYS },
-    { "F4 Edit", DK_F4, KR_ALWAYS }, { "F9 Build", DK_F9, KR_PROJECT }, { "F10 Menu", DK_F10, KR_ALWAYS },
-    { "Alt+X Exit", KM_ALT | 'X', KR_ALWAYS }, { "Tab Preview", DK_TAB, KR_TO_PREVIEW }, { "Tab List", DK_TAB, KR_TO_LIST },
+    { "F4 Edit", DK_F4, KR_ALWAYS }, { "F9 Build", DK_F9, KR_PROJECT },
+    { "Tab Preview", DK_TAB, KR_TO_PREVIEW }, { "Tab List", DK_TAB, KR_TO_LIST }, { "F10 Menu", DK_F10, KR_ALWAYS },
+    { "Alt+X Exit", KM_ALT | 'X', KR_ALWAYS },
     { "F8 Delete", DK_F8, KR_ALWAYS }, { "F6 Rename", DK_F6, KR_ALWAYS }, { "F7 New folder", DK_F7, KR_ALWAYS },
 };
 #define NKEYROW ((int)(sizeof key_row / sizeof key_row[0]))
