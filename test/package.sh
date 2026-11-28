@@ -102,9 +102,11 @@ check "DS.ZIP has only APPINFO, BIN, DOC and SOURCE at its top (not: $out)" [ -z
 
 # The manual names every menu item. Each command in DS.H's list is either
 # an item in UI.C's menu tables (its label, without the ~ marks), or one of
-# the few added as a menu opens; the label must be a whole phrase in the
-# manual's topic "The menus" (lines joined, so a label broken over two
-# lines counts).
+# the few added as a menu opens. The label must be one of the items the
+# manual's topic "The menus" lists, as a whole: a line of its table
+# ("  About DS   ..."), or one of a list such as "File has Open (as
+# Enter), Edit (F4: ...), Run ... and Exit (Alt+X)." (lines joined; what
+# is in brackets is left out; items are split at ", " and " and ").
 sed -n '/---- commands:/,/^};/p' "$R/src/DS.H" | sed -n '/^enum {/,/^};/p' | sed 's|/\*.*\*/||' |
     grep -o 'C_[A-Z0-9_]*' | sort -u > "$W/cmds"
 check "DS.H lists the commands (C_OPEN is among them)" grep -qx C_OPEN "$W/cmds"
@@ -114,9 +116,18 @@ awk '{ while (match($0, /\{ "[^"]*", "[^"]*", C_[A-Z0-9_]+ \}/)) {
          l = q[2]; gsub(/~/, "", l); print c " " l } }' "$R/src/UI.C" > "$W/items"
 # Added as a menu opens (UI.C, build): each drive, and Your projects.
 grep -q '"~Y~our projects"' "$R/src/UI.C" && echo "C_PROJECTS Your projects" >> "$W/items"
-tr -d '\r' < "$R/DS.TXT" | awk '/^The menus$/ { on = 1 } /^Working with files$/ { on = 0 } on' |
-    tr '\n' ' ' | tr -s ' ' > "$W/manual"
-check "DS.TXT has the topic \"The menus\"" grep -q 'F10' "$W/manual"
+tr -d '\r' < "$R/DS.TXT" > "$W/ds.txt"
+check "DS.TXT has the topic \"The menus\"" \
+    awk 'prev == "The menus" && /^-+$/ { f = 1 } { prev = $0 } END { exit !f }' "$W/ds.txt"
+awk '/^The menus$/ { on = 1; next } /^Working with files$/ { on = 0 } on' "$W/ds.txt" > "$W/menus"
+awk '/^  [^ ]/ { l = substr($0, 3); i = index(l, "  "); if (i) print substr(l, 1, i - 1) }' "$W/menus" > "$W/listed"
+tr '\n' ' ' < "$W/menus" | tr -s ' ' | awk '{
+    t = $0; gsub(/ ?\([^)]*\)/, "", t)
+    while ((i = index(t, " has ")) > 0) {
+        t = substr(t, i + 5); e = index(t, ". "); if (!e) e = length(t) + 1
+        part = substr(t, 1, e - 1); t = substr(t, e)
+        gsub(/, and /, "|", part); gsub(/, /, "|", part); gsub(/ and /, "|", part)
+        n = split(part, v, "|"); for (k = 1; k <= n; k++) print v[k] } }' >> "$W/listed"
 while read -r c; do
     case "$c" in
     C_NONE|C_DRIVE) continue ;;                        # not an item; the drives are letters
@@ -127,7 +138,7 @@ while read -r c; do
         fail "$c has no menu item in UI.C"
         continue
     fi
-    check "the manual names $c's item, \"$label\"" grep -qwF "$label" "$W/manual"
+    check "the manual lists $c's item, \"$label\", in \"The menus\"" grep -qxF "$label" "$W/listed"
 done < "$W/cmds"
 
 if [ "$bad" = 0 ]; then

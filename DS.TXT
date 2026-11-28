@@ -84,9 +84,10 @@ Enter on a folder goes into it. Enter on a file opens it, by its kind:
   Anything else    DS says what kind of file it is and how big. F4
                    opens any file in DE.
 
-Each program runs in the folder you are in, and DS reads that folder
-again afterwards, so it shows what the program changed. DE must be on
-the PATH for DS to open files in it.
+A program, a batch file or DE runs in the folder you are in (a build
+runs in its project's folder: see "Building a project"). DS reads the
+folder it shows again afterwards, so it shows what the program changed.
+DE must be on the PATH for DS to open files in it.
 
 DOS takes commands of at most 126 characters. If a command would be
 longer, because a name is very long, DS says so and doesn't run it.
@@ -224,10 +225,22 @@ When something fails, DS stops there and says which file and why, with
 how many were done: "Stopped at D:\SRC\MAIN.C: The drive is full. 3
 done, 2 not." What was not done is as it was.
 
-Deleting in DOSDev. On drives C: and E: of DOSDev, a delete is recorded
-in your overlay, and `dosdev reset --overlay` brings a module's file
-back. D: is your real projects folder: a delete there is real, and
-nothing brings the file back.
+Deleting in DOSDev. Drives C: and E: of DOSDev hold the modules' files,
+and what DOS changes on them goes to your overlay, ~/DOSDev/overlay on
+Linux. Deleting a module's file there doesn't touch the module. DOSBox-X
+records the delete in the overlay as a hidden marker file, named
+.DBOVERLAY_DEL_ and the file's name, in the same folder under
+~/DOSDev/overlay/E (or C). Deleting E:\BIN\VIM.BAT, for example, makes
+~/DOSDev/overlay/E/BIN/.DBOVERLAY_DEL_VIM.BAT.
+
+  - To bring one file back, delete its marker file on Linux.
+  - "dosdev reset all --overlay" clears everything DOS has written to C:
+    and E:. That brings back every module file you deleted, but it also
+    removes what programs saved there, DS.INI included, and sets your
+    settings files aside as .bak.
+
+D: is your real projects folder: a delete there is real, and nothing
+brings the file back.
 
 The mouse
 ---------
@@ -238,8 +251,11 @@ lines at a time, where the mouse driver reports a wheel (CuteMouse
 does). A click on the scroll bar's arrows moves a screen; a click on its
 track goes to that part of the folder, and so does dragging along it.
 
-A click on an entry in the left column goes up to that folder, with the
-entry selected. At the root of a drive, a click on a drive goes to it.
+The left column lists the folder above the one you are in. A click on
+an entry there goes up one folder, so that the middle column shows the
+folder above, with the entry you clicked selected in it. It doesn't go
+into the entry you clicked. At the root of a drive, the left column
+lists the drives, and a click on a drive goes to it.
 
 A click on a menu's name opens it; press on an item and let go to
 choose it. A click on a key on the bottom line does what the key does.

@@ -109,10 +109,10 @@ real screen, in DOSDev.
 - `DS.ZIP`, the same program, manual and source in the layout of FreeDOS
   packages: `APPINFO\DS.LSM`, `BIN\DS.EXE`, `DOC\DS\` and `SOURCE\DS\`.
 
-It needs only a shell, tar, gzip, sha256sum and a zip tool (7zz, zip or
-python3). The packaged `DS.EXE` has its debugging information taken out
-with the cross compiler's strip. If strip doesn't run, `make` says so and
-packages `DS.EXE` as it is, which works the same.
+It needs only a shell, GNU tar, gzip, sha256sum and a zip tool (7zz,
+zip or python3). The packaged `DS.EXE` has its debugging information
+taken out with the cross compiler's strip. If strip doesn't run, `make`
+says so and packages `DS.EXE` as it is, which works the same.
 
 The names in the `.ddev` are sorted, and its owners, modes and times are
 fixed, so two packages made from the same `DS.EXE` and source are the

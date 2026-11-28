@@ -55,9 +55,11 @@ looks wrong.
 8. Type the first two letters of a project's name, quickly.
    You should see the lit line jump to it, and "Find:" with your letters
    on the status line.
-9. Go into a project and select its `project.ini`, then a `.C` file.
-   You should see, on the right, what the project says (its name, how it
-   builds), then the first lines of the source in colour.
+9. In `D:\`, select one of your projects (the folder itself, without
+   going into it).
+   You should see, on the right, what its `project.ini` says (its name,
+   how it builds). Then go into it and select a `.C` file: on the right,
+   you should see the first lines of the source in colour.
 10. Press **F2**.
     You should see a short list of the drives. Press **Esc** to close it.
 11. Press **F1**.
@@ -129,8 +131,11 @@ and try again. Write down what you had to do.
 25. Turn the mouse wheel over the middle column.
     You should see the list scroll, three lines a step. If your wheel
     does nothing, write that down.
-26. Click on an entry in the left column.
-    You should see DS go up to that folder, with the entry lit.
+26. Go into a project, so that the left column shows `D:\`. Click on an
+    entry in the left column.
+    You should see DS go up one folder: the middle column is now `D:\`,
+    with the entry you clicked lit in it. DS does not go into the entry
+    you clicked.
 27. Click on **View** in the menu bar. Press the mouse button on **Read
     the folder again** and let go.
     You should see the menu open, then close when you let go, and the
@@ -151,7 +156,11 @@ the file back. Never try these steps on a project you want to keep.
 30. Go to `D:\` (press **Backspace** until the middle column is `D:\`).
     Press **F7** and type `DSTEST`.
     You should see a new folder, `DSTEST`, lit.
-31. Select one of your projects (not `DSTEST`) and press **Ctrl+C**.
+31. Select one of your C projects (not `DSTEST`) and press **Ctrl+C**.
+    Use one made in DOSDev with the template "C, 32-bit (DJGPP)", or any
+    C, graphics, PDCurses or SDL3 template: these have a `BUILD.BAT`, which
+    step 35 needs. If you have none, make one first with New project in
+    DOSDev.
     You should see "Carrying 1 to copy" on the right of the status line.
     Nothing has happened to the project.
 32. Select `DSTEST`, press **Enter** to go into it, and press **Ctrl+V**.
@@ -163,8 +172,9 @@ the file back. Never try these steps on a project you want to keep.
     You should see the copy renamed to `COPY1`.
 35. Go into `COPY1` and press **F9**.
     You should see the DOS screen, with the build's output, then "Press a
-    key to go back to DS." Press a key: you are back in DS, and the folder
-    shows what the build made (`MAIN.EXE`, for most projects).
+    key to go back to DS." DS runs the project's `BUILD.BAT`. Press a key:
+    you are back in DS, and the folder shows what the build made,
+    `MAIN.EXE`.
 36. Select the program the build made and press **Enter**.
     You should see it run, then "Press a key to go back to DS." Press a
     key.

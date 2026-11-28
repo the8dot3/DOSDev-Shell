@@ -96,7 +96,11 @@ $(OUT)/DS.ZIP: $(OUT)/pkg/DS.EXE $(PKGDEPS)
 > cp $(OUT)/pkg/DS.EXE $(OUT)/zip/BIN/
 > cp DS.TXT LICENSE $(OUT)/zip/DOC/DS/
 > tar -cf - $(PKGSRC) | (cd $(OUT)/zip/SOURCE/DS && tar -xf -)
-> cd $(OUT)/zip && { 7zz a -tzip -bso0 -bsp0 ../DS.ZIP APPINFO BIN DOC SOURCE >/dev/null 2>&1 || zip -qrX ../DS.ZIP APPINFO BIN DOC SOURCE 2>/dev/null || python3 -m zipfile -c ../DS.ZIP APPINFO BIN DOC SOURCE; }
+# A tool that fails may leave part of a zip, so each one after it starts
+# from nothing.
+> cd $(OUT)/zip && { 7zz a -tzip -bso0 -bsp0 ../DS.ZIP APPINFO BIN DOC SOURCE >/dev/null 2>&1 \
+    || { rm -f ../DS.ZIP; zip -qrX ../DS.ZIP APPINFO BIN DOC SOURCE 2>/dev/null; } \
+    || { rm -f ../DS.ZIP; python3 -m zipfile -c ../DS.ZIP APPINFO BIN DOC SOURCE; }; }
 > rm -rf $(OUT)/zip
 
 clean:
