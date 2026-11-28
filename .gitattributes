@@ -1,0 +1,3 @@
+# BUILD.BAT has CRLF line ends, as DOS wants, in the repository and in a
+# checkout: git leaves the file as it is.
+*.BAT -text

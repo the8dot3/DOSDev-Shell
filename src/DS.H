@@ -1,0 +1,153 @@
+/* DS - the DOSDev Shell: a text-mode file navigator for DOS.
+ * Shared declarations. DS is plain C; only DOS.C knows it runs on DOS
+ * (DJGPP), so the rest builds and is tested anywhere.
+ *
+ * SCREEN.C and SYNTAX.C are DE's (the DOSDev Editor's) files, unchanged.
+ * They include "DE.H", which here is just this file, so what they use is
+ * declared below as DE.H declares it. SHARED.md lists what came from DE. */
+#ifndef DS_H
+#define DS_H
+
+#include <stddef.h>
+
+#define DS_NAME    "DOSDev Shell"
+#define DS_VERSION "0.1"
+#define DS_PATH    260
+
+/* ---- keys -------------------------------------------------------------- */
+/* A key is a character (32-255), one of the codes below, or either with
+ * KM_SHIFT, KM_CTRL or KM_ALT added. Ctrl+A is KM_CTRL | 'A'; Alt+F is
+ * KM_ALT | 'F'. */
+#define DK_BACKSPACE 8
+#define DK_TAB       9
+#define DK_ENTER     13
+#define DK_ESC       27
+enum {
+    DK_UP = 0x100, DK_DOWN, DK_LEFT, DK_RIGHT, DK_HOME, DK_END, DK_PGUP, DK_PGDN,
+    DK_INS, DK_DEL, DK_F1, DK_F2, DK_F3, DK_F4, DK_F5, DK_F6, DK_F7, DK_F8, DK_F9,
+    DK_F10, DK_F11, DK_F12, DK_MOUSE, DK_NONE
+};
+#define KM_SHIFT 0x1000
+#define KM_CTRL  0x2000
+#define KM_ALT   0x4000
+#define KM_ALL   (KM_SHIFT | KM_CTRL | KM_ALT)
+#define KBASE(k) ((k) & 0x0FFF)
+
+/* ---- the mouse (filled in by the platform before it returns DK_MOUSE) --- */
+enum { M_PRESS = 1, M_RELEASE, M_DRAG };
+typedef struct { int row, col, event; } Mouse;
+extern Mouse mouse;
+
+/* ---- the platform: DOS.C on DOS, test/HOSTPLAT.C in the tests ----------- */
+int  plat_init(void);          /* 0: ready */
+void plat_done(void);          /* puts the DOS screen back */
+int  plat_rows(void);
+int  plat_cols(void);
+/* Show a screen of cells (character | attribute << 8), and the cursor:
+ * 0 hidden, 1 a line, 2 a block. */
+void plat_show(const unsigned short *cells, int row, int col, int cursor);
+int  plat_key(void);           /* waits for a key or a mouse event */
+int  plat_pending(void);       /* is a key waiting already? */
+int  plat_shift(void);         /* is Shift held down now? */
+long plat_ms(void);            /* a clock, in milliseconds (DOS: 55 ms steps) */
+/* Give the 16 text colours these R, G, B values (8-bit, colour 0 first);
+ * NULL puts back the colours DS found. */
+void plat_palette(const unsigned char rgb[48]);
+
+/* ---- memory and names: MAIN.C -------------------------------------------- */
+void *xrealloc(void *p, size_t n);     /* never NULL: out of memory ends DS */
+char *xstrdup(const char *s);
+int   eq_nocase(const char *a, const char *b);
+const char *base_name(const char *path);   /* the name after the last \ / or : */
+
+/* ---- the screen and colours: SCREEN.C (DE's) ------------------------------ */
+/* The colour roles are DE's; DS draws with the ones that fit its parts. */
+enum {
+    A_TEXT, A_KEYWORD, A_TYPE, A_COMMENT, A_STRING, A_NUMBER, A_PREPROC,
+    A_SYMBOL, A_SELECT, A_MATCH, A_GUTTER, A_GUTTERCUR, A_FRAME, A_TITLE,
+    A_SCROLL, A_MENU, A_MENUHOT, A_MENUSEL, A_MENUSELHOT, A_STATUS,
+    A_STATUSKEY, A_DIALOG, A_DIALOGFRAME, A_DIALOGHOT, A_INPUT, A_BUTTON,
+    A_BUTTONSEL, A_LIST, A_LISTSEL, A_HELP, A_HELPHEAD, A_ERROR, A_GHOST,
+    A_MARKERR, A_MARKWARN, A_COUNT
+};
+#define NTHEMES 5                  /* Follow DOSDev, then DOSDev's four */
+extern unsigned char attr[A_COUNT];
+extern int theme;
+extern const char *const theme_name[NTHEMES];
+extern const char *const theme_id[NTHEMES];
+void theme_set(int t);
+void theme_done(void);             /* before DS ends: the colours DS found */
+
+extern int SR, SC;                 /* screen rows and columns */
+extern unsigned short *scr;        /* what's drawn, shown by show() */
+void scr_init(void);
+void put(int r, int c, int ch, int a);
+int  text(int r, int c, const char *s, int a, int w);   /* w < 0: no limit */
+int  hot(int r, int c, const char *s, int a, int ha);   /* ~X~ is the hot key */
+int  hotlen(const char *s);
+int  hotkey(const char *s);
+void fill(int r, int c, int h, int w, int ch, int a);
+void box(int r, int c, int h, int w, int a, int dbl);
+void border(int r, int c, int h, int w, int a, int dbl);   /* just the edges */
+void shadow(int r, int c, int h, int w);
+void show(int row, int col, int cursor);
+
+/* Box-drawing and other characters (code page 437). */
+#define CH_H   0xC4
+#define CH_V   0xB3
+#define CH_TL  0xDA
+#define CH_TR  0xBF
+#define CH_BL  0xC0
+#define CH_BR  0xD9
+#define CH_HH  0xCD
+#define CH_VV  0xBA
+#define CH_TLL 0xC9
+#define CH_TRR 0xBB
+#define CH_BLL 0xC8
+#define CH_BRR 0xBC
+#define CH_LT  0xC3
+#define CH_RT  0xB4
+#define CH_TRACK 0xB1
+#define CH_THUMB 0xFE
+#define CH_UP  0x18
+#define CH_DOWN 0x19
+#define CH_DOT 0xFA
+#define CH_SYSTEM 0xF0             /* the mark of the system menu, at the left of the bar */
+
+/* ---- syntax colours: SYNTAX.C (DE's) -------------------------------------- */
+enum { L_TEXT, L_C, L_ASM, L_PASCAL, L_BASIC, L_BATCH, L_MAKE, L_INI, L_COUNT };
+extern const char *const lang_name[L_COUNT];
+int  lang_of(const char *path);
+int  syn_line(int lang, const char *s, int n, int state, unsigned char *role);
+const char *lang_comment(int lang);
+int  lang_lists(int lang, const char *out[4]);
+int  lang_nocase(int lang);
+int  is_word_char(int lang, int c);
+
+/* ---- the screen's layout ---------------------------------------------------- */
+/* Row 0 is the menu bar, the last row the keys, the one above it the
+ * status row; the desktop is between. */
+#define ROW_BAR     0
+#define ROW_STATUS  (SR - 2)
+#define ROW_KEYS    (SR - 1)
+#define DESK_TOP    1
+#define DESK_ROWS   (SR - 3)
+
+/* ---- the menu bar, rows and dialogs: UI.C ----------------------------------- */
+void ui_bar(void);                                  /* draws row 0 */
+void ui_status(const char *left, const char *right);   /* draws the status row */
+/* Draws the key row from a spec such as "F1 Help|Enter Open|Alt-X Exit":
+ * each item is a key, a space, and what it does. Items that don't fit are
+ * left out. */
+void ui_keys(const char *spec);
+/* A message in a box, over DS, until Enter (0) or Esc (-1). */
+int  ui_message(const char *title, const char *text);
+
+/* ---- starting and the main loop: MAIN.C ------------------------------------- */
+extern int running;                /* the main loop goes on while this is set */
+int  ds_main(int argc, char **argv);   /* all of DS; main() calls it */
+void ds_paint(void);               /* draw everything into scr */
+void ds_key(int k);                /* act on one key */
+void ds_step(void);                /* the main loop, once: draw (unless keys wait), then a key */
+
+#endif

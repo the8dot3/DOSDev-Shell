@@ -1,0 +1,49 @@
+# DOSDev-Shell
+
+DS is a text-mode file navigator for DOS. It shows folders and files on a
+full screen with menus, in the style of the Borland IDEs. It is part of
+DOSDev, a DOS development environment for Linux, and it also works on its
+own in any DOS system with a 386 or newer and a DPMI server (CWSDPMI).
+
+This is DS 0.1, being built. So far DS starts, draws its frame (the menu
+bar, an empty desktop, the status row and the key row) and ends with
+Alt+X. The menus are drawn but do not open yet.
+
+## Building
+
+DS is written in C99 for DJGPP.
+
+On Linux, with a DJGPP cross compiler (`i586-pc-msdosdjgpp-gcc`) on `PATH`:
+
+    make            builds build/DS.EXE
+    make test       runs the host tests
+    make clean      removes the output folder
+
+`make CC=...` names another compiler. `make OUT=...` names another output
+folder (`build` by default).
+
+In DOS, with DJGPP, run `BUILD.BAT`. It builds `BUILD\DS.EXE` from `src\`.
+
+## Tests
+
+`make test` compiles DS's own code for Linux, under the address and
+undefined-behaviour sanitizers, and drives it with scripted keys. `DOS.C`,
+which talks to the DOS machine, is only type-checked, against stand-ins for
+DJGPP's headers (`test/stubs`). The tests need only gcc and a shell, and use
+no network.
+
+`make test DE=/path/to/dosdev-editor` also checks that the files DS shares
+with DE, the DOSDev Editor, are still the same as DE's. `SHARED.md` lists
+those files and what DS changed in the others.
+
+## Layout
+
+    src/        the source
+    test/       the host tests
+    BUILD.BAT   the build in DOS
+    project.ini the DOSDev project
+    SHARED.md   the files that came from DE
+
+## Licence
+
+GPL version 2 or later. See `LICENSE`.
