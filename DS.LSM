@@ -1,0 +1,11 @@
+Begin3
+Title:          DS
+Version:        0.1
+Entered-date:   2026-11-28
+Description:    The DOSDev Shell: a text-mode file navigator for DOS
+Keywords:       file navigator, file manager, shell, DOS, DOSDev
+Author:         DOSDev
+Maintained-by:  DOSDev
+Platforms:      DOS, 386 or newer (DJGPP, with CWSDPMI)
+Copying-policy: GPL version 2 or later (see LICENSE)
+End

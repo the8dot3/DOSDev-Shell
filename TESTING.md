@@ -1,0 +1,221 @@
+# Testing DS 0.1 by hand
+
+These are the checks to do on a real desktop, with a real screen and a
+mouse, in DOSDev. The automatic tests can't judge how DS looks or how the
+mouse feels, so these steps ask you to.
+
+Each step says what to do, then what you should see. When what you see is
+different, write down the step's number and what happened, and go on.
+
+How keys are written here:
+
+- **Alt+X** means: hold down Alt, press X, let go of both. Ctrl+C is the
+  same with Ctrl.
+- **Enter**, **Esc**, **Space**, **Backspace**, **Del**, **F1** to **F10**,
+  **PgUp**, **PgDn**, **Home**, **End** and the arrow keys (**Up**,
+  **Down**, **Left**, **Right**) are the keys with those names.
+- Type a name means type its letters, then press Enter.
+
+You need the file `ds-0.1.ddev`. Save it somewhere you can find it, such
+as your Downloads folder.
+
+Keep a note open beside DOSDev as you go. Write down anything that felt
+awkward, anything you had to look up in the manual, and anything that
+looks wrong.
+
+## A. Add the package
+
+1. Start DOSDev. In its menu, open **Modules**, then choose **Add a
+   package**. Pick `ds-0.1.ddev` where you saved it.
+   You should see a message: "Added DS, the DOSDev Shell."
+2. In **Modules**, look under **DOS tools**.
+   You should see **DS, the DOSDev Shell**, marked "added", with version
+   0.1.
+
+## B. Start DS
+
+3. Open **DOS Toolkit**, then **All in one**, and start the **Workbench**
+   (select it and press Enter).
+   You should see a DOS window with a prompt ending in `D:\>`.
+4. Type `DS`.
+   You should see DS fill the window: a menu bar at the top, three
+   columns, a status line and a row of keys at the bottom. The middle
+   column is `D:\`, with your projects in it. The left column lists the
+   drives, because `D:\` is the top of a drive.
+5. Press **Down** a few times, then **Up**, **PgDn**, **PgUp**, **End**
+   and **Home**.
+   You should see the lit line move. The right column shows what the lit
+   entry holds.
+6. On one of your projects, press **Enter** (or **Right**).
+   You should see DS go into it. The left column now shows `D:\`, with
+   the project lit. The right column shows what is selected.
+7. Press **Backspace** (or **Left**).
+   You should see DS go back up to `D:\`, with the project you were in
+   lit.
+8. Type the first two letters of a project's name, quickly.
+   You should see the lit line jump to it, and "Find:" with your letters
+   on the status line.
+9. Go into a project and select its `project.ini`, then a `.C` file.
+   You should see, on the right, what the project says (its name, how it
+   builds), then the first lines of the source in colour.
+10. Press **F2**.
+    You should see a short list of the drives. Press **Esc** to close it.
+11. Press **F1**.
+    You should see the manual, with its list of topics. Press **Enter**
+    on a topic, **Left** and **Right** to go to the one before or after,
+    and **Esc** to go back, then **Esc** again to close it.
+
+## C. The menus
+
+12. Press **F10**.
+    You should see the menu bar lit. Press **Right** a few times, then
+    **Enter** or **Down** to open a menu. **Esc** closes it.
+13. Press **Alt+F**, **Alt+E**, **Alt+G**, **Alt+V** and **Alt+H**, one at
+    a time, pressing **Esc** after each.
+    You should see the File, Edit, Go, View and Help menus open. Each
+    item shows its key at the right.
+14. Open the first menu, the mark at the left end of the bar: press
+    **F10**, then **Left**, then **Enter**. Choose **About DS**.
+    You should see DS's version, 0.1, and its licence. Press **Enter**.
+
+## D. How it looks in each theme
+
+DS takes DOSDev's colours when it starts. To see each theme you leave
+DS, change the theme in DOSDev, and start DS again.
+
+15. In DS, press **Alt+X**. At the prompt, type `EXIT` to close the
+    Workbench.
+16. In DOSDev's menu, open **Settings**, then **Appearance**, and choose
+    the theme **Borland blue**. Start the Workbench again (step 3) and
+    type `DS`.
+    You should see DS in blue, with every name easy to read.
+17. Do step 15 and step 16 again for **Midnight**, **Paper** and
+    **Solar**.
+    In each, check: can you read every name, the status line, the key
+    row, a menu (**Alt+F**) and a question (**F8** on any file, then
+    **Esc**, which deletes nothing)? Is the lit line easy to find? In the
+    question, is it clear which button is lit?
+    Take a screenshot of any theme where something is hard to read.
+18. Set the theme back to the one you like.
+
+## E. Icons, and 25 and 50 lines
+
+19. Look at the icons in front of the names: folders, projects, source
+    files, text files, programs, batch files, other files, and the
+    drives in the left column at `D:\`.
+    You should see a small picture in front of each name, in the name's
+    colour. Write down any icon that is hard to make out, or that looks
+    broken (a gap in the middle, half of it missing).
+20. Press **Alt+V**, then choose **50 lines**.
+    You should see the screen change to 50 smaller lines, with more
+    entries in each column. The icons should still look whole.
+21. Press **Alt+V** and choose **Icons**.
+    You should see the icons go, with a small arrow in front of folders
+    and projects, and nothing in front of files. Choose **Icons** again
+    to bring them back.
+22. Press **Alt+X** to leave DS, then type `DS` again.
+    You should see DS start with 50 lines again: it keeps the setting.
+    After leaving, the DOS prompt should look normal, with its usual
+    characters (no icon pieces in the text).
+23. Choose **Alt+V**, **50 lines** again to go back to 25 lines.
+
+## F. The mouse
+
+If the mouse does nothing in DS, click once inside the DOSBox-X window
+and try again. Write down what you had to do.
+
+24. Click on an entry in the middle column.
+    You should see it lit. Double-click a folder: DS goes into it.
+25. Turn the mouse wheel over the middle column.
+    You should see the list scroll, three lines a step. If your wheel
+    does nothing, write that down.
+26. Click on an entry in the left column.
+    You should see DS go up to that folder, with the entry lit.
+27. Click on **View** in the menu bar. Press the mouse button on **Read
+    the folder again** and let go.
+    You should see the menu open, then close when you let go, and the
+    folder read again.
+28. Click on a key on the bottom row, such as **F1**.
+    You should see the manual open. Press **Esc**.
+29. Turn on 50 lines (**Alt+V**, **50 lines**). Click on entries near the
+    top, the middle and the bottom of the middle column, and on a menu.
+    You should see the entry exactly under the pointer lit each time,
+    not the one above or below. Turn 50 lines off again.
+
+## G. Be careful: file work, on copies only
+
+Everything in this part is done in a new folder, on copies. **D:** is
+your real projects folder: a delete there is real, and nothing brings
+the file back. Never try these steps on a project you want to keep.
+
+30. Go to `D:\` (press **Backspace** until the middle column is `D:\`).
+    Press **F7** and type `DSTEST`.
+    You should see a new folder, `DSTEST`, lit.
+31. Select one of your projects (not `DSTEST`) and press **Ctrl+C**.
+    You should see "Carrying 1 to copy" on the right of the status line.
+    Nothing has happened to the project.
+32. Select `DSTEST`, press **Enter** to go into it, and press **Ctrl+V**.
+    You should see the copy appear in `DSTEST`, with the project's name.
+    The original in `D:\` is as it was.
+33. Press **Alt+E** and choose **Drop what is being carried**.
+    You should see "Carrying" go from the status line.
+34. In `DSTEST`, select the copy and press **F6**. Type `COPY1`.
+    You should see the copy renamed to `COPY1`.
+35. Go into `COPY1` and press **F9**.
+    You should see the DOS screen, with the build's output, then "Press a
+    key to go back to DS." Press a key: you are back in DS, and the folder
+    shows what the build made (`MAIN.EXE`, for most projects).
+36. Select the program the build made and press **Enter**.
+    You should see it run, then "Press a key to go back to DS." Press a
+    key.
+37. Turn on 50 lines (**Alt+V**, **50 lines**) and run the program again
+    (**Enter**).
+    You should see the program on DOS's usual 25 lines, then, after a
+    key, DS back at 50 lines, looking as it did. Turn 50 lines off again.
+38. Select the source (`MAIN.C`, or the project's main file) and press
+    **Enter**.
+    You should see it open in DE, the DOSDev Editor. Press **Alt+X** in
+    DE to leave it (if DE asks to save, choose not to).
+    You should see DS again, where you were.
+39. In `COPY1`, select a file and press **Ctrl+X**. Go into another
+    folder inside `COPY1` (or make one with **F7**), and press **Ctrl+V**.
+    You should see the file moved: it is in the new folder, and gone from
+    where it was.
+40. Press **Backspace** to go up to `DSTEST`. Select `COPY1` and press
+    **F8**.
+    You should see the question "Delete the folder COPY1 (... inside)?",
+    with **Cancel** lit. Press **Enter**.
+    You should see nothing deleted: `COPY1` is still there.
+41. Select `COPY1` again, press **F8**, and this time press **D** (for
+    Delete).
+    You should see `COPY1` gone.
+42. Press **Backspace** to go to `D:\`. Check that the project you copied
+    in step 31 is still there and whole.
+
+## H. Leave DS
+
+43. Go into `DSTEST` and press **Alt+X**.
+    You should see the DOS prompt in that folder: `D:\DSTEST>`.
+44. Type `DS`, go to `D:\`, select `DSTEST` and press **F8**, then **D**,
+    to delete the test folder. Press **Alt+X**, and type `EXIT` to close
+    the Workbench.
+
+## I. Set the package aside and add it again
+
+45. In DOSDev, open **Modules**, then **DOS tools**, and select **DS, the
+    DOSDev Shell**. Press **Del** and choose **Remove**.
+    You should see DS gone from the list.
+46. Start the Workbench and type `DS`.
+    You should see DOS say it doesn't know the command. Type `EXIT`.
+47. Add the package again, as in step 1, and start DS in the Workbench
+    (steps 3 and 4).
+    You should see DS start as before.
+
+## What to send back
+
+- The step numbers where you saw something different, and what you saw.
+- What felt awkward or slow, and anything you expected DS to do that it
+  didn't.
+- Anything you needed the manual (F1) for, and whether it answered you.
+- A screenshot of anything that looks wrong: a theme that is hard to
+  read, an icon that looks broken, a line out of place.
