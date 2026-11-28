@@ -53,7 +53,7 @@ static const Item m_help[] = {
     { "The ~m~anual", "F1", C_MANUAL }, { "The ~k~eys", "", C_KEYS }, END
 };
 static const struct { const char *name; const Item *items; } menus[] = {
-    { "\xF0", m_system }, { "~F~ile", m_file }, { "~E~dit", m_edit }, { "~G~o", m_go },
+    { S_SYSTEM, m_system }, { "~F~ile", m_file }, { "~E~dit", m_edit }, { "~G~o", m_go },
     { "~V~iew", m_view }, { "~H~elp", m_help },
 };
 #define NMENUS ((int)(sizeof menus / sizeof menus[0]))

@@ -224,12 +224,11 @@ void show(int row, int col, int cursor);
 #define CH_BRR 0xBC
 #define CH_LT  0xC3
 #define CH_RT  0xB4
-#define CH_TRACK 0xB1
-#define CH_THUMB 0xFE
 #define CH_UP  0x18
 #define CH_DOWN 0x19
-#define CH_DOT 0xFA
-#define CH_SYSTEM 0xF0             /* the mark of the system menu, at the left of the bar */
+/* Two characters DS writes inside strings, so named as strings. */
+#define S_DOT    "\xFA"            /* between the parts of the status row: "C source \xFA 9,214 bytes" */
+#define S_SYSTEM "\xF0"            /* the mark of the system menu, at the left of the bar */
 
 /* ---- syntax colours: SYNTAX.C (DE's) -------------------------------------- */
 enum { L_TEXT, L_C, L_ASM, L_PASCAL, L_BASIC, L_BATCH, L_MAKE, L_INI, L_COUNT };

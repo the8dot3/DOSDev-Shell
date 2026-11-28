@@ -729,17 +729,17 @@ void panel_status(void)
         size_t len = (size_t)snprintf(l, sizeof l, "%s", kind_name(k, e->name));
         if (!(e->attr & FA_DIR)) {
             commas(e->size, n);
-            len += (size_t)snprintf(l + len, sizeof l - len, " \xFA %s byte%s", n, e->size == 1 ? "" : "s");
+            len += (size_t)snprintf(l + len, sizeof l - len, " " S_DOT " %s byte%s", n, e->size == 1 ? "" : "s");
         }
         if (kind_enter_text(k)[0])
-            snprintf(l + len, sizeof l - len, " \xFA %s", kind_enter_text(k));
+            snprintf(l + len, sizeof l - len, " " S_DOT " %s", kind_enter_text(k));
     }
     if (ncarry)
         snprintf(r, sizeof r, "Carrying %d to %s", ncarry, move ? "move" : "copy");
     else {
         int m = panel_marked(), len = 0;
         if (m)
-            len = snprintf(r, sizeof r, "%d marked \xFA ", m);
+            len = snprintf(r, sizeof r, "%d marked " S_DOT " ", m);
         snprintf(r + len, sizeof r - len, "%d folder%s, %d file%s", nfolders, nfolders == 1 ? "" : "s", nfiles, nfiles == 1 ? "" : "s");
     }
     ui_status(l, mid.dir[0] ? r : "");

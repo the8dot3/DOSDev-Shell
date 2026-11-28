@@ -202,7 +202,7 @@ void do_command(int cmd)
                    "\n\nFree software under the GNU General Public License, version 2 or later.");
         break;
     case C_SHELL: open_shell(); break;
-    /* File work: PANEL.C asks, OPS.C does it. */
+    /* File work: WORK.C asks, OPS.C does it. */
     case C_NEWDIR: panel_newdir(); break;
     case C_RENAME: panel_rename(); break;
     case C_DELETE: panel_delete(); break;
