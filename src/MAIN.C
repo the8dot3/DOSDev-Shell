@@ -361,7 +361,9 @@ int ds_main(int argc, char **argv)
     }
     for (i = 0; i < NCRASH; i++)
         was[i] = signal(crash_signals[i], crashed);
-    if ((plat_rows() == 25 || plat_rows() == 50) && plat_rows() != cfg_lines)
+    /* Even when the screen has cfg_lines already: so the platform knows
+     * DS's lines, and puts them back after a program that leaves others. */
+    if (plat_rows() == 25 || plat_rows() == 50)
         plat_lines(cfg_lines);
     scr_init();
     theme_set(0);

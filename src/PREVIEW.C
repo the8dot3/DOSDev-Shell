@@ -9,7 +9,10 @@
  *   anything else     the facts: kind, size, date and time, attributes
  *
  * A file or folder is read when the selection changes to it, and kept;
- * drawing again (each key, a dialog over DS) uses what was kept. A file
+ * drawing again (each key, a dialog over DS) uses what was kept. It is
+ * read again when the folder shown is read again (panel_gen), even if
+ * its size and date are the same: on a FAT drive a folder's date doesn't
+ * change when a file is added in it. A file
  * is read in pieces until there are enough lines for the column, and
  * never past its first 64 KB. When a key is already waiting, a new
  * selection is not read: the column stays blank until the keys stop, so
@@ -30,6 +33,7 @@ enum { P_TEXT, P_FACTS, P_FOLDER, P_PROJECT };
 /* What was read for the selection, and what it was read for. */
 static struct {
     int valid;
+    int gen;                           /* panel_gen when it was read */
     char path[DS_PATH];
     long size, mtime;
     unsigned char attr;
@@ -66,7 +70,7 @@ static void forget(void)
 /* Is this what was read, for at least this many lines? */
 static int kept(const char *path, const Entry *e, int lines)
 {
-    return pv.valid && !strcmp(pv.path, path) && pv.size == e->size && pv.mtime == e->mtime
+    return pv.valid && pv.gen == panel_gen && !strcmp(pv.path, path) && pv.size == e->size && pv.mtime == e->mtime
            && pv.attr == e->attr && (pv.what != P_TEXT || pv.all || pv.lines >= lines)
            && ((pv.what != P_FOLDER && pv.what != P_PROJECT) || pv.hidden == cfg_hidden);
 }
@@ -133,6 +137,7 @@ static void load(const char *path, const Entry *e, int kind, int lines)
     pv.attr = e->attr;
     pv.kind = kind;
     pv.lines = lines;
+    pv.gen = panel_gen;
     pv.valid = 1;
     if (kind == K_FOLDER || kind == K_PROJECT) {
         pv.what = kind == K_PROJECT ? P_PROJECT : P_FOLDER;

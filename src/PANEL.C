@@ -159,9 +159,18 @@ int panel_sel_kind(void)
     return mid.n ? list_kind(&mid, mid.cur) : -1;
 }
 
+/* The message for a folder or drive DS can't read. */
+static void cant_read(const char *path)
+{
+    char s[DS_PATH + 100];
+    snprintf(s, sizeof s, "%s can't be read. The drive may not be ready, or the folder may be gone.", path);
+    ui_message("Can't read", s);
+}
+
 void panel_reread(void)
 {
-    char d[DS_PATH], name[DS_PATH] = "", **marked = NULL;
+    char d[DS_PATH], name[DS_PATH] = "";
+    Entry *marked;
     int top = mid.top, nmarked = 0, i, j, ok;
     if (!mid.dir[0])
         return;
@@ -169,20 +178,33 @@ void panel_reread(void)
     if (panel_sel())
         snprintf(name, sizeof name, "%s", panel_sel()->name);
     for (i = 0; i < mid.n; i++)        /* the marks stay on the names still there */
-        if (mid.mark[i]) {
-            marked = xrealloc(marked, (nmarked + 1) * sizeof *marked);
-            marked[nmarked++] = xstrdup(mid.e[i].name);
-        }
+        nmarked += mid.mark[i] != 0;
+    marked = xrealloc(NULL, nmarked * sizeof *marked);
+    for (i = j = 0; i < mid.n; i++)
+        if (mid.mark[i])
+            marked[j++] = mid.e[i];
     ok = !panel_go(d);
     if (ok) {
+        int k;
         select_name(&mid, name);
         mid.top = top;                 /* panel_draw keeps the cursor in view */
-        for (i = 0; i < nmarked; i++)
-            if ((j = index_of(&mid, marked[i])) >= 0)
-                mid.mark[j] = 1;
+        /* The marked ones and the new list are in the same order
+         * (fs_order), so one pass along both finds each marked name in
+         * the new list, as two sorted card piles are matched: the one
+         * that comes first in the order steps on. A name now of another
+         * kind (a file where a folder was) is another entry: no mark. */
+        for (i = k = 0; i < mid.n && k < nmarked;) {
+            int c = fs_order(&mid.e[i], &marked[k]);
+            if (c < 0)
+                i++;
+            else if (c > 0)
+                k++;
+            else {
+                mid.mark[i++] = 1;
+                k++;
+            }
+        }
     }
-    for (i = 0; i < nmarked; i++)
-        free(marked[i]);
     free(marked);
     if (ok)
         return;
@@ -195,6 +217,7 @@ void panel_reread(void)
             return;
         }
     }
+    cant_read(mid.dir);                /* not even the root: the old list stays, and DS says why */
 }
 
 /* The selection to entry i, or the nearest there is. */
@@ -208,13 +231,6 @@ static void move_to(int i)
 }
 
 /* ---- going places --------------------------------------------------------------------- */
-
-static void cant_read(const char *path)
-{
-    char s[DS_PATH + 100];
-    snprintf(s, sizeof s, "%s can't be read. The drive may not be ready, or the folder may be gone.", path);
-    ui_message("Can't read", s);
-}
 
 static int go(const char *path)
 {

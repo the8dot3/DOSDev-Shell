@@ -48,9 +48,14 @@ void plat_palette(const unsigned char rgb[48])
     }
 }
 
+/* The lines DS last set, as DOS.C's want_lines: after a program, the
+ * screen goes back to them (0: DS never set any). */
+static int t_want_lines;
+
 int plat_init(void)
 {
     t_inits++;
+    t_want_lines = 0;                  /* as DOS.C: none set yet when DS starts */
     return t_init_fail;
 }
 
@@ -95,9 +100,11 @@ void plat_shapes_done(void)
 int plat_lines(int lines)
 {
     t_lines_calls++;
-    if (t_lines_ok && (lines == 25 || lines == 50) && lines != t_rows) {
+    if (t_lines_ok && (lines == 25 || lines == 50)) {
+        if (lines != t_rows)
+            t_shapes_live = 0;
         t_rows = lines;
-        t_shapes_live = 0;
+        t_want_lines = lines;
     }
     return t_rows;
 }
@@ -359,6 +366,8 @@ int plat_run(const char *cmd, int flags)
     if (t_run_hook)
         t_run_hook(cmd);
     t_shapes_live = 0;                 /* as on DOS: a program leaves the display's own shapes */
+    if (t_want_lines && t_rows != t_want_lines)
+        t_rows = t_want_lines;         /* as DOS.C's come_back: DS's lines again */
     return t_run_status;
 }
 

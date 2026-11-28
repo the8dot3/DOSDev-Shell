@@ -866,6 +866,15 @@ static void test_reread(void)
     rmdir(at("D/PROJ/LIBS/GONE"));
     panel_reread();
     CHECK(!strcmp(mid.dir, "D:\\PROJ\\LIBS") && !strcmp(left.dir, "D:\\PROJ"), "...and goes up when the folder is gone");
+    reset();
+    start_in("E", "<Alt-X>");
+    strcpy(t_dir_fail, "E:\\");
+    t_snapped = 0;
+    panel_reread();
+    t_dir_fail[0] = 0;
+    t_nkeys = t_kpos = t_extra = 0;
+    CHECK(snap_has("E:\\ can't be read.") && !strcmp(mid.dir, "E:\\"),
+          "...and when nothing at all can be read, not even the root: it says so, and keeps what it showed");
     if (chdir(at("D/PROJ")))
         perror(at("D/PROJ"));
 }
@@ -1072,10 +1081,10 @@ static void test_preview_limits(void)
     t_file_reads = 0;
     t_file_opens = 0;
     start_in("D/BIG", script);
-    /* F0000.TXT is still kept from the last start; the four folders on
-     * the left, and BIG and D:\, are looked at again, as the lists are
-     * read again */
-    CHECK(!strcmp(sel_name(), "F0030.TXT") && t_file_reads == 30 && t_file_opens == 4 + 2 + 30,
+    /* F0000.TXT is read again, as each start reads the lists again
+     * (panel_gen), and so are the four folders on the left, and BIG and
+     * D:\; then F0001.TXT to F0030.TXT once each */
+    CHECK(!strcmp(sel_name(), "F0030.TXT") && t_file_reads == 31 && t_file_opens == 4 + 2 + 31,
           "holding Down across 30 files reads each newly selected file once, and nothing else");
     reset();
     t_file_reads = 0;
@@ -1140,6 +1149,23 @@ static void test_preview_folders(void)
     reset();
     start_in("D/PROJ", "<Down><Alt-X>");
     CHECK(!strcmp(sel_name(), "EMPTY") && !strcmp(pv_row(2), "(empty)"), "an empty folder: (empty)");
+    {
+        /* On FAT a folder's date doesn't change when a file is added in
+         * it, so reading the list again must read the preview again too. */
+        struct stat st;
+        struct utimbuf u;
+        stat(at("D/PROJ/EMPTY"), &st);
+        make_text("D/PROJ/EMPTY/NEW.TXT", "new", 0, 0);
+        u.actime = u.modtime = st.st_mtime;
+        utime(at("D/PROJ/EMPTY"), &u);
+        panel_reread();
+        ds_paint();
+        show(0, 0, 0);
+        CHECK(!strcmp(sel_name(), "EMPTY") && !strcmp(pv_row(2), "  NEW.TXT"),
+              "...a file added in it, the folder's date the same: read again, the preview shows it");
+        unlink(at("D/PROJ/EMPTY/NEW.TXT"));
+        utime(at("D/PROJ/EMPTY"), &u);
+    }
     reset();
     strcpy(t_dir_fail, "D:\\PROJ\\LOCKED");
     start_in("D/PROJ", "lo<Esc><Alt-X>");
@@ -1222,6 +1248,8 @@ static void hook_delete(const char *cmd)
     (void)cmd;
     unlink(at("D/RUNS/GONE.TXT"));
 }
+
+extern int t_lines_ok;                 /* HOSTPLAT.C: can the display's lines be set? */
 
 static void hook_50_rows(const char *cmd)
 {
@@ -1337,9 +1365,17 @@ static void test_after_run(void)
     CHECK(!strcmp(sel_name(), "MAIN.EXE"), "...and the selection stays on the same name");
     run_reset();
     t_run_hook = hook_50_rows;
+    t_lines_ok = 0;                    /* a display whose lines DS can't set */
     start_in("D/RUNS", "main.e\n<Alt-X>");
     CHECK(SR == 50 && screen_has(49, "F1 Help") && screen_has(48, "folders,") && char_at(47, 16) == CH_BL,
           "a program that leaves 50 rows: DS reads the size again and draws on all of them");
+    t_lines_ok = 1;
+    t_rows = 25;
+    run_reset();
+    t_run_hook = hook_50_rows;
+    start_in("D/RUNS", "main.e\n<Alt-X>");
+    CHECK(SR == 25 && t_rows == 25 && screen_has(24, "F1 Help"),
+          "...where DS can set them, it puts back its own 25 (as DS.INI says), not the program's 50");
     t_rows = 25;
 }
 
@@ -2810,6 +2846,28 @@ static void test_work_marks(void)
     reset();
     start_in("D/OPS/A", "<Space><Ctrl-R><Alt-X>");
     CHECK(screen_has(23, "1 marked"), "...but stay when it is read again");
+    {
+        /* 5,000 marked, read again with one gone and one new: the marks
+         * stay on the names still there, and only on them */
+        int i, n = 0, ok = 1;
+        reset();
+        start_in("D/BIG", "<Alt-E>a<Alt-X>");
+        unlink(at("D/BIG/F0002.TXT"));
+        make_file("D/BIG/F0002A.TXT", 0, 0);
+        panel_reread();
+        for (i = 0; i < mid.n; i++) {
+            n += mid.mark[i] != 0;
+            if (!strcmp(mid.e[i].name, "F0002A.TXT") ? mid.mark[i] != 0 : mid.mark[i] == 0)
+                ok = 0;
+        }
+        CHECK(mid.n == 5000 && n == 4999 && ok, "5,000 marked and read again: 4,999 still marked, the new one not");
+        CHECK(mid.mark[0] && mid.mark[4999] && !strcmp(mid.e[4999].name, "F4999.TXT") && !strcmp(mid.e[2].name, "F0002A.TXT")
+              && !mid.mark[2] && mid.mark[3], "...the first and the last marked, the new one beside them not");
+        unlink(at("D/BIG/F0002A.TXT"));
+        make_file("D/BIG/F0002.TXT", 0, 0);
+        if (mid.n)
+            memset(mid.mark, 0, mid.n);
+    }
 
     reset();
     start_in("D/OPS/A", "<Down><Ctrl-C><Alt-X>");

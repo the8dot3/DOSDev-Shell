@@ -89,6 +89,9 @@ typedef struct { char name[DS_PATH]; long size; long mtime; unsigned char attr; 
  * to case. Hidden ones only if hidden is set. 0, or -1 (and *out = NULL,
  * *n = 0) if the folder can't be read. */
 int  fs_read(const char *dir, Entry **out, int *n, int hidden);
+/* The order fs_read sorts in, as strcmp answers: below 0, 0 or above 0.
+ * Two names that differ only in case are 0 here. */
+int  fs_order(const Entry *a, const Entry *b);
 int  fs_drives(char *letters);              /* "CDE": drives that exist; returns how many */
 int  fs_ready(const char *path);            /* 1 if the folder can be read now */
 void fs_parent(const char *path, char *out);/* "D:\A\B" -> "D:\A"; a root gives itself */

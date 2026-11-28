@@ -68,21 +68,25 @@ static int gather(const Entry *e, void *ctx)
     return 0;
 }
 
-/* Folders first, then names without regard to case; names the same but
- * for case in the order of their characters, so the order is always the
- * same. */
-static int entry_cmp(const void *a, const void *b)
+/* Folders first, then names without regard to case. */
+int fs_order(const Entry *x, const Entry *y)
 {
-    const Entry *x = a, *y = b;
     const unsigned char *s = (const unsigned char *)x->name, *t = (const unsigned char *)y->name;
     int dx = (x->attr & FA_DIR) != 0, dy = (y->attr & FA_DIR) != 0;
     if (dx != dy)
         return dy - dx;
     for (; *s && toupper(*s) == toupper(*t); s++, t++)
         ;
-    if (toupper(*s) != toupper(*t))
-        return toupper(*s) - toupper(*t);
-    return strcmp(x->name, y->name);
+    return toupper(*s) - toupper(*t);
+}
+
+/* fs_order, for qsort; names the same but for case in the order of their
+ * characters, so the order is always the same. */
+static int entry_cmp(const void *a, const void *b)
+{
+    const Entry *x = a, *y = b;
+    int d = fs_order(x, y);
+    return d ? d : strcmp(x->name, y->name);
 }
 
 int fs_read(const char *dir, Entry **out, int *n, int hidden)

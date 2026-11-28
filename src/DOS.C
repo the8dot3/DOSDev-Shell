@@ -285,9 +285,12 @@ int plat_shapes(const unsigned char *codes, const unsigned char *dots, int n, in
         sh_n = n;
         sh_height = height;
     }
+    /* Set before the first shape is written, not after the last: a crash
+     * part way through still finds sh_live set, so plat_shapes_done puts
+     * back the originals, which are saved by now. */
+    sh_live = 1;
     for (i = 0; i < n; i++)
         font_put(codes[i], dots + i * height, height);
-    sh_live = 1;
     if (has_mouse)
         mouse_call(1, NULL, NULL, NULL);
     return 0;
