@@ -524,11 +524,6 @@ long plat_ms(void)
     return (long)(_farpeekl(_dos_ds, BIOS_TICKS) * 54.9254);
 }
 
-int plat_shift(void)
-{
-    return (shift_flags() & 3) != 0;
-}
-
 /* The Alt key's letters, by scan code. */
 static int alt_letter(int scan)
 {

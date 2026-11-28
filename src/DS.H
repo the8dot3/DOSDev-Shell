@@ -60,7 +60,6 @@ int  plat_cols(void);
 void plat_show(const unsigned short *cells, int row, int col, int cursor);
 int  plat_key(void);           /* waits for a key or a mouse event */
 int  plat_pending(void);       /* is a key waiting already? */
-int  plat_shift(void);         /* is Shift held down now? */
 long plat_ms(void);            /* a clock, in milliseconds (DOS: 55 ms steps) */
 /* Give the 16 text colours these R, G, B values (8-bit, colour 0 first);
  * NULL puts back the colours DS found. */

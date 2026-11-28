@@ -20,7 +20,7 @@ Mouse mouse;
 
 /* The keys to play: DSTEST.C fills these in. */
 int t_keys[100000], t_nkeys, t_kpos, t_extra;
-int t_rows = 25, t_cols = 80, t_shift;
+int t_rows = 25, t_cols = 80;
 int t_batch;                           /* keys come faster than drawing: all are waiting */
 long t_ms;
 
@@ -116,7 +116,6 @@ void plat_done(void)
 }
 int plat_rows(void) { return t_rows; }
 int plat_cols(void) { return t_cols; }
-int plat_shift(void) { return t_shift; }
 
 /* A clock that moves on 50 ms each time it's read. */
 long plat_ms(void) { return t_ms += 50; }

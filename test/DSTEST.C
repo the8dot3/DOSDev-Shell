@@ -19,7 +19,7 @@
 #include <utime.h>
 #include "DS.H"
 
-extern int t_keys[], t_nkeys, t_kpos, t_extra, t_rows, t_cols, t_shift, t_batch;
+extern int t_keys[], t_nkeys, t_kpos, t_extra, t_rows, t_cols, t_batch;
 extern unsigned short t_screen[], t_snap[];
 extern int t_crow, t_ccol, t_cursor, t_shows, t_snapped;
 extern int t_init_fail, t_inits, t_dones, t_shapes_ok;
@@ -150,7 +150,7 @@ static void reset(void)
     t_nkeys = t_kpos = t_extra = t_snapped = 0;
     t_shows = t_inits = t_dones = 0;
     t_pal_calls = t_pal_set = t_pal_restores = 0;
-    t_init_fail = t_batch = t_shift = 0;
+    t_init_fail = t_batch = 0;
     t_shapes_ok = 0;                   /* Task 7's tests say when the display takes shapes */
     t_dir_fail[0] = 0;
     memset(t_screen, 0, 132 * 60 * sizeof t_screen[0]);
