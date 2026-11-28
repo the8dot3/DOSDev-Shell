@@ -195,10 +195,19 @@ static int menu_run(int m)
             sel = 0;
             continue;
         }
-        if (k == DK_UP || k == DK_DOWN || k == DK_HOME || k == DK_END) {
-            int d = k == DK_UP || k == DK_END ? -1 : 1;
-            if (k == DK_HOME) sel = n - 1;
-            if (k == DK_END) sel = 0;
+        if (k == DK_HOME || k == DK_END) {
+            /* the first item, or the last; a line between items is passed over */
+            int d = k == DK_HOME ? 1 : -1;
+            sel = k == DK_HOME ? 0 : n - 1;
+            while (!items[sel].label)
+                sel += d;
+            continue;
+        }
+        if (k == DK_UP || k == DK_DOWN) {
+            /* the item above or below, past a line between items; from the
+             * last, Down goes round to the first, and Up from the first to
+             * the last */
+            int d = k == DK_UP ? -1 : 1;
             do
                 sel = (sel + d + n) % n;
             while (!items[sel].label);

@@ -1456,6 +1456,11 @@ static void test_menus(void)
           "Alt+V opens View, with its four items");
     CHECK(snap_has("Ctrl+R"), "...each with its key at the right");
     CHECK(screen_has(1, " D:\\PROJ "), "Esc closes it, and DS is as it was");
+    CHECK(command_of("<Alt-F><End>\n") == C_EXIT && command_of("<Alt-F><Down><End><Home>\n") == C_OPEN,
+          "in a menu, End lights the last item and Home the first");
+    CHECK(command_of("<Alt-F><Up>\n") == C_EXIT && command_of("<Alt-F><End><Down>\n") == C_OPEN
+          && command_of("<Alt-F><Down><Down><Down><Down>\n") == C_NEWDIR,
+          "...Up from the first goes round to the last, Down from the last to the first, and Down passes over a line");
 
     reset();
     start_in("D/PROJ", "<Alt-F><Snap><Esc><Alt-X>");
