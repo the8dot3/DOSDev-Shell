@@ -84,7 +84,8 @@ and outside DOSDev, a size the display refuses), and TK's key order in
 the columns, the preview with the focus, a dialog, the drives list and
 an open menu.
 
-Old checks whose assertions changed, and why:
+Old checks whose assertions changed, and why (ten kinds; the review
+counted them, the first version of this report said nine):
 
 1. "Alt+V opens View, with its four items": " 50 lines " became
    " Screen size... " (the item was replaced).
@@ -147,3 +148,71 @@ way to compare.
 - The 80x43 and 80x60 sizes in DOS (80x60 only on the host).
 - The progress line's Esc during a long copy in DOS.
 - DOSDev 0.19 itself setting `DOSDEV_SCREEN` (only `SET` by hand).
+
+## Review and fixes
+
+One fix round after the review, test-first, with TK's fixes (TK
+`369fada`, docs `895ee83`; DS's `tk/` holds TK at `895ee83`, the same
+files as `369fada`). Each finding was checked first with the reviewer's
+tests (`ds3review/t/R1.C`, `R2.C`).
+
+1. **Regression, fixed (TK and DS).** After "ONE.TXT is already there"
+   was answered, the box stayed up while the next files were moved (R2:
+   seen at `ops_test_before_removal`). TK now draws DS again before the
+   job goes on after any box (`tk_boxed`). And every question in the
+   middle of the file work (already there, read-only original, special
+   file, delete) first lets go of keys typed before it was on the screen
+   (`ask` in `WORK.C`, calling `tk_keys_drop`). Tests: R2 as
+   `test_review_work` (the box gone, "Moving" on the status row), and a
+   key typed before "already there" doesn't answer it (the file kept,
+   the question waiting).
+2. **Long paths in reports, fixed.** `move_report` and `report` now say a
+   file by its name, the folder shown as "here", and the path once, last
+   ("Here is C:\OPSC.", and "ONE.TXT is in ..." when the file it stopped
+   at is elsewhere); TK's messages hold up to 16 lines on 25 rows, wider
+   and taller on bigger screens. Test: a 140-character folder at 80x25,
+   every fact and "ONE.TXT, TWO.TXT" visible. Six older checks changed
+   wording with it: "Stopped at D:\OPS\A\ONE.TXT" became "Stopped at
+   ONE.TXT" with "ONE.TXT is in D:\OPS\A."; "is in C:\OPSC." /
+   "are in" became "is here." / "are here." with "Here is C:\OPSC."; "The
+   copy of ONE.TXT in C:\OPSC" became "The copy of ONE.TXT here";
+   "removed is in C:\OPSC." became "removed is here.".
+3. **Keys and built menus, fixed (TK).** View's Ctrl+R item is in an
+   items table for its key; TK never builds a menu for a key, so Go's 52
+   DOS calls a key press are gone. The five Ctrl+R checks failed until
+   then, and pass unchanged.
+4. Fixed in TK (first entry of the size list failing says so).
+5. **Fixed.** DS.INI's size refused: DOSDev's next, then DOS's (test with
+   `t_size_fail`); `DOSDEV_SCREEN` takes `X` (TK).
+6. Fixed in TK (DOSMOCK tests).
+7. **Docs fixed**: the count above, CHANGELOG (the columns do take F2,
+   which is no item's key), TOUR (the status row shows the whole path),
+   MIGRATE (TK).
+8. **`^C` after DS ends: old, and DOSBox-X's.** The same XTest script
+   (Ctrl+C, Ctrl+X, Alt+X, `dir`) against DS 0.2.1 (built from
+   `49be391`), DS 0.3 before and after the fix, and HELLO before and
+   after: all echo `dir^C`; DS 0.3 with no Ctrl key does not. TK now
+   empties the BIOS keyboard buffer and clears the BIOS's Ctrl+Break bit
+   at the end; the echo stays, so the note is DOSBox-X's own (its shell's
+   Ctrl+C handling), not the BIOS's. `dir` still runs. Screenshots:
+   `review-ctrlc-*.png`.
+9. **New: `DS /CHECK FILE`** writes "DS 0.3 ok" (TK's `tk_check`), no key
+   read; host test, and in DOSBox-X `DS /CHECK OUT.TXT` then `TYPE
+   OUT.TXT` showed "DS 0.3 ok". DS.TXT and README say so.
+
+Tests now: 782 checks (775 before the review), files.sh 83 with `TK=`,
+shared.sh "same"; both makes ran `all`, `test`, `package`, `tk-refresh`
+and `clean`; the cross build has no warnings; `ds-0.3.ddev` is the same
+from either make (SHA-256 `6545a2e3f28873e328470b5595438603cd0b7de0096ee719dc7c0ebacdef27f1`).
+
+In DOSBox-X at 80x25 and 132x43, with a destination folder 140
+characters long: 12 files of 1 MB copied onto one already there (the
+question, then Replace; 0.1 s later the box was gone and the status row
+said "Copying C:\work\src\F01.TXT"), a move asked "already there" for
+each name (Skip, then Esc: "Stopped, as you asked", the counts and "12
+originals are where they were." all in the box), Delete of 12 files
+asked and deleted with no box left, then Alt+X and `dir`. Screenshots:
+`scratchpad/ds3/final/review-*.png` (29 more).
+
+Not verified after the review: the long-path report on a real failure
+in DOS (a full disk); real DOS for the `^C` echo.
