@@ -638,7 +638,7 @@ void tk_plat_take(void);
 /* ==== inside TK: for TK's own files, not for programs ============================== */
 void tk_screen_done(void);             /* TKSCREEN.C: the display's shapes and the colours TK found back */
 void tk_cells_free(void);              /* TKSCREEN.C: the cells let go, when TK gives up the screen */
-extern int tk_given;
-int  tk_menu_items(const TK_Menu *menu, TK_Item *out);   /* TKMENU.C: its items now, TK_MENU_MAX at most */                   /* TKSCREEN.C: between tk_screen_give and tk_screen_take */
+extern int tk_given;                   /* TKSCREEN.C: between tk_screen_give and tk_screen_take */
+int  tk_menu_items(const TK_Menu *menu, TK_Item *out);   /* TKMENU.C: its items now, TK_MENU_MAX at most */
 
 #endif

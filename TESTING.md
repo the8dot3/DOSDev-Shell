@@ -1,4 +1,4 @@
-# Testing DS 0.2.1 by hand
+# Testing DS 0.3 by hand
 
 These are the checks to do on a real desktop, with a real screen and a
 mouse, in DOSDev. The automatic tests can't judge how DS looks or how the
@@ -17,80 +17,68 @@ How keys are written here:
   names.
 - Type a name means type its letters, then press Enter.
 
-You need the file `ds-0.2.1.ddev`. Save it somewhere you can find it, such
+You need the file `ds-0.3.ddev`. Save it somewhere you can find it, such
 as your Downloads folder.
 
 Keep a note open beside DOSDev as you go. Write down anything that felt
 awkward, anything you had to look up in the manual, and anything that
 looks wrong.
 
-## What is new in 0.2
+## What is new in 0.3
 
-If you have tested DS 0.1 before, these steps check what 0.2 adds: the
-preview on the right can be scrolled. Do part A (add the package) and
-step 4 (start DS) first, then these. When you write one down, call it
-"0.2 step 3", and so on, so it isn't taken for a step further down.
+DS 0.3 is built on TK, the DOSDev Toolkit, and can use every screen size
+the display has. Nothing else should look or work differently. Do part A
+(add the package) and step 4 (start DS) first, then these. When you
+write one down, call it "0.3 step 3", and so on.
 
-1. Go into one of your projects and select a source file longer than the
-   right column, such as its biggest `.C` file. Press **Tab**.
-   You should see the right column's frame turn to double lines, in
-   another colour, and the middle one's to single lines. The selected
-   entry in the middle keeps its small arrow but loses its bright bar.
-   The bottom row shows **Tab List** instead of **Tab Preview**. Is it
-   plain at a glance which column the keys go to?
-2. Press **Down** a few times, then **PgDn**, **End**, **PgUp** and
-   **Home**.
-   You should see the preview scroll, not the list: the lit entry stays.
-   At **End**, the file's last line is on the last row. Comments that
-   start above the top row are still in the comment colour. Press
-   **Tab** (or **Left**, or **Esc**) to go back to the list.
-3. Make a text file bigger than 64 KB: open the first menu (the mark at
-   the left end of the bar), choose **DOS prompt**, type
-   `DIR /S C:\ > D:\BIG.TXT`, then `EXIT`.
-   In `D:\`, select `BIG.TXT` and check on the status line that it is
-   more than 65,536 bytes (if not, do it again with `>>` in place of
-   `>`). Press **Tab**, then **End**.
-   You should see, on the last rows, "(the first 64 KB; F4 opens it all
-   in DE)". Press **Tab**, then **F8** to delete `BIG.TXT`.
-4. Select a folder with more entries than fit, such as `E:\BIN`, or your
-   biggest project. Press **Tab**, then **PgDn** and **End**.
-   You should see its list of entries scroll, with "and ... more" on the
-   last row until the end. For a project, its Name and the other facts
-   at the top scroll away with the list.
-5. Select the long source file of step 1 again. Turn the mouse wheel
-   over the right column, then over the middle column, then over the
-   left column.
-   You should see the preview scroll three lines a step, then the list
-   scroll, then nothing at all.
-6. Click inside the right column, then press **Down**.
-   You should see the right column's frame turn double and the preview
-   scroll a line. Click on the arrows at the ends of its scroll bar, and on its
-   track: it moves a screen, or to that part of the file. Click on an
-   entry in the middle column: the list has the focus again.
-7. Select a program (`.EXE`) and press **Tab**.
-   You should see nothing change: a program's facts don't scroll, and
-   the bottom row has no **Tab**.
-8. Press **Alt+F** to open the File menu. Double-click **F1 Help** on the
-   bottom row.
-   You should see the menu close, and nothing else: the manual does not
-   open. A single click on **F1 Help** then opens it; press **Esc**.
-9. (New in 0.2.1.) Select a `.CPP` file. If you have none, make two:
-   open the first menu, choose **DOS prompt**, type
-   `ECHO class Shape { };> D:\SHAPE.CPP`, then
-   `ECHO class Shape { };> D:\SHAPE.C`, then `EXIT`. In `D:\`, select
-   `SHAPE.CPP`, then `SHAPE.C`.
-   You should see C++ colours in the preview of the `.CPP` file, as DE
-   shows them: `class` in the keyword colour. In the `.C` file, `class`
-   is plain text. Delete the two files with **F8** if you made them.
+1. Press **Alt+V**, then choose **Screen size...**.
+   You should see a list: first "No size of its own (DOS's)" or
+   "DOSDev's setting (...)", then the sizes, 80 x 25 to 132 x 60, with
+   a small arrow in front of the size the screen has now.
+2. Choose **132 x 60**.
+   You should see the window change to 132 columns and 60 rows. The
+   three columns fill the width: long names show more of themselves, and
+   the preview on the right is wider. The status line and the key row are
+   on the last two rows. The icons are replaced by small arrows (the
+   VESA text modes have no icons); that is expected.
+3. At 132 x 60, move the mouse to the bottom right corner of the window.
+   You should see the pointer (a cell with its colours swapped) reach the
+   last row and the last column. Click on entries near the top, the
+   middle and the bottom of the middle column: the entry under the
+   pointer is lit each time. Turn the wheel over the middle column and
+   over the preview.
+4. Open each menu with the mouse (click on its name), and choose
+   **Help > The manual** with a click.
+   You should see each menu under its name, whole, and the manual at the
+   full size of the screen. Press **Esc**.
+5. Select a long source file, press **Tab**, then **PgDn** and **End**.
+   You should see the preview scroll as at 80 x 25, with more lines and
+   more of each line.
+6. Do steps 2 to 5 again at **80 x 60** and **132 x 43**. At **80 x 43**
+   and **80 x 50** (the VGA's own sizes), the icons should be there, in
+   their smaller form.
+7. Press **Alt+X**, then type `DS` again.
+   You should see DS start at the size you chose last: it keeps it in
+   `DS.INI`. Leave DS and type `DIR`: DOS's screen should be as it was
+   before DS, at its own size, with no icon pieces in the text.
+8. If your DOSDev has a default screen size for DOS sessions (DOSDev
+   0.19 and later): set one, start the Workbench, and start DS. Choose
+   **Alt+V**, **Screen size...**, and the first entry, "DOSDev's
+   setting".
+   You should see DS change to DOSDev's size, and start at it the next
+   time too, until you choose another size in DS.
+9. Press **F10**.
+   You should see **File** lit first, as before, not the mark at the left
+   end of the bar.
 
 ## A. Add the package
 
 1. Start DOSDev. In its menu, open **Modules**, then choose **Add a
-   package**. Pick `ds-0.2.1.ddev` where you saved it.
+   package**. Pick `ds-0.3.ddev` where you saved it.
    You should see a message: "Added DS, the DOSDev Shell."
 2. In **Modules**, look under **DOS tools**.
    You should see **DS, the DOSDev Shell**, marked "added", with version
-   0.2.1.
+   0.3.
 
 ## B. Start DS
 
@@ -138,7 +126,7 @@ step 4 (start DS) first, then these. When you write one down, call it
     item shows its key at the right.
 14. Open the first menu, the mark at the left end of the bar: press
     **F10**, then **Left**, then **Enter**. Choose **About DS**.
-    You should see DS's version, 0.2.1, and its licence. Press **Enter**.
+    You should see DS's version, 0.3, and its licence. Press **Enter**.
 
 ## D. How it looks in each theme
 
@@ -160,7 +148,7 @@ DS, change the theme in DOSDev, and start DS again.
     Take a screenshot of any theme where something is hard to read.
 18. Set the theme back to the one you like.
 
-## E. Icons, and 25 and 50 lines
+## E. Icons, and the screen's size
 
 19. Look at the icons in front of the names: folders, projects, source
     files, text files, programs, batch files, other files, and the
@@ -168,7 +156,7 @@ DS, change the theme in DOSDev, and start DS again.
     You should see a small picture in front of each name, in the name's
     colour. Write down any icon that is hard to make out, or that looks
     broken (a gap in the middle, half of it missing).
-20. Press **Alt+V**, then choose **50 lines**.
+20. Press **Alt+V**, then choose **Screen size...**, and **80 x 50**.
     You should see the screen change to 50 smaller lines, with more
     entries in each column. The icons should still look whole.
 21. Press **Alt+V** and choose **Icons**.
@@ -176,10 +164,11 @@ DS, change the theme in DOSDev, and start DS again.
     and projects, and nothing in front of files. Choose **Icons** again
     to bring them back.
 22. Press **Alt+X** to leave DS, then type `DS` again.
-    You should see DS start with 50 lines again: it keeps the setting.
+    You should see DS start with 50 lines again: it keeps the size.
     After leaving, the DOS prompt should look normal, with its usual
     characters (no icon pieces in the text).
-23. Choose **Alt+V**, **50 lines** again to go back to 25 lines.
+23. Choose **Alt+V**, **Screen size...**, and the first entry, to go
+    back to the size DS has when it has none of its own.
 
 ## F. The mouse
 
@@ -202,10 +191,11 @@ and try again. Write down what you had to do.
     folder read again.
 28. Click on a key on the bottom row, such as **F1**.
     You should see the manual open. Press **Esc**.
-29. Turn on 50 lines (**Alt+V**, **50 lines**). Click on entries near the
-    top, the middle and the bottom of the middle column, and on a menu.
+29. Change to 80 x 50 (**Alt+V**, **Screen size...**). Click on entries
+    near the top, the middle and the bottom of the middle column, and on
+    a menu.
     You should see the entry exactly under the pointer lit each time,
-    not the one above or below. Turn 50 lines off again.
+    not the one above or below. Change back to the first entry.
 
 ## G. Be careful: file work, on copies only
 
@@ -232,18 +222,19 @@ the file back. Never try these steps on a project you want to keep.
     You should see the copy renamed to `COPY1`.
 35. Go into `COPY1` and press **F9**.
     You should see the DOS screen, with the build's output, then "Press a
-    key to go back to DS." DS runs the project's `BUILD.BAT`. Press a key:
+    key to go back." DS runs the project's `BUILD.BAT`. Press a key:
     you are back in DS, and the folder shows what the build made,
     `MAIN.EXE`.
 36. Select the program the build made and press **Enter**.
-    You should see it run, then "Press a key to go back to DS." Press a
+    You should see it run, then "Press a key to go back." Press a
     key.
     Note: Ctrl+Break does not stop a program that DS started. If you try
     it, write down what happened.
-37. Turn on 50 lines (**Alt+V**, **50 lines**) and run the program again
-    (**Enter**).
+37. Change to 80 x 50 (**Alt+V**, **Screen size...**) and run the program
+    again (**Enter**).
     You should see the program on DOS's usual 25 lines, then, after a
-    key, DS back at 50 lines, looking as it did. Turn 50 lines off again.
+    key, DS back at 50 lines, looking as it did. Do the same at 132 x 43.
+    Then choose the first entry of **Screen size...** again.
 38. Select the source (`MAIN.C`, or the project's main file) and press
     **Enter**.
     You should see it open in DE, the DOSDev Editor. Press **Alt+X** in

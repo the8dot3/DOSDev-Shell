@@ -1,7 +1,7 @@
 DS, the DOSDev Shell
 ====================
 
-Version 0.2.1. DS shows the folders and files of your disks on a full
+Version 0.3. DS shows the folders and files of your disks on a full
 text screen, in three columns, with menus in the style of the Borland
 IDEs. It opens files in DE, the DOSDev Editor, runs programs, and builds
 DOSDev projects.
@@ -16,13 +16,14 @@ Type DS at the DOS prompt. DS starts in the folder you are in. If that
 folder can't be read, it starts at the root of its drive, or else on the
 first drive that can be read.
 
-In DOSDev, add the package ds-0.2.1.ddev (Modules > Add a package),
+In DOSDev, add the package ds-0.3.ddev (Modules > Add a package),
 then type DS in the Workbench. DS.EXE is in E:\BIN, which is on its
 PATH.
 
 DS needs a 386 or newer, a text screen of at least 80 columns and 25
 rows, and a DPMI server, CWSDPMI. A mouse is not needed; with one, you
-can click as well as use the keys.
+can click as well as use the keys. DS draws the mouse pointer itself,
+so it shows at every screen size.
 
 To leave DS, choose File > Exit, or press Alt+X. DOS is then left in the
 folder DS was showing, so the prompt is where you were in DS.
@@ -57,6 +58,10 @@ selected, its size in bytes, and what Enter will do with it. On the
 right it counts the folders and files where you are, and how many are
 marked; while you carry something, it says so instead, as "Carrying 3
 to copy". The bottom line shows the main keys, as many as fit.
+
+On a wider or taller screen (View > Screen size), the three columns
+share the width as they do on 80 columns, so names and the preview get
+more room, and every column shows more lines.
 
 Moving around
 -------------
@@ -117,7 +122,7 @@ Enter on a folder goes into it. Enter on a file opens it, by its kind:
                    BASIC and Makefiles; text is .TXT and files such as
                    README.
   Program          A .EXE or .COM runs. Its output stays on the screen,
-                   under "Press a key to go back to DS.", until a key.
+                   under "Press a key to go back.", until a key.
   Batch file       DS asks whether to run it or to open it in DE.
   Anything else    DS says what kind of file it is and how big. F4
                    opens any file in DE.
@@ -157,7 +162,7 @@ The first menu, at the left end of the bar, has:
 
   About DS          DS's version and licence
   DOS prompt        A DOS prompt, in the folder you are in. Type EXIT
-                    to come back to DS.
+                    to come back.
 
 File has Open (as Enter), Edit (F4: the selected file in DE), Run, Build
 project (F9), New folder (F7), Rename (F6), Delete (F8) and Exit
@@ -176,9 +181,10 @@ Go to a folder by name asks for a path, such as D:\GAMES\DOOM, and goes
 there. A name alone, such as SRC, is a folder in the one you are in;
 .. is the folder above; a path that starts with \ is on the same drive.
 
-View has 50 lines, Icons and Hidden files, each shown as On or Off at
-its right, and Read the folder again (Ctrl+R), for when something else
-has changed the folder. "How DS looks" says what the first three do.
+View has Screen size, Icons and Hidden files (the last two shown as On
+or Off at their right), and Read the folder again (Ctrl+R), for when
+something else has changed the folder. "How DS looks" says what the
+first three do.
 
 Help has The manual (F1) and The keys, which opens this manual at its
 list of keys.
@@ -316,10 +322,12 @@ corner), or a drive. DS draws them by giving a few characters new
 shapes, characters DS uses for nothing else, so the screen stays in text
 mode. An icon takes the colour of its name, in every theme.
 
-The icons need a VGA. On a display that can't change the shapes of
-characters, or with View > Icons off, DS shows plain characters instead:
-a small arrow in front of a folder, a project or a drive, and nothing in
-front of a file.
+The icons need a VGA, in its own text modes: 80 columns, with 25, 43 or
+50 lines. In the VESA text modes (80 x 60, and 132 columns), on a
+display that can't change the shapes of characters, or with View >
+Icons off, DS shows plain characters instead: a small arrow in front of
+a folder, a project or a drive, and nothing in front of a file. With
+Icons on, the icons come back at a size that allows them.
 
 The characters DS gives new shapes are 16 of code page 437's
 box-drawing characters; on another code page, some of them are accented
@@ -335,13 +343,20 @@ own, programs and batch files are green, and other files are quieter.
 In a question, the button that Enter takes has a marker at each end and
 a colour of its own.
 
-50 lines. View > 50 lines shows 50 lines instead of 25, in the VGA's
-smaller 8x8 characters, so the columns show 25 more entries. Choose it
-again to go back to 25. It needs a VGA in the usual 80-column text mode;
-on another screen, DS says it can't. A program DS runs gets the number
-of lines DOS had, 25 or 50, and so does DOS when DS ends. When DOS had
-another number, such as 43, DS keeps it; once View > 50 lines has
-changed it, a program and DOS get 50.
+Screen size. View > Screen size lists the sizes the display has: on a
+VGA 80 x 25, 43 and 50, and on a card with VESA text modes (DOSBox-X's,
+in DOSDev) also 80 x 60 and 132 x 25, 43, 50 and 60. The size DS has
+now is marked; Enter changes to the one lit. The first entry is the
+size DS uses when it has none of its own: inside DOSDev, "DOSDev's
+setting", the default screen size chosen in DOSDev (or DOS's own size,
+if none was chosen); outside DOSDev, DOS's own size. Choosing it makes
+DS forget its own size and follow that one again. If the display
+refuses a size, DS says so and keeps the size it has.
+
+When DS starts, its own size (from DS.INI) comes first; without one, it
+takes DOSDev's setting; without that, DOS's size. A program DS runs gets
+the size DOS had, and so does DOS when DS ends; DS's size comes back
+after the program.
 
 Hidden files. View > Hidden files shows the files and folders marked
 hidden, in the columns and in a folder's preview, and counts them. When
@@ -350,15 +365,16 @@ it is off, they are left out.
 DS.INI. DS keeps these three settings in DS.INI, in the folder that
 holds DS.EXE, and writes the file each time one of them changes:
 
-  lines = 25     or 50
-  icons = yes    or no
-  hidden = no    or yes
+  screen = 132x50   or default (no size of DS's own)
+  icons = yes       or no
+  hidden = no       or yes
 
-Without DS.INI, DS starts with 25 lines, the icons on and hidden files
-left out. Other lines in DS.INI are kept as they are. If DS.INI can't be
-written, the settings last until DS ends, and nothing is said. Inside
-DOSDev, DS.EXE is on E:, so DS.INI is written to your overlay, as any
-change on E: is.
+Without DS.INI, DS starts at DOSDev's size or DOS's, with the icons on
+and hidden files left out. An older DS.INI's "lines = 50", with no
+screen line, is read as 80 x 50. Other lines in DS.INI are kept as they
+are. If DS.INI can't be written, the settings last until DS ends, and
+nothing is said. Inside DOSDev, DS.EXE is on E:, so DS.INI is written to
+your overlay, as any change on E: is.
 
 The keys
 --------
@@ -392,10 +408,10 @@ The keys
 
 Ctrl+Break doesn't stop DS, and Ctrl+C is Copy.
 
-What 0.2.1 does not do
-----------------------
+What 0.3 does not do
+--------------------
 
-DS 0.2.1 is an early version. These are things it does not do:
+DS 0.3 is an early version. These are things it does not do:
 
   - It doesn't look inside ZIP files. A ZIP file is a file like any
     other: DS says what it is, and can copy, move or delete it.
@@ -411,7 +427,8 @@ DS 0.2.1 is an early version. These are things it does not do:
     DS there to start it.
   - A build's errors are shown on the DOS screen, with the rest of its
     output, until a key. DS does not collect them into a list.
-  - The icons need a VGA display. Elsewhere, DS shows plain characters.
+  - The icons need a VGA display in its own text modes. Elsewhere, and
+    in the VESA text modes, DS shows plain characters.
   - DS stays in memory while its DOS prompt runs, so the prompt needs
     enough free memory left for COMMAND.COM. With too little, it doesn't
     start.

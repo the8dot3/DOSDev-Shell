@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.3
+
+DS is built on TK 0.3, the DOSDev Toolkit, and has its screen sizes.
+
+- View > Screen size, in place of View > 50 lines: the sizes the display
+  has, from 80 x 25 to 132 x 60 (the VESA text modes where the card has
+  them, as DOSBox-X's does). DS keeps its size in `DS.INI`
+  (`screen = 132x50`). Without one, DS takes DOSDev's default size
+  (`DOSDEV_SCREEN`, set by DOSDev 0.19), else DOS's; the first entry in
+  the list goes back to that. An old `lines = 50` is read as 80 x 50.
+- The three columns share any width as they do on 80 columns (16, 31 and
+  33 eightieths), so at 132 columns a name has 32 characters and the
+  preview 51; every size uses all its rows.
+- The mouse pointer is drawn by DS (TK), so it shows in every size; the
+  mouse driver's own is hidden.
+- The screen, keys, mouse, menus, dialogs, manual viewer, `DS.INI`'s
+  reading and every call to DOS are TK's: `src/UI.C`, `src/SCREEN.C`
+  and `src/DOS.C` are gone, and `tk/` holds TK's files, checked by
+  checksum (`make tk-refresh TK=...` copies them in again).
+- A menu item's F key, Ctrl key or Alt key is looked for before DS's
+  columns get the key (TK's order); DS's columns take no such key, so
+  no key does anything else than before.
+- The messages around a program say "Press a key to go back." and "Type
+  EXIT to come back." (TK's), without "to DS".
+- After a program that left another screen size, DS's own size comes
+  back (TK sets it), where DS 0.2.1 drew on the program's size if the
+  display could not set lines.
+- The icons are shown in the VGA's own text modes (80 columns, 25, 43 or
+  50 lines); in the VESA modes DS shows its plain characters, and the
+  icons come back at a size that allows them.
+- The build in DOS gives GCC the list in `FILES.RSP`.
+
 ## 0.2.1
 
 The preview colours C++ as DE 0.7 does.

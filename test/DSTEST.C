@@ -4206,7 +4206,7 @@ static void test_settings(void)
     CHECK(strstr(s, "# my settings\r\n") == s && strstr(s, "colour = red\r\n") && strstr(s, "[later]\r\n"),
           "...keeping the lines DS doesn't know, in their places");
     CHECK(strstr(s, "screen = default\r\n") && strstr(s, "hidden = no\r\n"), "...and adding the other settings");
-    CHECK(!there("C/CFG/DS$INI.TMP"), "...with no temporary file left");
+    CHECK(!there("C/CFG/TK$INI.TMP") && !there("C/CFG/DS$INI.TMP"), "...with no temporary file left");
     look_reset();
     start_as("C:\\CFG\\DS.EXE", "D/PROJ", "<Alt-X>");
     CHECK(t_shape_calls == 0 && !t_icons_shown && char_at(mid_row("EMPTY"), 18) == 0x10,
@@ -4369,6 +4369,13 @@ static void test_sizes(void)
     keys("");
     start_in("D/WIDE", "<Alt-V><Snap><Esc><Alt-X>");
     CHECK(snap_has(" Screen size... "), "132x60: the menus open as on 80");
+    look_reset();
+    t_shapes_ok = 0;                   /* as DOS's VESA text modes: no shapes of the program's own */
+    t_cols = 132;
+    t_rows = 43;
+    start_in("D/LOOK", "<Alt-V>i<Alt-V>i<Snap>\n<Alt-X>");
+    CHECK(snap_has("at this size") && cfg_icons == 1 && !t_icons_shown,
+          "132x43: View > Icons says the icons wait for a size that allows them");
     {
         unsigned short plain, shown;
         look_reset();

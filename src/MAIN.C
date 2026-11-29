@@ -131,8 +131,8 @@ static void view_icons(void)
     int was = cfg_icons;
     cfg_icons = !icons_on;
     if (!icons_set(cfg_icons) && cfg_icons)
-        tk_message("Icons", "This display can't change the shapes of characters, so DS shows plain ones "
-                   "in front of the names.");
+        tk_message("Icons", "The display can't change the shapes of characters at this size, so DS shows "
+                   "plain ones in front of the names. The icons stay on, for a size that allows them.");
     if (cfg_icons != was)
         config_save();
 }
