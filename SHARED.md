@@ -11,7 +11,7 @@ does. `SYNTAX.C`, the preview's colouring, is still DE's.
 TK's files are copied into `tk/` unchanged, from one commit of TK's
 repository (DOSDev-Toolkit):
 
-Commit: `7ec509aee42ac38678bba2c52bc3960a0247078e`
+Commit: `369fada0f716165b5540812fbd138af9bd6f2c2d`
 
 | File in DS | TK's file | Changed? |
 | --- | --- | --- |

@@ -131,6 +131,15 @@ static const char *shown_name(const char *path)
     return tk_eq_nocase(up, mid.dir) ? tk_base_name(path) : path;
 }
 
+/* A question in the middle of the file work: keys typed before it was
+ * on the screen are let go first, so none can answer it unseen (a second
+ * press meant for the question before, a key typed during a copy). */
+static int ask(const char *title, const char *text, const char *buttons, int def)
+{
+    tk_keys_drop();
+    return tk_ask(title, text, buttons, def);
+}
+
 static int answer(int k)
 {
     return k == 0 ? ANS_YES : k == 1 ? ANS_SKIP : k == 2 ? ANS_ALL : ANS_STOP;
@@ -140,7 +149,7 @@ static int ask_exists(const char *path)
 {
     char s[TK_PATH + 40];
     snprintf(s, sizeof s, "%s is already there.", shown_name(path));
-    return answer(tk_ask("Already there", s, "~R~eplace|~S~kip|Replace ~a~ll|S~t~op", 3));
+    return answer(ask("Already there", s, "~R~eplace|~S~kip|Replace ~a~ll|S~t~op", 3));
 }
 
 /* "MAIN.C is read-only and hidden." */
@@ -157,7 +166,7 @@ static int ask_original(const char *path, int a)
     char s[TK_PATH + 120];
     special_text(s, sizeof s - 40, path, a);
     strcat(s, "\nMove it anyway? Skip leaves it where it is.");
-    return answer(tk_ask("Move", s, "~M~ove|~S~kip|Move ~a~ll|S~t~op", 3));
+    return answer(ask("Move", s, "~M~ove|~S~kip|Move ~a~ll|S~t~op", 3));
 }
 
 static int ask_special(const char *path, int a)
@@ -166,7 +175,7 @@ static int ask_special(const char *path, int a)
     int deleting = !strcmp(verb, "Deleting");
     special_text(s, sizeof s - 40, path, a);
     strcat(s, deleting ? "\nDelete it anyway?" : "\nReplace it anyway?");
-    return answer(tk_ask(deleting ? "Delete" : "Replace", s,
+    return answer(ask(deleting ? "Delete" : "Replace", s,
                              deleting ? "~D~elete|~S~kip|Delete ~a~ll|S~t~op" : "~R~eplace|~S~kip|Replace ~a~ll|S~t~op", 3));
 }
 
@@ -178,6 +187,23 @@ static int ask_progress(const char *path)
 }
 
 static const OpsAsk asker = { ask_exists, ask_special, ask_progress, ask_original };
+
+/* The facts first, the long path once and last: a message says a file
+ * by its name, "here" for the folder shown, and ends with where that is
+ * (and, when the file it stopped at is elsewhere, where that is), so a
+ * long folder never pushes the facts out of the box. */
+static const char *where_line(const char *failed)
+{
+    static char t[2 * TK_PATH + 40];
+    char up[TK_PATH];
+    if (!failed || !failed[0])
+        return "";
+    fs_parent(failed, up);
+    if (tk_eq_nocase(up, mid.dir))
+        return "";
+    snprintf(t, sizeof t, "\n%s is in %s.", tk_base_name(failed), up);
+    return t;
+}
 
 /* How it went, when it didn't go as asked: total is the files it was to
  * do. */
@@ -192,7 +218,8 @@ static void report(int st, const OpsResult *res, int total)
         return;
     }
     if (st < 0)
-        snprintf(s, sizeof s, "Stopped at %s: %s %d done, %d not.", res->failed, res->why, res->files, not);
+        snprintf(s, sizeof s, "Stopped at %s: %s %d done, %d not.%s", tk_base_name(res->failed), res->why, res->files, not,
+                 where_line(res->failed));
     else if (st > 0)
         snprintf(s, sizeof s, "Stopped, as you asked. %d done, %d not.", res->files, not);
     else
@@ -239,22 +266,18 @@ static void move_report(int st, const OpsResult *res, const unsigned char *state
     char s[4 * TK_PATH + 800] = "", names[200] = "", t[2 * TK_PATH + 80];
     int i, left = 0, fit = 1, nparts = 0;
     if (st < 0)
-        snprintf(s, sizeof s, "Stopped at %s: %s", res->failed[0] ? res->failed : mid.dir, res->why);
+        snprintf(s, sizeof s, "Stopped at %s: %s", res->failed[0] ? tk_base_name(res->failed) : "this folder", res->why);
     else if (st > 0)
         snprintf(s, sizeof s, "Stopped, as you asked.");
     if (res->moved)
         addf(s, sizeof s, "%d %s moved.%s", res->moved, was(res->moved), "");
     else
         addl(s, sizeof s, "Nothing was moved.");
-    if (res->copied) {
-        size_t len;
-        addf(s, sizeof s, "%d %s copied whole, and %s in", res->copied, was(res->copied), res->copied == 1 ? "is" : "are");
-        len = strlen(s);
-        snprintf(s + len, sizeof s - len, " %s.", mid.dir);
-    }
+    if (res->copied)
+        addf(s, sizeof s, "%d %s copied whole, and %s here.", res->copied, was(res->copied), res->copied == 1 ? "is" : "are");
     for (i = 0; i < ncarry; i++)       /* a copy that may not be whole, by name */
         if (state[i] == OS_PART && ++nparts <= 3) {
-            snprintf(t, sizeof t, "The copy of %s in %s may not be complete.", tk_base_name(carry[i]), mid.dir);
+            snprintf(t, sizeof t, "The copy of %s here may not be complete.", tk_base_name(carry[i]));
             addl(s, sizeof s, t);
         }
     if (nparts > 3)
@@ -265,8 +288,8 @@ static void move_report(int st, const OpsResult *res, const unsigned char *state
     if (res->unreached)
         addf(s, sizeof s, "%d %s not reached.%s", res->unreached, was(res->unreached), "");
     if (res->rmpart)
-        addf(s, sizeof s, "%d original %s only partly removed; what was removed is in %s.", res->rmpart, was(res->rmpart),
-             mid.dir);
+        addf(s, sizeof s, "%d original %s only partly removed; what was removed is here.%s", res->rmpart, was(res->rmpart),
+             "");
     for (i = 0; i < ncarry; i++)
         if (state[i] == OS_TMP) {
             snprintf(t, sizeof t, "%s is now %s, in the same folder.", tk_base_name(carry[i]), tk_base_name(res->tmp_name));
@@ -292,6 +315,12 @@ static void move_report(int st, const OpsResult *res, const unsigned char *state
         addl(s, sizeof s, "1 original is where it was.");
     else if (left)
         addf(s, sizeof s, "%d originals are where they were.%s%s", left, "", "");
+    if (res->copied || nparts || res->rmpart) {   /* "here", said once, last */
+        snprintf(t, sizeof t, "Here is %s.", mid.dir);
+        addl(s, sizeof s, t);
+    }
+    if (st < 0 && where_line(res->failed)[0])
+        addl(s, sizeof s, where_line(res->failed) + 1);   /* (without its "\n") */
     tk_message(st == 0 ? "Not all moved" : "Stopped", s);
 }
 
@@ -401,7 +430,7 @@ void work_delete(void)
             snprintf(what + strlen(what), sizeof what - strlen(what), "%d folder%s", folders, folders == 1 ? "" : "s");
         snprintf(s, sizeof s, "Delete %s%s?", what, inside);
     }
-    if (tk_ask("Delete", s, "~D~elete|Cancel", 1) != 0) {
+    if (ask("Delete", s, "~D~elete|Cancel", 1) != 0) {
         paths_free(v, n);
         return;
     }

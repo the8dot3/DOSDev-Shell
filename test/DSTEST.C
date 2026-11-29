@@ -3459,7 +3459,7 @@ static void test_work_paste(void)
     ops_test_fail_after_bytes = 1;
     start_in("D/OPS/A", "<Down><Ctrl-C><Left><Down>\n<Ctrl-V><Snap>\n<Alt-X>");
     ops_test_fail_after_bytes = -1;
-    CHECK(snap_has("Stopped at D:\\OPS\\A\\ONE.TXT: The drive is full. 0") && snap_has("done, 1 not.") && !there("D/OPS/B/ONE.TXT")
+    CHECK(snap_has("Stopped at ONE.TXT: The drive is full. 0 done, 1") && snap_has("ONE.TXT is in D:\\OPS\\A.") && !there("D/OPS/B/ONE.TXT")
           && temps("D/OPS/B") == 0, "a failure says where it stopped, why, and how many were done");
     work_drop();
 
@@ -3502,6 +3502,87 @@ static void lose_all(void)
     unlink(at("C/OPSC/TWO.TXT"));
 }
 
+/* ---- review of 0.3: no answered box during a job; keys typed ahead; long paths ------ */
+
+static int box_seen, status_seen;
+static void look_during_move(void)
+{
+    box_seen = t_find("already there") >= 0;
+    status_seen = t_find("Moving") >= 0;
+}
+
+static void test_review_work(void)
+{
+    char longdir[200], rel[200], script[400];
+    int i;
+    puts("File work: no answered box stays up, keys typed ahead, long paths");
+    /* the reviewer's R2: a question answered, then the job goes on */
+    make_ops();
+    make_text("C/OPSC/ONE.TXT", "old", 0, 0);
+    reset();
+    ops_test_before_removal = look_during_move;
+    box_seen = status_seen = -1;
+    start_in("D/OPS/A", "<Down><Space><Space><Ctrl-X><Alt-G>gC:\\OPSC\n<Ctrl-V>r<Alt-X>");
+    ops_test_before_removal = NULL;
+    CHECK(box_seen == 0 && status_seen == 1 && holds("C/OPSC/ONE.TXT", "hello") && holds("C/OPSC/TWO.TXT", "second"),
+          "after Replace, while the move goes on, the question is gone from the screen and the status row says Moving");
+    work_drop();
+
+    /* a key typed before a question was on the screen doesn't answer it */
+    make_ops();
+    make_text("D/OPS/B/ONE.TXT", "old1", 0, 0);
+    reset();
+    start_in("D/OPS/A", "<Down><Ctrl-C><Alt-G>gD:\\OPS\\B\n<Alt-X>");
+    CHECK(work_carrying(NULL) == 1, "(ONE.TXT carried, in D:\\OPS\\B)");
+    reset();
+    ui_open();
+    panel_go("D:\\OPS\\B");
+    t_batch = 1;                       /* "r" typed during the job, before the question */
+    keys("r");
+    work_paste();
+    t_batch = 0;
+    CHECK(holds("D/OPS/B/ONE.TXT", "old1") && t_extra > 0 && snap_has("ONE.TXT is already there."),
+          "a key typed before \"already there\" was on the screen is let go: the question waits for its own answer");
+    tk_done();
+    work_drop();
+
+    /* a 140-character folder at 80x25: the facts first, the path once, last */
+    snprintf(longdir, sizeof longdir, "C:\\");
+    snprintf(rel, sizeof rel, "C");
+    for (i = 0; strlen(longdir) + 20 <= 140; i++) {
+        char part[24];
+        snprintf(part, sizeof part, "FOLDER_NUMBER_%02d", i);
+        strcat(longdir, i ? "\\" : "");
+        strcat(longdir, part);
+        strcat(rel, "/");
+        strcat(rel, part);
+        mkdir(at(rel), 0755);
+    }
+    while (strlen(longdir) < 140) {    /* a last folder to make it 140 exactly */
+        char last[40];
+        int n = 140 - (int)strlen(longdir) - 1;
+        memset(last, 'X', (size_t)n);
+        last[n] = 0;
+        strcat(longdir, "\\");
+        strcat(longdir, last);
+        strcat(rel, "/");
+        strcat(rel, last);
+        mkdir(at(rel), 0755);
+    }
+    CHECK(strlen(longdir) == 140, "(a folder 140 characters long)");
+    make_ops();
+    snprintf(script, sizeof script, "%s/ONE.TXT", rel);
+    make_text(script, "there", 0, 0);
+    reset();
+    snprintf(script, sizeof script, "<Down><Space><Space><Ctrl-X><Alt-G>g%s\n<Ctrl-V>s<Snap>\n<Alt-X>", longdir);
+    start_in("D/OPS/A", script);
+    CHECK(snap_has("These originals are where they were:") && snap_has("ONE.TXT, TWO.TXT") && snap_has("Nothing was moved.")
+          && snap_has("1 was copied whole, and is here.") && snap_has("1 was not copied, because you skipped it.")
+          && snap_has("Here is") && snap_has("C:\\FOLDER_NUMBER_00\\FOLDER_NUMBER_01"),
+          "at 80x25, a move's report into a 140-character folder shows every fact, the names of the originals, then the path");
+    work_drop();
+}
+
 static void test_work_kept(void)
 {
     char longname[260], rel[300];
@@ -3513,8 +3594,8 @@ static void test_work_kept(void)
     fs_test_remove_fail_at = 1;
     start_in("D/OPS/A", "<Down><Ctrl-X><Alt-G>gC:\\OPSC\n<Ctrl-V>r<Snap>\n<Alt-X>");
     fs_test_remove_fail_at = 0;
-    CHECK(snap_has("it is now DS$TMP.001.") && snap_has("Nothing was moved.") && snap_has("1 was copied whole, and is in C:\\OPSC.")
-          && snap_has("This original is where it was:") && !snap_has("not reached"),
+    CHECK(snap_has("it is now DS$TMP.001.") && snap_has("Nothing was moved.") && snap_has("1 was copied whole, and is here.")
+          && snap_has("This original is where it was:") && snap_has("Here is C:\\OPSC.") && !snap_has("not reached"),
           "a move that replaced a file and couldn't remove the old one says the copy is there, and names the old one");
     CHECK(holds("C/OPSC/ONE.TXT", "hello") && holds("C/OPSC/DS$TMP.001", "old") && holds("D/OPS/A/ONE.TXT", "hello"), "...as the files are");
     work_drop();
@@ -3533,8 +3614,8 @@ static void test_work_kept(void)
     ops_test_before_removal = spoil_copy;
     start_in("D/OPS/A", "<Down><Space><Space><Ctrl-X><Alt-G>gC:\\OPSC\n<Ctrl-V><Snap>\n<Alt-X>");
     ops_test_before_removal = NULL;
-    CHECK(snap_has("Its copy isn't there") && snap_has("The copy of ONE.TXT in C:\\OPSC may not be")
-          && snap_has("1 was copied whole, and is in C:\\OPSC.") && !snap_has("2 were copied whole"),
+    CHECK(snap_has("Its copy isn't there") && snap_has("The copy of ONE.TXT here may not be")
+          && snap_has("1 was copied whole, and is here.") && snap_has("Here is C:\\OPSC.") && !snap_has("2 were copied whole"),
           "a copy DS found gone is named as perhaps not complete, never \"copied whole\"");
     CHECK(holds("D/OPS/A/ONE.TXT", "hello") && holds("D/OPS/A/TWO.TXT", "second") && !there("C/OPSC/ONE.TXT")
           && holds("C/OPSC/TWO.TXT", "second"), "...as the files are");
@@ -3598,7 +3679,7 @@ static void test_work_kept(void)
     make_text("C/OPSC/ONE.TXT", "there", 0, 0);
     reset();
     start_in("D/OPS/A", "<Down><Space><Space><Ctrl-X><Alt-G>gC:\\OPSC\n<Ctrl-V>s<Snap>\n<Alt-X>");
-    CHECK(snap_has("Nothing was moved.") && snap_has("1 was copied whole, and is in C:\\OPSC.")
+    CHECK(snap_has("Nothing was moved.") && snap_has("1 was copied whole, and is here.")
           && snap_has("1 was not copied, because you skipped it.") && snap_has("These originals are where they were:")
           && snap_has("ONE.TXT, TWO.TXT"), "a move with a skip says exactly what was copied, what wasn't, and where the originals are");
     CHECK(holds("C/OPSC/ONE.TXT", "there") && holds("C/OPSC/TWO.TXT", "second") && holds("D/OPS/A/ONE.TXT", "hello")
@@ -3630,7 +3711,7 @@ static void test_work_kept(void)
     t_batch = 1;
     start_in("D/OPS/A", "<Down><Space><Space><Ctrl-X><Alt-G>gC:\\OPSC\n<Ctrl-V><Esc><Right>\n<Esc>\n<Snap>\n<Alt-X>");
     t_batch = 0;
-    CHECK(snap_has("Stopped, as you asked.") && snap_has("Nothing was moved.") && snap_has("1 was copied whole, and is in C:\\OPSC.")
+    CHECK(snap_has("Stopped, as you asked.") && snap_has("Nothing was moved.") && snap_has("1 was copied whole, and is here.")
           && snap_has("1 was not reached.") && snap_has("ONE.TXT, TWO.TXT"), "a move stopped half way gives the exact counts");
     CHECK(holds("D/OPS/A/ONE.TXT", "hello") && holds("D/OPS/A/TWO.TXT", "second") && holds("C/OPSC/ONE.TXT", "hello")
           && !there("C/OPSC/TWO.TXT") && screen_has(23, "Carrying 2 to move"), "...as the files are");
@@ -3653,8 +3734,9 @@ static void test_work_kept(void)
     fs_test_remove_fail_at = 2;        /* T is first: one of its files goes, the next can't */
     start_in("D/OPS/A", "<Alt-E>a<Ctrl-X><Alt-G>gC:\\OPSC\n<Ctrl-V><Snap>\n<Alt-X>");
     fs_test_remove_fail_at = 0;
-    CHECK(snap_has("Stopped at D:\\OPS\\A\\T\\") && snap_has("Nothing was moved.") && snap_has("2 were copied whole, and are in")
-          && snap_has("1 original was only partly removed; what was") && snap_has("removed is in C:\\OPSC.") && snap_has("ONE.TXT, TWO.TXT"),
+    CHECK(snap_has("Stopped at ") && snap_has("is in D:\\OPS\\A\\T") && snap_has("Nothing was moved.")
+          && snap_has("2 were copied whole, and are here.") && snap_has("1 original was only partly removed; what was")
+          && snap_has("removed is here.") && snap_has("Here is C:\\OPSC.") && snap_has("ONE.TXT, TWO.TXT"),
           "a removal that fails half way gives the exact numbers");
     CHECK(holds("C/OPSC/T/U/V/deep.txt", "deep") && holds("C/OPSC/ONE.TXT", "hello") && holds("C/OPSC/TWO.TXT", "second")
           && there("D/OPS/A/T") && holds("D/OPS/A/ONE.TXT", "hello") && holds("D/OPS/A/TWO.TXT", "second"), "...as the files are");
@@ -4462,6 +4544,13 @@ static void test_size_rule(void)
     unsetenv("DOSDEV_THEME");
 
     write_ini("screen = 132x60\n");
+    setenv("DOSDEV_SCREEN", "132x43", 1);
+    look_reset();
+    t_size_fail = 1;                   /* DS.INI's size refused by the display */
+    start_as("C:\\CFG\\DS.EXE", "D/PROJ", "<Snap><Alt-X>");
+    CHECK(tk_cols == 132 && tk_rows == 43 && !snap_has("could not"), "DS.INI's size refused: DOSDev's next, nothing said");
+    unsetenv("DOSDEV_SCREEN");
+    write_ini("screen = 132x60\n");
     look_reset();
     t_lines_ok = 0;
     start_as("C:\\CFG\\DS.EXE", "D/PROJ", "<Snap><Alt-X>");
@@ -4491,6 +4580,29 @@ static int record_and_do(int cmd)
     if (ncmds < 64)
         cmds[ncmds++] = cmd;
     return 0;
+}
+
+/* DS /CHECK FILE, for DOSDev's build: starts and stops with no key, and
+ * says so in FILE. */
+static void test_check(void)
+{
+    char a0[] = "DS.EXE", a1[] = "/CHECK", a2[] = "D:\\CHECKED.TXT", line[40] = "";
+    char *argv[] = { a0, a1, a2, NULL };
+    FILE *f;
+    int st;
+    puts("DS /CHECK FILE");
+    reset();
+    keys("");
+    st = ds_main(3, argv);
+    f = fopen(at("D/CHECKED.TXT"), "rb");
+    if (f) {
+        if (!fgets(line, sizeof line, f))
+            line[0] = 0;
+        fclose(f);
+    }
+    CHECK(st == 0 && t_inits == 1 && t_dones == 1 && t_extra == 0 && !strcmp(line, "DS 0.3 ok\n"),
+          "DS /CHECK FILE: the screen taken and given back, no key read, \"DS 0.3 ok\" in FILE, status 0");
+    unlink(at("D/CHECKED.TXT"));
 }
 
 static void test_key_order(void)
@@ -4647,6 +4759,7 @@ int main(int argc, char **argv)
     test_work_paste();
     test_work_files();
     test_work_double();
+    test_review_work();
     test_work_kept();
     clear_ops();
     test_icons();
@@ -4657,6 +4770,7 @@ int main(int argc, char **argv)
     test_sizes();
     test_size_rule();
     test_key_order();
+    test_check();
     test_look();
     printf("\n%d passed, %d failed\n", passes, fails);
     return fails != 0;

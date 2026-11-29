@@ -201,11 +201,13 @@ typedef struct {
 #define TK_MENU_END  { NULL, NULL, 0, -1, NULL, NULL }
 /* A menu: its title, and its items. Or, with build, items made each time
  * the menu opens (a list of drives, "On" or "Off" at an item's right):
- * build fills out with at most max items and returns how many (items is
- * then not used). Labels and key texts it gives must stay valid until it
- * is called again: keep them in static buffers. Their keys work as any
- * item's (TK calls build to find them). A list of menus ends with
- * { NULL }. */
+ * build fills out with at most max items and returns how many. Labels and
+ * key texts it gives must stay valid until it is called again: keep them
+ * in static buffers. An item's key (F8, Ctrl+R) is looked up only in the
+ * menus' items tables, never by calling build, so a key costs no menu
+ * made: a built menu whose items have keys gives those items in items
+ * too, which is then used for the keys only (items may be NULL when none
+ * has a key). A list of menus ends with { NULL }. */
 typedef struct {
     const char *title;
     const TK_Item *items;
@@ -246,6 +248,17 @@ extern const TK_App *tk_app;           /* the one tk_init was given */
  * smaller than 80 x 25 (nothing has changed then: the program should say
  * so and end). */
 int  tk_init(const TK_App *app);
+/* PROGRAM /CHECK FILE: a build's check that the program it made starts.
+ * When argv[1] is /CHECK (or -check, in any capitals), TK takes the
+ * screen and gives it back (tk_init, tk_done) without waiting for a key,
+ * writes "NAME ok" and a line end into FILE, and returns the exit status:
+ * 0, or 1 (a small screen, no FILE, a FILE that can't be written; it
+ * says why on stderr). Otherwise it returns -1 and does nothing. First
+ * thing in main:
+ *     int st = tk_check(argc, argv, "HELLO 0.3");
+ *     if (st >= 0)
+ *         return st;                                                      */
+int  tk_check(int argc, char **argv, const char *name_and_version);
 /* Give the screen back: the character shapes, the colours, the lines,
  * the mouse and the cursor as TK found them; on the screen, what DOS
  * showed when tk_init took it, or, after tk_exec, what the last program
@@ -326,12 +339,13 @@ int  tk_set_size(int cols, int rows);
  * Returns 0 if the screen is the size chosen (the program saves it as
  * its own), TK_SIZE_DEFAULT if the first entry was chosen (the screen is
  * then the default size, and the program forgets its own), or -1 for
- * Esc, or if the change failed (a message then says so). In a menu:
+ * Esc, or if the change failed, the first entry's too (a message then
+ * says so, and the screen keeps the size it has). In a menu:
  *     { "Screen ~s~ize...", "", 0, CMD_SIZE }   and   tk_pick_size();   */
 #define TK_SIZE_DEFAULT 1
 int  tk_pick_size(void);
 /* DOSDev's default size: DOSDev sets DOSDEV_SCREEN=COLSxROWS (such as
- * 132x50) in its DOS sessions when the user chose one. Returns 0 and the
+ * 132x50; x or X) in its DOS sessions when the user chose one. Returns 0 and the
  * size if it is there, written so, and one of tk_sizes; else -1, and
  * *cols and *rows as they were. The rule every program follows at its
  * start: its own saved size wins; else DOSDev's; else DOS's own:
@@ -415,8 +429,11 @@ int  tk_exec(const char *cmd, int flags);
 
 /* A message in a box with an OK button. Returns 0 for Enter (or OK), -1
  * for Esc. The text is wrapped at spaces into lines of at most 52
- * characters ('\n' starts a line); at most 12 lines are shown, and if
- * there is more, the 12th ends with "...". The box is made wide enough
+ * characters on 80 columns, tk_cols - 28 on a wider screen, 70 at most
+ * ('\n' starts a line); at most tk_rows - 9 lines are shown (16 on 25
+ * rows, 51 on 60), and if there is more, the last ends with "...". So a
+ * program says the facts that matter first, and a long path once, last.
+ * The box is made wide enough
  * for the title, up to the screen's width less 4; a title longer than
  * that is cut, ending with "...". */
 int  tk_message(const char *title, const char *text);
@@ -425,6 +442,11 @@ int  tk_message(const char *title, const char *text);
  * Returns the number of the button chosen (0 the first), or -1 for Esc.
  * The text and the title have tk_message's limits. */
 int  tk_ask(const char *title, const char *text, const char *buttons, int def);
+/* Every key and mouse event waiting is let go. A program calls it just
+ * before a question that comes in the middle of a job (a file already
+ * there), so a key typed before the question was on the screen can't
+ * answer it. */
+void tk_keys_drop(void);
 /* A line to type, under a label. buf holds what is shown first (the first
  * character typed replaces all of it) and gets what was typed, at most
  * max - 1 characters. Returns 0 for Enter (or OK), -1 for Esc (buf then
@@ -639,6 +661,8 @@ void tk_plat_take(void);
 void tk_screen_done(void);             /* TKSCREEN.C: the display's shapes and the colours TK found back */
 void tk_cells_free(void);              /* TKSCREEN.C: the cells let go, when TK gives up the screen */
 extern int tk_given;                   /* TKSCREEN.C: between tk_screen_give and tk_screen_take */
+extern int tk_boxed;                   /* TKMAIN.C: a box or menu drawn over the program since tk_paint;
+                                        * tk_progress draws the program again first */
 int  tk_menu_items(const TK_Menu *menu, TK_Item *out);   /* TKMENU.C: its items now, TK_MENU_MAX at most */
 
 #endif

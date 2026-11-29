@@ -1332,9 +1332,23 @@ so a name says which file it lives in. The 0.1 records in
 `docs/superpowers/records/` keep the old names, as history.
 
 `ask_progress` (`src/WORK.C`), called before each file, calls TK's
-`tk_progress`, which shows "Copying NAME" on the status row and checks for
-Esc (DS 0.2.1's `ui_progress`, now in TK). It is only called between
-files, so a file is never stopped half written.
+`tk_progress`, which shows "Copying" and the file's whole path on the
+status row and checks for Esc (DS 0.2.1's `ui_progress`, now in TK). It
+is only called between files, so a file is never stopped half written.
+If a question was answered since the last file, it draws DS again first,
+so the box is gone before the work goes on (TK's `tk_boxed`; the review
+of 0.3 found that 0.3 at first redrew only after its own question). And
+every question in the middle of the work goes through `ask` (`WORK.C`),
+which first lets go of keys typed before the question was on the screen
+(`tk_keys_drop`), so a second press meant for the question before can't
+answer the next one unseen.
+
+`move_report` and `report` say the facts first, a file by its name and
+the folder shown as "here", and the folder's path once, last ("Here is
+C:\OPSC."), with where the file it stopped at is when that is elsewhere
+(`where_line`). The review of 0.3 found that a long folder, said in
+three lines, pushed "These originals are where they were" out of the
+box.
 
 ### 3.9 Icons, and the screen's size
 

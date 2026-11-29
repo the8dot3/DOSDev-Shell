@@ -14,6 +14,7 @@
 const TK_App *tk_app;
 static int taken;                      /* TK has the screen */
 static int running;                    /* tk_run goes on while this is set */
+int tk_boxed;                          /* a box or menu drawn over the program since tk_paint (TK.H) */
 
 /* ---- putting the screen back --------------------------------------------------------- */
 /* What TK changed on the display, put back: the character shapes, the
@@ -225,6 +226,7 @@ static void key_row(void)
 
 void tk_paint(void)
 {
+    tk_boxed = 0;
     tk_menu_bar();
     tk_fill(TK_DESK_TOP, 0, TK_DESK_ROWS, tk_cols, ' ', tk_attr[TK_A_TEXT]);
     tk_fill(TK_ROW_STATUS, 0, 1, tk_cols, ' ', tk_attr[TK_A_STATUS]);
@@ -264,15 +266,16 @@ static int accelerator(int k)
     return (k & (TK_CTRL | TK_ALT)) || (base >= TK_F1 && base <= TK_F12);
 }
 
-/* A shown item whose key is k: its command given to the program. */
+/* A shown item whose key is k: its command given to the program. Only
+ * the menus' tables are looked in, never a build hook, so a key costs no
+ * menu made (TK.H, TK_Menu). */
 static int item_key(int k)
 {
     const TK_Menu *m;
-    TK_Item items[TK_MENU_MAX];
-    int n, i;
+    int i;
     for (m = tk_app ? tk_app->menus : NULL; m && m->title; m++)
-        for (n = tk_menu_items(m, items), i = 0; i < n; i++) {
-            const TK_Item *it = &items[i];
+        for (i = 0; m->items && m->items[i].cmd != -1; i++) {
+            const TK_Item *it = &m->items[i];
             if (it->label && it->key && it->key == k && (!it->shown || it->shown(it->cmd))) {
                 if (tk_app->command)
                     tk_app->command(it->cmd);
@@ -350,7 +353,7 @@ int tk_set_size(int cols, int rows)
     return r == 0 && (tk_rows == rows || !rows) && (tk_cols == cols || !cols) ? 0 : -1;
 }
 
-/* "COLSxROWS", digits only, nothing before or after. */
+/* "COLSxROWS" (or X), digits only, nothing before or after. */
 int tk_size_default(int *cols, int *rows)
 {
     const char *s = getenv("DOSDEV_SCREEN");
@@ -361,8 +364,9 @@ int tk_size_default(int *cols, int *rows)
         return -1;
     for (digits = 0; *s >= '0' && *s <= '9' && digits < 4; s++, digits++)
         c = c * 10 + (*s - '0');
-    if (!digits || *s++ != 'x')
+    if (!digits || (*s != 'x' && *s != 'X'))
         return -1;
+    s++;
     for (digits = 0; *s >= '0' && *s <= '9' && digits < 4; s++, digits++)
         r = r * 10 + (*s - '0');
     if (!digits || *s)
@@ -397,26 +401,58 @@ void tk_screen_take(void)
 }
 
 /* ---- the progress line ---------------------------------------------------------------------- */
-/* The program beneath is drawn again only after a question, so a long
- * job costs a status row a step. Keys pressed meanwhile are let go, but
- * for Esc, which asks. */
+/* The program beneath is drawn again only when a box or a menu was
+ * drawn over it since it last was (a question of the job's, or this
+ * line's own), so a long job costs a status row a step, and no answered
+ * question stays on the screen inviting a second key. Keys pressed
+ * meanwhile are let go, but for Esc, which asks. */
 int tk_progress(const char *text, const char *ask)
 {
-    static int asked;                  /* a question was drawn since the program last was */
-    if (asked) {
+    if (tk_boxed)
         tk_paint();
-        asked = 0;
-    }
     tk_status(text, "Esc stops");
     tk_show(0, 0, 0);
     while (tk_pending())
         if (tk_key() == TK_ESC) {
             if (!ask)
                 return 1;
-            asked = 1;
             return tk_ask("Stop", ask, "~S~top|~G~o on", 0) != 1;
         }
     return 0;
+}
+
+/* PROGRAM /CHECK FILE (or -check, in any capitals): the screen taken and
+ * given back, no key waited for, and "NAME ok" written in FILE. */
+int tk_check(int argc, char **argv, const char *name_and_version)
+{
+    const char *a;
+    FILE *f;
+    if (argc < 2 || !argv[1] || (argv[1][0] != '/' && argv[1][0] != '-'))
+        return -1;
+    a = argv[1] + 1;
+    if (!tk_eq_nocase(a, "check"))
+        return -1;
+    if (argc != 3) {
+        fprintf(stderr, "%s: /CHECK needs the name of a file to write.\n", name_and_version);
+        return 1;
+    }
+    if (tk_init(NULL)) {
+        fprintf(stderr, "%s needs a text screen of at least 80 columns and 25 rows.\n", name_and_version);
+        return 1;
+    }
+    tk_done();
+    f = tk_plat_fopen(argv[2], "wb");  /* "\n" only, whatever the platform */
+    if (!f || fprintf(f, "%s ok\n", name_and_version) < 0 || fclose(f)) {
+        fprintf(stderr, "%s: can't write %s\n", name_and_version, argv[2]);
+        return 1;
+    }
+    return 0;
+}
+
+void tk_keys_drop(void)
+{
+    while (tk_plat_pending())
+        tk_plat_key();
 }
 
 long tk_ms(void)
@@ -456,8 +492,16 @@ int tk_pick_size(void)
     if (k < 0)
         return -1;
     if (k == 0) {
-        if (tk_set_size(v[0].cols, v[0].rows))
+        if (tk_set_size(v[0].cols, v[0].rows)) {
+            if (v[0].cols)
+                snprintf(msg, sizeof msg, "This display could not change to DOSDev's setting, %d x %d. The screen is %d x %d.",
+                         v[0].cols, v[0].rows, tk_cols, tk_rows);
+            else
+                snprintf(msg, sizeof msg, "This display could not go back to DOS's own size. The screen is %d x %d.",
+                         tk_cols, tk_rows);
+            tk_message("Screen size", msg);
             return -1;
+        }
         return TK_SIZE_DEFAULT;
     }
     if (k == now)

@@ -33,6 +33,7 @@ void tk_frame(int r, int c, int h, int w, const char *title)
     char t[200];
     int max = w - 4 < (int)sizeof t - 3 ? w - 4 : (int)sizeof t - 3;
     tk_box(r, c, h, w, tk_attr[TK_A_DIALOGFRAME], 1);
+    tk_boxed = 1;                      /* a box over the program, until it next draws */
     tk_fill(r + 1, c + 1, h - 2, w - 2, ' ', tk_attr[TK_A_DIALOG]);
     if (max < 4)
         t[0] = 0;
@@ -61,6 +62,7 @@ int tk_button(int r, int c, const char *label, int focus)
     return n;
 }
 
+#define MSG_LINES 52                   /* the most lines a message keeps: 60 rows less 8 */
 /* Words wrapped into lines of at most w characters; '\n' starts a line.
  * Returns how many lines. If the text needs more than max, the last line
  * ends with "...". */
@@ -173,11 +175,15 @@ int tk_field_key(TK_Field *f, int k)
 
 /* A text in a box with buttons (~X~ marks a button's hot key), until one
  * is chosen: returns its number, or -1 for Esc. Left, Right and Tab move
- * between them; Enter takes the one lit, button def at first. */
+ * between them; Enter takes the one lit, button def at first. The text is
+ * wrapped at 52 columns on 80, wider on a wider screen (tk_cols - 28, at
+ * most 70), and keeps up to tk_rows - 9 lines (16 on 25 rows). */
 static int box_run(const char *title, const char *msg, const char *const *buttons, int nb, int def)
 {
-    char lines[12][72];
-    int n = wrap(msg, 52, lines, 12), w = 34, h, r, c, i, sel, k, bw = 0, bx[8], brow[8], nrows = 1, rw[8], rowx;
+    static char lines[MSG_LINES][72];
+    int tw = tk_cols - 28 < 52 ? 52 : tk_cols - 28 > 70 ? 70 : tk_cols - 28;
+    int maxl = tk_rows - 9 < 12 ? 12 : tk_rows - 9 > MSG_LINES ? MSG_LINES : tk_rows - 9;
+    int n = wrap(msg, tw, lines, maxl), w = 34, h, r, c, i, sel, k, bw = 0, bx[8], brow[8], nrows = 1, rw[8], rowx;
     if (nb > 8)
         nb = 8;
     sel = def >= 0 && def < nb ? def : 0;
@@ -400,6 +406,7 @@ static void page(const char *title, const char *keys, int *r, int *c, int *w, in
     *c = (tk_cols - *w) / 2;
     tk_paint();
     tk_box(*r, *c, *h, *w, tk_attr[TK_A_HELPHEAD], 1);
+    tk_boxed = 1;
     tk_fill(*r + 1, *c + 1, *h - 2, *w - 2, ' ', tk_attr[TK_A_HELP]);
     snprintf(t, sizeof t, " %.70s ", title);
     tk_text(*r, *c + (*w - (int)strlen(t)) / 2, t, tk_attr[TK_A_HELPHEAD], *w - 4);

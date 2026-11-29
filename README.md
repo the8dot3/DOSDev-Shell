@@ -82,6 +82,9 @@ such as the one in DOSDev's Terminal (Tools > Terminal):
                     copies TK's files into tk/ again
     make clean      removes the output folder
 
+`DS /CHECK FILE` starts and stops DS without a keyboard and writes
+"DS 0.3 ok" in FILE: a check that a built DS.EXE starts.
+
 `make CC=...` names another compiler. `make OUT=...` names another output
 folder (`build` by default).
 

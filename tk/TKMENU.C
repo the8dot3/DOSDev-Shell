@@ -62,9 +62,8 @@ static int menu_for_key(int k)
     return -1;
 }
 
-/* A menu's items as they are now: those whose shown hook says 0 are left
- * out, and so is a line with nothing on one side of it. Returns how many. */
-/* A menu's items as they are now: from its build hook, or its table. */
+/* A menu's items as they are now, to show: from its build hook, or its
+ * table. */
 int tk_menu_items(const TK_Menu *menu, TK_Item *out)
 {
     const TK_Item *it = menu->items;
@@ -102,6 +101,7 @@ static int build(int m, TK_Item *out)
 /* The bar with menu m lit. */
 static void bar_lit(int m)
 {
+    tk_boxed = 1;                      /* the bar lit: the program's screen is no longer as it drew it */
     tk_menu_bar();
     tk_fill(TK_ROW_BAR, bar_x[m], 1, bar_w[m], ' ', tk_attr[TK_A_MENUSEL]);
     tk_hot(TK_ROW_BAR, bar_x[m] + 1, tk_app->menus[m].title, tk_attr[TK_A_MENUSEL], tk_attr[TK_A_MENUSELHOT]);
@@ -133,6 +133,7 @@ static int menu_run(int m)
         if (c + w + 2 > tk_cols)
             c = tk_cols - w - 2;
         tk_box(r, c, h, w, tk_attr[TK_A_MENU], 0);
+        tk_boxed = 1;
         for (i = 0; i < n; i++) {
             int row = r + 1 + i, on = i == sel, a = tk_attr[on ? TK_A_MENUSEL : TK_A_MENU];
             if (!items[i].label) {

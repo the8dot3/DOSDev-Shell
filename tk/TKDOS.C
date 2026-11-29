@@ -52,6 +52,7 @@ static int given;                      /* tk_plat_give: the program has the disp
 #define BIOS_SHIFT    0x417            /* Shift, Ctrl, Alt ... */
 #define BIOS_KBD_HEAD 0x41A            /* the keyboard buffer: the next key */
 #define BIOS_KBD_TAIL 0x41C            /* ... and where the next one goes */
+#define BIOS_BREAK    0x471            /* bit 7: Ctrl+Break was pressed */
 #define BIOS_TICKS    0x46C            /* timer ticks, 18.2 a second */
 #define BIOS_MODE     0x449            /* the video mode */
 #define BIOS_POINTS   0x485            /* the character height, in rows of dots */
@@ -694,11 +695,24 @@ static void give_screen(void)
 
 /* Nothing is freed here: this is called on a crash too, when the heap
  * may be damaged. take_screen frees the old copy when TK starts again. */
+/* Keys left in the BIOS's buffer, and the BIOS's note of a Ctrl+Break,
+ * are the program's, not DOS's: let go, so the prompt after the program
+ * neither takes a key typed for the program nor answers "^C" to a
+ * Ctrl+C (Copy) the program had. */
+static void keys_clear(void)
+{
+    int ints = __dpmi_get_and_disable_virtual_interrupt_state();
+    _farpokew(_dos_ds, BIOS_KBD_HEAD, _farpeekw(_dos_ds, BIOS_KBD_TAIL));
+    _farpokeb(_dos_ds, BIOS_BREAK, (unsigned char)(_farpeekb(_dos_ds, BIOS_BREAK) & 0x7F));
+    __dpmi_get_and_set_virtual_interrupt_state(ints);
+}
+
 void tk_plat_done(void)
 {
     crit_remove();
     give_screen();
     __djgpp_set_ctrl_c(ctrl_c_was);
+    keys_clear();
 }
 
 int tk_plat_rows(void) { return rows; }

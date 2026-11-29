@@ -99,9 +99,15 @@ static int build_view(TK_Item *out, int max)
     return n;
 }
 
+/* View's item with a key, for the key: TK looks keys up in a menu's
+ * items table only, never by making the menu (TK.H, TK_Menu). */
+static const TK_Item view_keys[] = {
+    { "~R~ead the folder again", "Ctrl+R", TK_CTRL | 'R', C_REREAD, NULL, NULL }, END
+};
+
 static const TK_Menu menus[] = {
     { S_SYSTEM, m_system, NULL }, { "~F~ile", m_file, NULL }, { "~E~dit", m_edit, NULL }, { "~G~o", NULL, build_go },
-    { "~V~iew", NULL, build_view }, { "~H~elp", m_help, NULL }, { NULL, NULL, NULL }
+    { "~V~iew", view_keys, build_view }, { "~H~elp", m_help, NULL }, { NULL, NULL, NULL }
 };
 
 /* ---- commands ----------------------------------------------------------------------- */
@@ -328,17 +334,17 @@ const TK_App *t_ds_app(void)           /* for the tests of the dialogs alone, ov
 
 int ds_main(int argc, char **argv)
 {
-    int cols, rows;
+    int cols, rows, st = tk_check(argc, argv, "DS " DS_VERSION);
+    if (st >= 0)                       /* DS /CHECK FILE: started, stopped, said so in FILE */
+        return st;
     config_where(argc > 0 && argv[0] ? argv[0] : "");
     config_load();
     if (tk_init(&app)) {
         fputs("DS needs a text screen of at least 80 columns and 25 rows.\n", stderr);
         return 1;
     }
-    if (cfg_cols)
-        tk_set_size(cfg_cols, cfg_rows);
-    else if (!tk_size_default(&cols, &rows))
-        tk_set_size(cols, rows);
+    if ((!cfg_cols || tk_set_size(cfg_cols, cfg_rows)) && !tk_size_default(&cols, &rows))
+        tk_set_size(cols, rows);       /* DS's own size, else DOSDev's, else DOS's */
     icons_set(cfg_icons);
     panel_focus = 0;                   /* DS starts in the file list */
     start_folder();

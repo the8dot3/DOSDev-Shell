@@ -20,8 +20,21 @@ DS is built on TK 0.3, the DOSDev Toolkit, and has its screen sizes.
   and `src/DOS.C` are gone, and `tk/` holds TK's files, checked by
   checksum (`make tk-refresh TK=...` copies them in again).
 - A menu item's F key, Ctrl key or Alt key is looked for before DS's
-  columns get the key (TK's order); DS's columns take no such key, so
-  no key does anything else than before.
+  columns get the key (TK's order). The only such key the columns take
+  is F2 (the drives), which is no item's key, so no key does anything
+  else than before.
+- A question in the middle of the file work lets go of keys typed
+  before it was on the screen, and once answered it leaves the screen
+  before the work goes on (DS 0.2.1 did the second; 0.3 before its review
+  did not).
+- The file work's reports say the facts first, a file by its name and
+  the folder shown as "here", and the long path once, last, so a long
+  folder never pushes the facts out of the box. A message can hold up to
+  16 lines on 25 rows, more on a taller screen, and is wider on a wider
+  one.
+- `DS /CHECK FILE` starts and stops DS with no key and writes "DS 0.3 ok"
+  in FILE (TK's `tk_check`), for DOSDev's build.
+- When DS.INI's size can't be set, DS tries DOSDev's, then keeps DOS's.
 - The messages around a program say "Press a key to go back." and "Type
   EXIT to come back." (TK's), without "to DS".
 - After a program that left another screen size, DS's own size comes
