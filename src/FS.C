@@ -1,78 +1,48 @@
-/* DS - the file system layer: paths, reading a folder, the drives, and
- * the start of a file. It is plain C; the platform (DOS.C, or the tests'
- * stand-in) reads a folder, an entry at a time, and this file keeps,
- * filters and sorts them. Files are read with C's stdio.
+/* DS - its own calls for folders and files, over TK's: paths, reading a
+ * folder, the drives, the start of a file, .ini values, and the calls the
+ * file work (OPS.C) makes. TK (tk/TKFILES.C) does the work, through its
+ * platform: TKDOS.C on DOS, tk/host/TKHOST.C in the tests, which maps a
+ * drive to a folder. What is DS's here: the order folders are sorted in
+ * (fs_order, which the panels need too), reading the start of a file,
+ * fs_rename's rule never to write over anything, and the tests' fault
+ * hooks (DS_TEST).
  *
  * A path is DOS's: a drive letter, a colon and names joined by \. A
- * drive's root is "D:\"; no other path ends in \.
- *
- * At the end are the calls the file work (OPS.C) makes: C's own, which
- * DJGPP has as Linux does, and the platform's for attributes and free
- * space. */
+ * drive's root is "D:\"; no other path ends in \. */
 #include <ctype.h>
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
-#include <sys/stat.h>
-#include <unistd.h>
-#include <utime.h>
 #include "DS.H"
 
 /* ---- paths ------------------------------------------------------------------------ */
 
 int fs_is_root(const char *path)
 {
-    return path[0] && path[1] == ':' && (path[2] == '\\' || path[2] == '/') && !path[3];
+    return tk_is_root(path);
 }
 
 void fs_parent(const char *path, char *out)
 {
-    char *s;
-    if (out != path)
-        snprintf(out, DS_PATH, "%s", path);
-    if (fs_is_root(out))
-        return;
-    s = strrchr(out, '\\');
-    if (!s)
-        return;
-    if (s == out + 2 && out[1] == ':')
-        s[1] = 0;                       /* D:\A -> D:\ */
-    else
-        *s = 0;
+    tk_parent(path, out);
 }
 
-/* dir and name as one path, cut off where DS_PATH ends. */
+/* dir and name as one path, cut off where TK_PATH ends, as DS always did:
+ * a path so long can't be opened, and says so where it is used. */
 void fs_join(const char *dir, const char *name, char *out)
 {
-    size_t n = strlen(dir);
-    int sep = n && dir[n - 1] != '\\' && dir[n - 1] != '/';
-    snprintf(out, DS_PATH, "%s%s%s", dir, sep ? "\\" : "", name);
+    tk_join(dir, name, out);
 }
 
 /* ---- reading a folder ---------------------------------------------------------------- */
 
-typedef struct { Entry *v; int n, cap, hidden; } Gather;
-
-static int gather(const Entry *e, void *ctx)
-{
-    Gather *g = ctx;
-    if (!g->hidden && (e->attr & FA_HIDDEN))
-        return 0;
-    if (g->n == g->cap) {
-        g->cap = g->cap ? g->cap * 2 : 64;
-        g->v = xrealloc(g->v, g->cap * sizeof *g->v);
-    }
-    g->v[g->n++] = *e;
-    return 0;
-}
-
-/* Folders first, then names without regard to case. */
-int fs_order(const Entry *x, const Entry *y)
+/* Folders first, then names without regard to case. TK's tk_dir_read
+ * sorts so too, breaking ties by the names' characters. */
+int fs_order(const TK_Entry *x, const TK_Entry *y)
 {
     const unsigned char *s = (const unsigned char *)x->name, *t = (const unsigned char *)y->name;
-    int dx = (x->attr & FA_DIR) != 0, dy = (y->attr & FA_DIR) != 0;
+    int dx = (x->attr & TK_FA_DIR) != 0, dy = (y->attr & TK_FA_DIR) != 0;
     if (dx != dy)
         return dy - dx;
     for (; *s && toupper(*s) == toupper(*t); s++, t++)
@@ -80,33 +50,12 @@ int fs_order(const Entry *x, const Entry *y)
     return toupper(*s) - toupper(*t);
 }
 
-/* fs_order, for qsort; names the same but for case in the order of their
- * characters, so the order is always the same. */
-static int entry_cmp(const void *a, const void *b)
+int fs_read(const char *dir, TK_Entry **out, int *n, int hidden)
 {
-    const Entry *x = a, *y = b;
-    int d = fs_order(x, y);
-    return d ? d : strcmp(x->name, y->name);
+    return tk_dir_read(dir, out, n, hidden ? TK_DIR_HIDDEN : 0);
 }
 
-int fs_read(const char *dir, Entry **out, int *n, int hidden)
-{
-    Gather g = { NULL, 0, 0, 0 };
-    g.hidden = hidden;
-    *out = NULL;
-    *n = 0;
-    if (plat_dir(dir, gather, &g)) {
-        free(g.v);
-        return -1;
-    }
-    if (g.n)
-        qsort(g.v, g.n, sizeof *g.v, entry_cmp);
-    *out = g.v;
-    *n = g.n;
-    return 0;
-}
-
-static int first_only(const Entry *e, void *ctx)
+static int first_only(const TK_Entry *e, void *ctx)
 {
     (void)e;
     (void)ctx;
@@ -115,25 +64,23 @@ static int first_only(const Entry *e, void *ctx)
 
 int fs_ready(const char *path)
 {
-    return plat_dir(path, first_only, NULL) == 0;
+    return tk_plat_dir(path, first_only, NULL) == 0;
 }
 
 int fs_drives(char *letters)
 {
-    return plat_drives(letters);
+    return tk_drives(letters);
 }
 
 /* ---- files -------------------------------------------------------------------------- */
-/* Plain stdio: on DOS a DS path is the file's name. The tests open the
- * host's file for it instead (test/HOSTPLAT.C), and count what is read. */
+/* Through tk_fopen: on DOS a DS path is the file's name; in the tests the
+ * stand-in opens the host's file for it. The tests count what fs_load
+ * reads. */
 #ifdef DS_TEST
-FILE *t_fopen(const char *path);
-extern int t_file_reads;
-extern long t_file_bytes;
-#define open_file(p) t_fopen(p)
-#else
-#define open_file(p) fopen((p), "rb")
+int t_file_reads;
+long t_file_bytes;
 #endif
+#define open_file(p) tk_fopen((p), "rb")
 
 #define PIECE 4096                      /* fs_load reads this much at a time */
 
@@ -188,7 +135,7 @@ static char *trim(char *s)
 
 int ini_value(const char *path, const char *section, const char *key, char *out, int n)
 {
-    char *buf = xrealloc(NULL, INI_MAX + 1), *line, *next;
+    char *buf = tk_alloc(NULL, INI_MAX + 1), *line, *next;
     long got = fs_load(path, buf, INI_MAX, 0);
     int in = section == NULL, found = 0;
     out[0] = 0;
@@ -206,13 +153,13 @@ int ini_value(const char *path, const char *section, const char *key, char *out,
             if (close)
                 *close = 0;
             if (section)
-                in = eq_nocase(trim(s + 1), section);
+                in = tk_eq_nocase(trim(s + 1), section);
             continue;
         }
         if (!in || !(eq = strchr(s, '=')))
             continue;
         *eq = 0;
-        if (eq_nocase(trim(s), key)) { /* the last line for the key is the one that counts */
+        if (tk_eq_nocase(trim(s), key)) { /* the last line for the key is the one that counts */
             snprintf(out, n, "%s", trim(eq + 1));
             found = 1;
         }
@@ -222,25 +169,12 @@ int ini_value(const char *path, const char *section, const char *key, char *out,
 }
 
 /* ---- the file work's calls (OPS.C) ------------------------------------------------- */
-/* C's own calls, which DJGPP has as Linux does. On DOS a DS path is the
- * name they take; the tests give them the host's file for it instead. */
-#ifdef DS_TEST
-int t_host(const char *path, char *out);   /* HOSTPLAT.C: 0, or -1 for a path with no drive */
-#define HOST(p, buf) (t_host((p), (buf)) ? "" : (buf))
-#else
-#define HOST(p, buf) (p)
-#endif
 
 void *fs_open(const char *path, const char *mode)
 {
-    char h[DS_PATH + 64];
-    (void)h;
-    return fopen(HOST(path, h), mode);
+    return tk_fopen(path, mode);
 }
 
-/* rename() on DJGPP, as on Linux, removes a file that has the new name
- * already. DS never wants that: whatever is there is kept, and this
- * fails. */
 #ifdef DS_TEST
 /* The tests make a rename, remove or rmdir fail, to see what DS does
  * then: the Nth call from when the number was set (1 the next one); for
@@ -258,12 +192,12 @@ static int test_fail(int *at)
 }
 #endif
 
+/* rename() on DJGPP, as on Linux, removes a file that has the new name
+ * already. DS never wants that: whatever is there is kept, and this fails
+ * (with errno, which OPS.C turns into a sentence). */
 int fs_rename(const char *from, const char *to)
 {
-    char h1[DS_PATH + 64], h2[DS_PATH + 64];
-    Entry e;
-    (void)h1;
-    (void)h2;
+    TK_Entry e;
     if (!fs_stat(to, &e)) {
         errno = EEXIST;
         return -1;
@@ -276,82 +210,52 @@ int fs_rename(const char *from, const char *to)
         return -1;
     }
 #endif
-    return rename(HOST(from, h1), HOST(to, h2));
+    errno = 0;
+    if (tk_plat_rename(from, to)) {
+        if (!errno)
+            errno = EACCES;
+        return -1;
+    }
+    return 0;
 }
 
 int fs_remove(const char *path)
 {
-    char h[DS_PATH + 64];
-    (void)h;
 #ifdef DS_TEST
     if (test_fail(&fs_test_remove_fail_at))
         return -1;
 #endif
-    return remove(HOST(path, h));
+    return tk_remove(path);
 }
 
 int fs_mkdir(const char *path)
 {
-    char h[DS_PATH + 64];
-    (void)h;
-    return mkdir(HOST(path, h), 0777);
+    return tk_mkdir(path);
 }
 
 int fs_rmdir(const char *path)
 {
-    char h[DS_PATH + 64];
-    (void)h;
 #ifdef DS_TEST
     if (test_fail(&fs_test_rmdir_fail_at))
         return -1;
 #endif
-    return rmdir(HOST(path, h));
+    return tk_rmdir(path);
 }
 
-int fs_set_time(const char *path, long mtime)
-{
-    char h[DS_PATH + 64];
-    struct utimbuf u;
-    (void)h;
-    u.actime = u.modtime = (time_t)mtime;
-    return utime(HOST(path, h), &u);
-}
-
-int fs_stat(const char *path, Entry *e)
-{
-    return plat_stat(path, e);
-}
+int fs_set_time(const char *path, long mtime) { return tk_set_time(path, mtime); }
+int fs_stat(const char *path, TK_Entry *e) { return tk_stat(path, e); }
+int fs_set_attr(const char *path, int attr) { return tk_set_attr(path, attr & FA_SPECIAL); }
+long long fs_free(const char *path) { return tk_free(path); }
+int fs_long_names(const char *path) { return tk_long_names(path); }
+int fs_true_name(const char *path, char *out) { return tk_true_name(path, out); }
 
 int fs_attr(const char *path)
 {
-    Entry e;
-    return plat_stat(path, &e) ? -1 : e.attr;
-}
-
-int fs_set_attr(const char *path, int attr)
-{
-    return plat_set_attr(path, attr & FA_SPECIAL);
-}
-
-long long fs_free(const char *path)
-{
-    return plat_free(path);
+    TK_Entry e;
+    return tk_stat(path, &e) ? -1 : e.attr;
 }
 
 int fs_same_drive(const char *a, const char *b)
 {
     return a[0] && a[1] == ':' && b[0] && b[1] == ':' && toupper((unsigned char)a[0]) == toupper((unsigned char)b[0]);
-}
-
-int fs_long_names(const char *path)
-{
-    return plat_long_names(path);
-}
-
-int fs_true_name(const char *path, char *out)
-{
-    if (!plat_true_name(path, out))
-        return 0;
-    snprintf(out, DS_PATH, "%s", path);
-    return -1;
 }

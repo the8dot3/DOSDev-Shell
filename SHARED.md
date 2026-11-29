@@ -1,33 +1,70 @@
-# What DS shares with DE
+# What DS shares with TK and DE
 
-DS starts from the parts of DE, the DOSDev Editor, that are not the editor.
-This table lists each file that came from DE, where it came from, and
-whether it is still the same.
+Since DS 0.3, DS is built on TK, the DOSDev Toolkit: the screen, keys,
+mouse, colours, menus, dialogs, the manual viewer, the settings file and
+every call to DOS are TK's. What stays in `src/` is DS's own: the
+columns, the file work, the preview, the kinds, the icons and what Enter
+does. `SYNTAX.C`, the preview's colouring, is still DE's.
 
-`SCREEN.C` and `SYNTAX.C` are kept identical to DE's. Since DS 0.2.1 they
-are DE 0.7's, from DE's repository at commit `c328330`; before, they were
-DE's at `5f6fe6a`. `test/shared.sh` compares them with DE's at `c328330`
-(`make test DE=/path/to/dosdev-editor`) and fails if one differs, unless
+## TK
+
+TK's files are copied into `tk/` unchanged, from one commit of TK's
+repository (DOSDev-Toolkit):
+
+Commit: `04209951f05d33f002cb0d70f7fd6ad95e0e5f65`
+
+| File in DS | TK's file | Changed? |
+| --- | --- | --- |
+| `tk/TK.H` | `TK.H` | No. Byte for byte the same. |
+| `tk/TKSCREEN.C`, `tk/TKMAIN.C`, `tk/TKMENU.C`, `tk/TKDIALOG.C`, `tk/TKFILES.C`, `tk/TKINI.C`, `tk/TKDOS.C` | the same names | No. Byte for byte the same. |
+| `tk/host/TKHOST.C`, `tk/host/TKTEST.H` | `host/TKHOST.C`, `host/TKTEST.H` | No. Byte for byte the same. DS's tests run on them. |
+
+`tk/TK.SHA` holds the SHA-256 of each of these files. `make test` checks
+them (`test/files.sh`), and checks that `tk/TK.SHA` lists every file in
+`tk/`. With TK's folder given, it also checks that each file is TK's at
+the commit above:
+
+```
+make test TK=/path/to/dosdev-toolkit
+```
+
+A fix to TK belongs in TK's repository, never in `tk/`. When TK has
+changed, one command copies its files in again, writes new checksums and
+puts TK's commit on the line above:
+
+```
+make tk-refresh TK=/path/to/dosdev-toolkit
+```
+
+It copies the files as they are in that folder. If the folder has changes
+that are not committed, the line above says so.
+
+TK began as DS 0.2.1's own `SCREEN.C`, `DOS.C`, `UI.C` and the shared
+parts of `MAIN.C` and `CONFIG.C`; TK 0.3 added what DS still had of its
+own (file attributes, free space, true names, each drive's current
+folder, the PATH, the progress line, menus made as they open, the text at
+an item's right). DS 0.3 removed those files. `docs/superpowers/records/ds-0.3-report.md`
+lists what went where.
+
+## DE
+
+`src/SYNTAX.C` is kept identical to DE's, the DOSDev Editor's, at commit
+`c328330` (DE 0.7). `test/shared.sh` compares it with DE's at that commit
+(`make test DE=/path/to/dosdev-editor`) and fails if it differs, unless
 the table below says `changed` for it and why.
-
-The other files are forks, taken from DE at `5f6fe6a` when DS began: DS
-changes them freely, and they do not follow DE's later versions.
 
 | File | Came from (DE's file) | Identical or changed | What changed and why |
 | --- | --- | --- | --- |
-| `src/SCREEN.C` | `src/SCREEN.C` at `c328330` (DE 0.7) | identical | DE 0.7 changed only a comment. |
-| `src/SYNTAX.C` | `src/SYNTAX.C` at `c328330` (DE 0.7) | identical | DE 0.7 made C++ a language of its own (`L_CPP`), with raw strings over lines; a `.H` is C++ when its first 4 KB show it (`lang_of_text`). DS needed nothing new for it but the declarations in `DS.H`. |
-| `src/DE.H` | (new) | new | One line, `#include "DS.H"`, so that DE's two files above compile unchanged. |
-| `src/DS.H` | `src/DE.H` | changed | Keeps DE's keys, mouse, platform, screen, colour and syntax declarations, word for word, for what DS uses. The editor's types and functions are left out. DS's own names, version, layout and UI are added. For DE 0.7's `SYNTAX.C` (DS 0.2.1) it gained what that file's first comment asks of its host and DS lacked: `L_CPP` before `L_COUNT`, and the prototypes of `lang_of_text`, `lang_family` and `ext_is`, as DE.H has them. |
-| `src/DOS.C` | `src/DOS.C` | changed | Fork. Key repeat, file times, full paths and `plat_shift` (is Shift held down) are taken out until DS needs them. The rest (screen, keys, mouse, colours, Ctrl+C and Ctrl+Break) is DE's. Running a program is DE's `plat_exec` (without its log) in DS's form, `plat_run`: one step leaves DS's screen (DOS's screen, colours and critical-error handler back) and one comes back (DS's text mode if the program changed it, the screen's size read again); the pause after is optional. Also new: `plat_chdir` (the drive and folder) and `plat_which` (a program on the PATH). The mouse also reports the wheel, through CuteMouse's wheel extension (function 11h, then the steps in BH from function 3), and a press goes through `mouse_press` (MAIN.C), which tells a double press. `plat_run` can write `Type EXIT to come back to DS.` before a DOS prompt (`PR_SHELL`). New: reading a folder (`plat_dir`, with DJGPP's `findfirst`), the drives, the current folder of each drive, and a critical-error handler (interrupt 24h) that fails a call to a drive that isn't ready instead of asking "Abort, Retry, Fail". Character shapes (`plat_shapes`, `plat_shapes_done`): the originals are read from the VGA's font plane 2, the new ones given with INT 10h AX=1100h. DS keeps the VGA's 9-dot cells; its icons' left halves are codes C0h-DFh, whose ninth column repeats the eighth, so the halves join (`ICONS.C` says which codes and why); nothing in `DOS.C` changes for that. 50 lines (`plat_lines`): mode 3 again, then the 8x8 font (AX=1112h); the mouse's range is set to the screen after each mouse reset, so y / 8 is still the row. The shapes, the lines and the colours DOS had go back before a program runs and when DS ends; DS's lines come back after the program. |
-| `src/UI.C` | `src/DIALOG.C`, `src/HELP.C` | changed | Fork. The message box is DE's (DE's `msg_box`, called `box_run` here; `frame`, `button` and `wrap` keep their names), drawing DS beneath. The menus (`menu_run`, `menu_at`, `menu_for_key`, `build`) are DE's with DS's own tables; the Go menu adds the drives as it opens. New: F10 lights the bar alone (`bar_run`) before a menu opens, so the keys F10, arrows and Enter reach every item. The input box (`ui_input`) is DE's `input_box`, answering 0 or -1 as DS's other dialogs do. The manual viewer (`ui_manual`) is DE's `help_manual`, with DS's first line as the contents' title, a topic to open at, and the wheel. The status row and key row are new; DE draws them in `EDITOR.C`. `ui_list` (the drive list) and `ui_ask` (a question with buttons) are new. The button row's width now counts the 2 columns between buttons, so a row of several buttons stays inside its box, centred. The lit button has a marker at each end and the other buttons are in the list's colours, as DE's two greens were hard to tell apart. The manual's window ends above the status row. Text that can hold a name is drawn with `text_safe` (`ICONS.C`). |
-| `src/MAIN.C` | `src/MAIN.C`, `src/BUFFER.C`, `src/EDITOR.C` | changed | New main loop. `xrealloc`, `xstrdup` and `eq_nocase` are DE's (from `BUFFER.C`); out of memory puts the screen back and ends. `base_name` is DE's (from `EDITOR.C`); `SYNTAX.C` needs it. `do_command` and its table of keys follow DE's `ed_command` and `shortcuts` (`EDITOR.C`), with DS's commands. |
-| `DS.TXT`, `src/MANUAL.H` | `DE.TXT`, `src/MANUAL.H` | changed | DS's own manual. `MANUAL.H` is made from it by DE's Makefile rule, unchanged but for the name, and kept in the repository for `BUILD.BAT`. |
-| `test/HOSTPLAT.C` | `test/HOSTPLAT.C` | changed | Fork: only the platform calls DS has; it also counts `plat_init` and `plat_done`. Its folders and drives are folders under `fs_test_root`, and a script can hold two keys of its own (keep the screen, move the clock on). It opens files for `FS.C` (`t_fopen`, the host's file for a DS path) and counts the files opened and read. A press in a script goes through `mouse_press`, as on DOS, and a wheel event carries its direction. It runs nothing: `plat_run` keeps each command, its flags and the folder `plat_chdir` last went to, for the tests to read, and can call a test's function while it "runs"; `plat_which` looks along a PATH of DS paths the tests set. It stands in for character shapes and lines too: it says whether the display takes shapes, counts the calls, and keeps what was given; it can report what was put back through a pipe, for a crash test in a child process. |
-| `test/DSTEST.C` | `test/DETEST.C` | changed | The harness is DE's idea, rewritten: keys come from a script string, and the screen is read by row and by search. |
-| `test/run.sh` | `test/run.sh` | changed | DS's files and names. The tests are built with `DS_TEST_CRASH`, so the crash key's test runs. |
-| `test/stubs/` | `test/stubs/` | changed | Stand-ins for DJGPP's headers, for type-checking `DOS.C`. DE's files, with `dpmi.h` extended (real-mode addresses, DOS memory, interrupt vectors, the interrupt state) and `dir.h`, `crt0.h` and `sys/movedata.h` added for DS's folder calls; `pc.h` and `go32.h` gain the VGA's ports and the transfer buffer. |
-| `Makefile`, `BUILD.BAT`, `project.ini` | the same names | changed | DS's files and names. `make test DE=...` also runs `test/shared.sh`. The Makefile makes `src/MANUAL.H` from `DS.TXT` with DE's rule, for `make test` as well as the build. Its `package` target makes `DS.ZIP` as DE's makes `DE.ZIP` (the FreeDOS layout, strip allowed to fail, 7zz, zip or python3), with `LICENSE` in `DOC\DS` and the tests in the source. It also makes `ds-VERSION.ddev` (`ds-0.2.ddev`), which DE's Makefile doesn't: DOSDev builds DE's module itself. |
+| `src/SYNTAX.C` | `src/SYNTAX.C` at `c328330` (DE 0.7) | identical | DE 0.7 made C++ a language of its own (`L_CPP`), with raw strings over lines; a `.H` is C++ when its first 4 KB show it (`lang_of_text`). |
+| `src/DE.H` | (new) | new | One line, `#include "DS.H"`, so that `SYNTAX.C` compiles unchanged. |
+| `src/DS.H` | `src/DE.H` | changed | DS's own declarations, on TK's. For `SYNTAX.C` it keeps what that file's first comment asks of its host: DE's colour role names (`A_TEXT` and the rest, as TK's `TK_A_` roles), `xrealloc` and `base_name` (TK's `tk_alloc` and `tk_base_name`), the `L_` languages and the prototypes DE.H has for them. |
+| `DS.TXT`, `src/MANUAL.H` | `DE.TXT`, `src/MANUAL.H` | changed | DS's own manual. `MANUAL.H` is made from it by DE's Makefile rule, unchanged but for the name, and kept in the repository for `BUILD.BAT`. TK's manual viewer shows it. |
+| `test/DSTEST.C` | `test/DETEST.C` | changed | The harness is DE's idea, rewritten: keys come from a script string, and the screen is read by row and by search. Since DS 0.3 it runs on TK's stand-in (`tk/host/`). |
+| `Makefile`, `BUILD.BAT`, `project.ini` | the same names | changed | DS's files and names. The source files are listed in `FILES.RSP`, which `BUILD.BAT` gives GCC. The Makefile makes `src/MANUAL.H` from `DS.TXT` with DE's rule. Its `package` target makes `DS.ZIP` as DE's makes `DE.ZIP`, and `ds-VERSION.ddev`, which DE's Makefile doesn't. |
 | `DS.LSM` | `DE.LSM` | changed | DS's title, version, date, description and keywords, in DE's form. |
 | `LICENSE` | `LICENSE` | identical | The GNU General Public License, version 2. |
-| `.gitattributes` | `.gitattributes` | changed | `BUILD.BAT` is kept with CRLF line ends in the repository too, not only in a checkout. |
+| `.gitattributes` | `.gitattributes` | changed | `BUILD.BAT` and `FILES.RSP` are kept with CRLF line ends in the repository too, not only in a checkout. |
+
+Until DS 0.2.1, `SCREEN.C` was DE's too, and `DOS.C`, `UI.C`,
+`test/HOSTPLAT.C` and `test/stubs/` were forks of DE's files. They are
+gone: TK has them now.

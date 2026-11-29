@@ -1,11 +1,13 @@
-/* DS tests: scripted keys against DS's own code, on Linux, with the
- * stand-in platform in HOSTPLAT.C.
+/* DS tests: scripted keys against DS's own code, on Linux, with TK's
+ * stand-in platform (tk/host/TKHOST.C) in place of TKDOS.C.
  *   dstest [WORKDIR]
  *
  * The first part is the harness every test uses: keys() queues keys from a
  * script, start() runs DS on them, and row_text(), screen_has(),
- * screen_find() and attr_at() read the last screen DS showed. Then one
- * section of tests for each part of DS, each a function main() calls. */
+ * screen_find() and attr_at() read the last screen DS showed. They are
+ * DS 0.2's names, kept so the tests read as before, for TK's helpers
+ * (tk/host/TKTEST.H): t_keys, t_row, t_has ... Then one section of tests
+ * for each part of DS, each a function main() calls. */
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -18,134 +20,30 @@
 #include <unistd.h>
 #include <utime.h>
 #include "DS.H"
+#include "host/TKTEST.H"
 
-extern int t_keys[], t_nkeys, t_kpos, t_extra, t_rows, t_cols, t_batch;
-extern unsigned short t_screen[], t_snap[];
-extern int t_crow, t_ccol, t_cursor, t_shows, t_snapped;
-extern int t_init_fail, t_inits, t_dones, t_shapes_ok;
-extern int t_pal_calls, t_pal_set, t_pal_restores;
-extern unsigned char t_pal[48];
-extern long t_ms;
-extern char fs_test_root[DS_PATH], t_dir_fail[DS_PATH];
-extern int t_dir_reads;
-extern int t_file_opens, t_file_reads;
-extern long t_file_bytes;
-typedef struct { char cmd[256], dir[DS_PATH]; int flags, shapes_live; } TRun;
-extern TRun t_runs[16];
-extern int t_nruns, t_run_status, t_chdirs;
-extern char t_chdir_last[DS_PATH], t_path[1024];
-extern void (*t_run_hook)(const char *cmd);
 extern int (*t_command_hook)(int cmd);     /* MAIN.C, in the tests: sees each command first */
 extern const char *t_key_row(int i);       /* MAIN.C, in the tests: the key row's item i, or NULL */
+extern const TK_App *t_ds_app(void);       /* MAIN.C, in the tests: DS's menus, key row and drawing */
+extern int t_icons_shown;                  /* MAIN.C, in the tests: the last screen drawn had the icons
+                                            * (TK lets the shapes go when DS ends; DS 0.2's icons_on stayed) */
 
-/* The manual as DS has it built in: the same file UI.C includes. */
+/* The manual as DS has it built in: the same file MAIN.C includes. */
 #include "MANUAL.H"
 
-/* The script's own keys, which DS never sees (HOSTPLAT.C). */
-#define T_SNAP 0x10000
-#define T_WAIT 0x10001
-
-static int passes, fails;
+#define passes t_passes
+#define fails t_fails
 static char dir[512];                  /* a folder the tests may write in */
-
-#define CHECK(cond, what) do { if (cond) passes++; else { fails++; printf("  FAIL  %s (line %d)\n", what, __LINE__); } } while (0)
 
 /* ---- the harness ---------------------------------------------------------------- */
 
-static void key(int k)
-{
-    if (t_nkeys >= 100000 - 4) {
-        fprintf(stderr, "test: too many keys in one script\n");
-        abort();
-    }
-    t_keys[t_nkeys++] = k;
-}
+static void keys(const char *script) { t_keys(script); }
+static void mouse_ev(int event, int row, int col) { t_mouse(event, row, col); }
+static void wait_ms(int ms) { t_wait(ms); }
+static void wheel_ev(int row, int col, int dir) { t_wheel(row, col, dir); }
 
-/* Keys by name, as written in a script: <Enter>, <F1>, <Alt-X>,
- * <Ctrl-Shift-F> ... */
-static const struct { const char *name; int key; } key_names[] = {
-    { "Enter", DK_ENTER }, { "Esc", DK_ESC }, { "Tab", DK_TAB }, { "Bksp", DK_BACKSPACE },
-    { "Space", ' ' }, { "Up", DK_UP }, { "Down", DK_DOWN }, { "Left", DK_LEFT }, { "Right", DK_RIGHT },
-    { "Home", DK_HOME }, { "End", DK_END }, { "PgUp", DK_PGUP }, { "PgDn", DK_PGDN },
-    { "Ins", DK_INS }, { "Del", DK_DEL }, { "F1", DK_F1 }, { "F2", DK_F2 }, { "F3", DK_F3 },
-    { "F4", DK_F4 }, { "F5", DK_F5 }, { "F6", DK_F6 }, { "F7", DK_F7 }, { "F8", DK_F8 },
-    { "F9", DK_F9 }, { "F10", DK_F10 }, { "F11", DK_F11 }, { "F12", DK_F12 },
-    { "Snap", T_SNAP },                /* keep the screen showing now, for snap_has() */
-};
-
-/* One <...> name: modifiers first (Shift-, Ctrl-, Alt-), then a key name
- * or one character. A letter with Ctrl or Alt is a capital, as DOS.C
- * gives it. */
-static int named_key(const char *s, int n)
-{
-    int mods = 0, i;
-    for (;;) {
-        if (n > 6 && !strncmp(s, "Shift-", 6)) { mods |= KM_SHIFT; s += 6; n -= 6; }
-        else if (n > 5 && !strncmp(s, "Ctrl-", 5)) { mods |= KM_CTRL; s += 5; n -= 5; }
-        else if (n > 4 && !strncmp(s, "Alt-", 4)) { mods |= KM_ALT; s += 4; n -= 4; }
-        else break;
-    }
-    for (i = 0; i < (int)(sizeof key_names / sizeof key_names[0]); i++)
-        if ((int)strlen(key_names[i].name) == n && !strncmp(s, key_names[i].name, n))
-            return mods | key_names[i].key;
-    if (n == 1) {
-        int c = (unsigned char)s[0];
-        if (mods & (KM_CTRL | KM_ALT) && c >= 'a' && c <= 'z')
-            c -= 32;
-        return mods | c;
-    }
-    fprintf(stderr, "test: no key is called <%.*s>\n", n, s);
-    abort();
-}
-
-/* Queue keys: characters are typed as they are, "\n" is Enter, <Name> is
- * a key by name and "<<" is the character '<'. */
-static void keys(const char *script)
-{
-    const char *s = script;
-    while (*s) {
-        if (s[0] == '<' && s[1] == '<') {
-            key('<');
-            s += 2;
-        } else if (*s == '<') {
-            const char *e = strchr(s, '>');
-            if (!e || e == s + 1) {
-                fprintf(stderr, "test: a key name in \"%s\" isn't closed\n", script);
-                abort();
-            }
-            key(named_key(s + 1, (int)(e - s - 1)));
-            s = e + 1;
-        } else {
-            key(*s == '\n' ? DK_ENTER : (unsigned char)*s);
-            s++;
-        }
-    }
-}
-
-/* A mouse event, as the platform gives it. */
-static void mouse_ev(int event, int row, int col)
-{
-    key(DK_MOUSE);
-    key(event);
-    key(row);
-    key(col);
-}
-
-/* Move the clock on by ms milliseconds before the next key. */
-static void wait_ms(int ms)
-{
-    key(T_WAIT);
-    key(ms);
-}
-
-/* A step of the mouse wheel: dir -1 up, +1 down. */
-static void wheel_ev(int row, int col, int dir)
-{
-    mouse_ev(M_WHEEL, row, col);
-    key(dir);
-}
-
-/* Forget what the last script left: keys, counts, the screen. */
+/* Forget what the last script left: keys, counts, the screen. (Not
+ * t_reset: the clock and the screen's size go on as the tests set them.) */
 static void reset(void)
 {
     t_nkeys = t_kpos = t_extra = t_snapped = 0;
@@ -155,7 +53,26 @@ static void reset(void)
     t_shapes_ok = 0;                   /* Task 7's tests say when the display takes shapes */
     t_dir_fail[0] = 0;
     memset(t_screen, 0, 132 * 60 * sizeof t_screen[0]);
+    t_cols = 80;                       /* DOS's 80 columns, unless a test says otherwise */
 }
+
+/* DS 0.2 kept its cells after it ended; TK lets them go. Tests that go on
+ * calling DS's code after it ended get cells again, holding the last
+ * screen shown, without counting as taking the screen. */
+static void keep_cells(void)
+{
+    if (!tk_cells) {
+        tk_cells = tk_alloc(NULL, (size_t)tk_rows * tk_cols * sizeof *tk_cells);
+        memcpy(tk_cells, t_screen, (size_t)tk_rows * tk_cols * sizeof *tk_cells);
+    }
+}
+
+/* View > Screen size: DS 0.2's View > 50 lines was one item; DS 0.3's
+ * picks from TK's list: DOSDev's or DOS's first, then the display's sizes
+ * (on TK's stand-in: 80x25, 80x43, 80x50, 80x60, 132x25, 132x43, 132x50,
+ * 132x60). */
+#define TO50 "<Alt-V>s<Home><Down><Down><Down>\n"
+#define TO25 "<Alt-V>s<Home><Down>\n"
 
 /* Run DS from its start on the keys queued (the script should end with
  * <Alt-X>); returns its exit status. */
@@ -167,61 +84,51 @@ static int start(const char *script)
     keys(script);
     st = ds_main(1, argv);
     t_nkeys = t_kpos = t_extra = 0;
+    keep_cells();
     return st;
 }
 
-/* A row of the last screen shown, as text. */
-static char *row_text(int r)
+/* TK's screen with DS's menus, key row and drawing, but no folder read
+ * (DS 0.2: scr_init and theme_set alone), for the tests of the dialogs
+ * and rows on their own. */
+static void ui_open(void)
 {
-    static char s[200];
-    int i;
-    for (i = 0; i < t_cols; i++)
-        s[i] = (char)(t_screen[r * t_cols + i] & 0xFF);
-    s[t_cols] = 0;
-    return s;
+    tk_done();
+    tk_init(t_ds_app());
 }
 
-static int screen_has(int r, const char *s)
-{
-    return r >= 0 && r < t_rows && strstr(row_text(r), s) != NULL;
-}
 
-/* The first row holding s, or -1. */
-static int screen_find(const char *s)
+/* The key row from a spec such as "F1 Help|Enter Open|Alt-X Exit", drawn
+ * by TK as DS 0.2's ui_keys drew it. */
+static void ui_keys(const char *spec)
 {
-    int r;
-    for (r = 0; r < t_rows; r++)
-        if (screen_has(r, s))
-            return r;
-    return -1;
-}
-
-/* Where s starts on a row, or -1. */
-static int col_of(int r, const char *s)
-{
-    char *t = row_text(r), *p = strstr(t, s);
-    return p ? (int)(p - t) : -1;
-}
-
-static int char_at(int r, int c) { return t_screen[r * t_cols + c] & 0xFF; }
-static int attr_at(int r, int c) { return t_screen[r * t_cols + c] >> 8; }
-
-/* The same on the screen that was showing when the keys ran out. */
-static int snap_has(const char *s)
-{
-    char t[200];
-    int r, i;
-    if (!t_snapped)
-        return 0;
-    for (r = 0; r < t_rows; r++) {
-        for (i = 0; i < t_cols; i++)
-            t[i] = (char)(t_snap[r * t_cols + i] & 0xFF);
-        t[t_cols] = 0;
-        if (strstr(t, s))
-            return 1;
+    static TK_KeyItem items[16];
+    static char texts[16][32];
+    static TK_App rows_app;
+    int n = 0;
+    const char *s = spec;
+    while (*s && n < 15) {
+        const char *end = strchr(s, '|');
+        int len = end ? (int)(end - s) : (int)strlen(s);
+        snprintf(texts[n], sizeof texts[n], "%.*s", len, s);
+        items[n].text = texts[n];
+        items[n].key = 0;
+        items[n].shown = NULL;
+        n++;
+        s += end ? len + 1 : len;
     }
-    return 0;
+    items[n].text = NULL;
+    rows_app.keys = items;
+    tk_done();
+    tk_init(&rows_app);
+    tk_paint();
 }
+static int screen_has(int r, const char *s) { return t_has(r, s); }
+static int screen_find(const char *s) { return t_find(s); }
+static int col_of(int r, const char *s) { return t_col(r, s); }
+static int char_at(int r, int c) { return t_char(r, c); }
+static int attr_at(int r, int c) { return t_attr(r, c); }
+static int snap_has(const char *s) { return t_snap_has(s); }
 
 /* ---- Task 1: starting, the frame, leaving -------------------------------------- */
 
@@ -251,25 +158,25 @@ static void test_start(void)
     st = start("<Alt-X>");
     CHECK(st == 0, "Alt+X ends DS with exit status 0");
     CHECK(t_inits == 1 && t_dones == 1, "the screen is taken once and given back once");
-    CHECK(SR == 25 && SC == 80, "DS uses the 80x25 screen it was given");
+    CHECK(tk_rows == 25 && tk_cols == 80, "DS uses the 80x25 screen it was given");
     CHECK(t_shows >= 1, "the frame is shown before the first key");
     CHECK(screen_has(0, " File  Edit  Go  View  Help"), "row 0 is the menu bar");
     CHECK(char_at(0, 1) == 0xF0, "the menu bar starts with the system mark");
     c = col_of(0, "File");
-    CHECK(c > 0 && attr_at(0, c) == attr[A_MENUHOT] && attr_at(0, c + 1) == attr[A_MENU],
+    CHECK(c > 0 && attr_at(0, c) == tk_attr[TK_A_MENUHOT] && attr_at(0, c + 1) == tk_attr[TK_A_MENU],
           "a menu's hot letter has its own colour");
     CHECK(screen_has(24, "F1 Help"), "the last row holds the keys, F1 Help first");
     c = col_of(24, "F1 Help");
-    CHECK(c >= 0 && attr_at(24, c) == attr[A_STATUSKEY] && attr_at(24, c + 3) == attr[A_STATUS],
+    CHECK(c >= 0 && attr_at(24, c) == tk_attr[TK_A_STATUSKEY] && attr_at(24, c + 3) == tk_attr[TK_A_STATUS],
           "a key is drawn in the key colour, what it does in the row's");
     CHECK(screen_has(24, "Alt+X Exit"), "the key row says how to leave");
-    CHECK(attr_at(23, 0) == attr[A_STATUS], "the row above it is the status row");
+    CHECK(attr_at(23, 0) == tk_attr[TK_A_STATUS], "the row above it is the status row");
     blank = 1;
     for (r = 1; r < 23; r++)
         for (c = 0; c < 80; c++)
-            if (attr_at(r, c) == attr[A_MENU] || attr_at(r, c) == attr[A_STATUS])
+            if (attr_at(r, c) == tk_attr[TK_A_MENU] || attr_at(r, c) == tk_attr[TK_A_STATUS])
                 blank = 0;
-    CHECK(blank && char_at(1, 0) == CH_TL && char_at(22, 79) == CH_BR,
+    CHECK(blank && char_at(1, 0) == TK_CH_TL && char_at(22, 79) == TK_CH_BR,
           "between them is the desktop, with the columns in the theme's colours");
 
     reset();
@@ -326,38 +233,36 @@ static void test_ui_rows(void)
     int c;
     puts("The status row and the key row");
     reset();
-    scr_init();
-    theme_set(0);
-    ui_status("MAIN.C", "3 folders, 12 files");
     ui_keys("F1 Help|Enter Open|Alt-X Exit");
-    show(0, 0, 0);
+    tk_status("MAIN.C", "3 folders, 12 files");
+    tk_show(0, 0, 0);
     CHECK(col_of(23, "MAIN.C") == 1, "the status row's left text starts at column 1");
     c = col_of(23, "3 folders, 12 files");
     CHECK(c >= 0 && c + (int)strlen("3 folders, 12 files") == 79, "...its right text ends one column from the edge");
     CHECK(screen_has(24, "F1 Help") && screen_has(24, "Enter Open") && screen_has(24, "Alt-X Exit"),
           "each key in the spec is on the key row");
     c = col_of(24, "Enter Open");
-    CHECK(c > 0 && attr_at(24, c) == attr[A_STATUSKEY] && attr_at(24, c + 4) == attr[A_STATUSKEY]
-          && attr_at(24, c + 6) == attr[A_STATUS], "...the key in the key colour, up to the space");
+    CHECK(c > 0 && attr_at(24, c) == tk_attr[TK_A_STATUSKEY] && attr_at(24, c + 4) == tk_attr[TK_A_STATUSKEY]
+          && attr_at(24, c + 6) == tk_attr[TK_A_STATUS], "...the key in the key colour, up to the space");
 
     ui_keys("F1 Help|F2 Drives|F3 View|F4 Edit|F5 Copy|F6 Rename|F7 New folder|F8 Delete|F9 Build|F10 Menu|Alt-X Exit");
-    show(0, 0, 0);
+    tk_show(0, 0, 0);
     CHECK(char_at(24, 79) == ' ' && !screen_has(24, "Alt-X") && screen_has(24, "F1 Help"),
           "keys that don't fit are left out whole, not cut");
-    ui_status("a left text far too long to fit beside the right text on one row of eighty columns", "right side");
-    show(0, 0, 0);
+    tk_status("a left text far too long to fit beside the right text on one row of eighty columns", "right side");
+    tk_show(0, 0, 0);
     CHECK(screen_has(23, "right side") && char_at(23, 79) == ' ', "a long left text never covers the right one");
     {
         char wide[100];
         memset(wide, 'R', 90);
         wide[78] = 0;
-        ui_status("LEFT", wide);
-        show(0, 0, 0);
+        tk_status("LEFT", wide);
+        tk_show(0, 0, 0);
         CHECK(!screen_has(23, "LEFT") && col_of(23, wide) == 1, "a right text of 78 characters: the left one gives way");
         wide[78] = 'R';
         wide[90] = 0;
-        ui_status("LEFT", wide);
-        show(0, 0, 0);
+        tk_status("LEFT", wide);
+        tk_show(0, 0, 0);
         CHECK(!screen_has(23, "LEFT") && char_at(23, 1) == 'R' && char_at(23, 78) == 'R' && char_at(23, 79) == ' ',
               "...and one longer than the row is cut, from column 1");
     }
@@ -368,10 +273,9 @@ static void test_message(void)
     int r, n;
     puts("The message box");
     reset();
-    scr_init();
-    theme_set(0);
+    ui_open();
     keys("<Enter>");
-    n = ui_message("About", "DOSDev Shell 0.1");
+    n = tk_message("About", "DOSDev Shell 0.1");
     CHECK(n == 0, "Enter closes the message, answering 0");
     r = screen_find("DOSDev Shell 0.1");
     CHECK(r > 0 && r < 23, "the text is in the middle of the screen");
@@ -381,16 +285,16 @@ static void test_message(void)
 
     reset();
     keys("<Esc>");
-    CHECK(ui_message("Note", "Esc") == -1, "Esc closes it, answering -1");
+    CHECK(tk_message("Note", "Esc") == -1, "Esc closes it, answering -1");
     reset();
-    mouse_ev(M_PRESS, 1, 1);
+    mouse_ev(TK_PRESS, 1, 1);
     keys("x<Enter>");
-    CHECK(ui_message("Note", "Other keys and presses outside do nothing") == 0 && t_kpos == t_nkeys,
+    CHECK(tk_message("Note", "Other keys and presses outside do nothing") == 0 && t_kpos == t_nkeys,
           "other keys and presses outside it leave it open");
 
     reset();
     keys("");
-    ui_message("Long", "This message is long enough that it has to be wrapped onto more than one line of the box, at the spaces between its words.");
+    tk_message("Long", "This message is long enough that it has to be wrapped onto more than one line of the box, at the spaces between its words.");
     CHECK(t_snapped && snap_has("This message is long enough") && snap_has("between its words."),
           "a long text is shown whole, while the box waits for a key");
     r = screen_find("This message is long enough");
@@ -546,7 +450,7 @@ static void make_tree(void)
     make_text("D/WIRE/project.ini",
               "# A DOSDev project\n[project]\nname = Wireframe demo\ntemplate = c-djgpp\n"
               "  build_on=dos\noutput = build/WIRE.EXE\n\n[other]\nname = not this one\n", 0, 0);
-    snprintf(fs_test_root, sizeof fs_test_root, "%s", root);
+    snprintf(t_root, sizeof t_root, "%s", root);
 }
 
 /* Start DS in a folder of the tree (DS starts in the current folder). */
@@ -583,7 +487,7 @@ static int sel_row(void)
 {
     int r;
     for (r = 2; r < 22; r++)
-        if (attr_at(r, MID_NAME) == attr[A_LISTSEL])
+        if (attr_at(r, MID_NAME) == tk_attr[TK_A_LISTSEL])
             return r;
     for (r = 2; r < 22; r++)           /* the preview has the focus: the marker alone */
         if (char_at(r, 17) == 0x10)
@@ -596,7 +500,7 @@ static int bar_lit(void)
 {
     int r;
     for (r = 2; r < 22; r++)
-        if (attr_at(r, MID_NAME) == attr[A_LISTSEL])
+        if (attr_at(r, MID_NAME) == tk_attr[TK_A_LISTSEL])
             return 1;
     return 0;
 }
@@ -623,8 +527,8 @@ static void test_fs(void)
         "A_VERY_LONG_FOLDER_NAME", "EMPTY", "LIBS", "LOCKED", "DATA.BIN", "GFX.C", "lower.c", "MAIN.C",
         "My notes.txt", "OLD.TXT", "README.TXT",
     };
-    Entry *e = NULL;
-    char s[DS_PATH], letters[27];
+    TK_Entry *e = NULL;
+    char s[TK_PATH], letters[27];
     int n = -1, i, ok, st;
     puts("The file system layer");
     reset();
@@ -655,7 +559,7 @@ static void test_fs(void)
     for (i = 0; ok && i < 11; i++) {
         if (!strcmp(e[i].name, "MAIN.C") && (e[i].size != 9214 || e[i].attr != 0 || e[i].mtime != t_today))
             ok = 0;
-        if (!strcmp(e[i].name, "LIBS") && e[i].attr != FA_DIR)
+        if (!strcmp(e[i].name, "LIBS") && e[i].attr != TK_FA_DIR)
             ok = 0;
         if (!strcmp(e[i].name, "OLD.TXT") && e[i].mtime != t_lastyear)
             ok = 0;
@@ -663,13 +567,13 @@ static void test_fs(void)
     CHECK(ok, "...with each entry's size, time and attributes");
     free(e);
     st = fs_read("D:\\PROJ", &e, &n, 1);
-    CHECK(st == 0 && n == 12 && !strcmp(e[4].name, ".hidden") && e[4].attr == FA_HIDDEN,
+    CHECK(st == 0 && n == 12 && !strcmp(e[4].name, ".hidden") && e[4].attr == TK_FA_HIDDEN,
           "hidden entries (a name starting with a dot) only when asked for");
     free(e);
-    e = (Entry *)1;
+    e = (TK_Entry *)1;
     st = fs_read("D:\\NOPE", &e, &n, 0);
     CHECK(st == -1 && e == NULL && n == 0, "a folder that isn't there: -1, and no entries");
-    e = (Entry *)1;
+    e = (TK_Entry *)1;
     st = fs_read("D:\\PROJ\\LOCKED", &e, &n, 0);
     CHECK(st == -1 && e == NULL && n == 0, "...nor one that can't be read");
     st = fs_read("E:\\", &e, &n, 0);
@@ -691,20 +595,20 @@ static void test_columns(void)
     start_in("D/PROJ", "<Alt-X>");
     CHECK(screen_has(1, " D:\\PROJ ") && col_of(1, " D:\\PROJ ") == 17, "DS starts in the current folder: its path is the middle title");
     /* the middle column has the focus at first: its frame is double */
-    CHECK(char_at(1, 0) == CH_TL && char_at(1, 15) == CH_TR && char_at(1, 16) == CH_TLL && char_at(1, 46) == CH_TRR
-          && char_at(1, 47) == CH_TL && char_at(1, 79) == CH_TR && char_at(22, 46) == CH_BRR,
+    CHECK(char_at(1, 0) == TK_CH_TL && char_at(1, 15) == TK_CH_TR && char_at(1, 16) == TK_CH_TLL && char_at(1, 46) == TK_CH_TRR
+          && char_at(1, 47) == TK_CH_TL && char_at(1, 79) == TK_CH_TR && char_at(22, 46) == TK_CH_BRR,
           "on 80 columns the columns are 16, 31 and 33 wide, down to the status row");
     CHECK(col_of(1, " D:\\ ") == 1, "the left column's title is the folder above");
     r = -1;
     for (c = 2; c < 22; c++)
         if (!strcmp(cells(c, LEFT_NAME, 11), "PROJ"))
             r = c;
-    CHECK(r > 0 && char_at(r, 1) == 0x10 && attr_at(r, LEFT_NAME) == attr[A_SELECT],
+    CHECK(r > 0 && char_at(r, 1) == 0x10 && attr_at(r, LEFT_NAME) == tk_attr[TK_A_SELECT],
           "...it lists that folder, marking the folder you are in");
     CHECK(r > 0 && !strcmp(cells(r - 1, LEFT_NAME, 11), "BIG"), "...in its sorted place");
     CHECK(sel_row() == 2 && !strcmp(sel_name(), "A_VERY_LONG_"), "the first entry is selected; a long name is cut to the column");
     CHECK(col_of(1, " A_VERY_LONG_FOLDER_NAME ") == 48, "the right column's title is the selected name");
-    CHECK(char_at(2, 17) == 0x10 && attr_at(2, 45) == attr[A_LISTSEL], "the highlight bar spans the row, with a marker");
+    CHECK(char_at(2, 17) == 0x10 && attr_at(2, 45) == tk_attr[TK_A_LISTSEL], "the highlight bar spans the row, with a marker");
     for (r = 2, c = 0; r < 13; r++)
         if (cells(r, MID_NAME, 12)[0])
             c++;
@@ -735,7 +639,7 @@ static void test_columns(void)
     reset();
     start_in("D/PROJ", "<End><Alt-X>");
     CHECK(!strcmp(sel_name(), "README.TXT") && col_of(23, "Text \xFA 24,576 bytes \xFA Enter opens it in DE") == 1,
-          "for a file the status row gives its kind, its size in bytes with commas, and what Enter does");
+          "for a file the status row gives its kind, its size in bytes with tk_commas, and what Enter does");
     reset();
     start_in("D/PROJ", "<End><Up><Up><Up><Up><Up><Up><Alt-X>");
     CHECK(!strcmp(sel_name(), "DATA.BIN") && col_of(23, "File \xFA 3,145,728 bytes ") == 1 && !screen_has(23, "Enter"),
@@ -779,9 +683,9 @@ static void test_moving(void)
 
     reset();
     start_in("D/PROJ/A_VERY_LONG_FOLDER_NAME/ANOTHER_LONG_NAME", "<Alt-X>");
-    CHECK(!strcmp(cells(1, 17, 29), " ...R_NAME\\ANOTHER_LONG_NAME") && char_at(1, 45) == ' ' && char_at(1, 46) == CH_TRR,
+    CHECK(!strcmp(cells(1, 17, 29), " ...R_NAME\\ANOTHER_LONG_NAME") && char_at(1, 45) == ' ' && char_at(1, 46) == TK_CH_TRR,
           "a title longer than its frame is cut from the left, starting with ...");
-    CHECK(!strcmp(cells(1, 1, 13), " ...LDER_NAME") && char_at(1, 14) == ' ' && char_at(1, 15) == CH_TR,
+    CHECK(!strcmp(cells(1, 1, 13), " ...LDER_NAME") && char_at(1, 14) == ' ' && char_at(1, 15) == TK_CH_TR,
           "...in the left column too");
 
     reset();
@@ -990,10 +894,10 @@ static void test_kinds(void)
         { "D:\\PROJ", "C", 0, K_OTHER, "File", "" },
         { "D:\\PROJ", "a. c", 0, K_OTHER, "File", "" },     /* an extension with a space is none of DS's */
         { "D:\\PROJ", "x.C H", 0, K_OTHER, "File", "" },
-        { "D:\\PROJ", "LIBS", FA_DIR, K_FOLDER, "Folder", "Enter goes in" },
-        { "D:\\PROJ", "src.c", FA_DIR, K_FOLDER, "Folder", "Enter goes in" },
-        { "D:\\", "WIRE", FA_DIR, K_PROJECT, "DOSDev project", "Enter goes in" },
-        { "", "C:", FA_DIR, K_DRIVE, "Drive", "Enter goes in" },
+        { "D:\\PROJ", "LIBS", TK_FA_DIR, K_FOLDER, "Folder", "Enter goes in" },
+        { "D:\\PROJ", "src.c", TK_FA_DIR, K_FOLDER, "Folder", "Enter goes in" },
+        { "D:\\", "WIRE", TK_FA_DIR, K_PROJECT, "DOSDev project", "Enter goes in" },
+        { "", "C:", TK_FA_DIR, K_DRIVE, "Drive", "Enter goes in" },
     };
     /* one for each kind: a kind added to KIND.C fails the check below until it is added here */
     static const int enter[] = { E_ENTER, E_ENTER, E_EDIT, E_EDIT, E_RUN, E_ASK, E_SHOW, E_ENTER };
@@ -1003,7 +907,7 @@ static void test_kinds(void)
     reset();
     CHECK(sizeof enter / sizeof enter[0] == K_COUNT, "the test knows what Enter does for every kind (K_COUNT of them)");
     for (i = 0; i < (int)(sizeof v / sizeof v[0]); i++) {
-        Entry e;
+        TK_Entry e;
         int k;
         memset(&e, 0, sizeof e);
         snprintf(e.name, sizeof e.name, "%s", v[i].name);
@@ -1045,14 +949,14 @@ static void test_preview_text(void)
     CHECK(col_of(1, " MAIN.C ") == 48, "the preview's title is the selected name");
     CHECK(!strcmp(pv_row(2), "/* MAIN.C: where it starts.") && col_of(2, "/* MAIN.C") == PV_COL,
           "a C file's preview starts with its first line");
-    CHECK(attr_at(2, PV_COL) == attr[A_COMMENT] && attr_at(2, PV_COL + 10) == attr[A_COMMENT],
+    CHECK(attr_at(2, PV_COL) == tk_attr[TK_A_COMMENT] && attr_at(2, PV_COL + 10) == tk_attr[TK_A_COMMENT],
           "...its comment in the comment colour");
     CHECK(!strcmp(pv_row(3), " * The second line of the com"), "...then the lines after it, cut to the column");
-    CHECK(attr_at(3, PV_COL + 3) == attr[A_COMMENT], "...a comment's next line is still a comment");
-    CHECK(!strcmp(pv_row(5), "int main(void)") && attr_at(5, PV_COL) == attr[A_TYPE] && attr_at(5, PV_COL + 4) == attr[A_TEXT],
+    CHECK(attr_at(3, PV_COL + 3) == tk_attr[TK_A_COMMENT], "...a comment's next line is still a comment");
+    CHECK(!strcmp(pv_row(5), "int main(void)") && attr_at(5, PV_COL) == tk_attr[TK_A_TYPE] && attr_at(5, PV_COL + 4) == tk_attr[TK_A_TEXT],
           "...and after the comment ends, a type in the type colour");
-    CHECK(!strcmp(pv_row(7), "    return 0;") && attr_at(7, PV_COL + 4) == attr[A_KEYWORD], "...a tab is 4 spaces");
-    CHECK(char_at(3, 78) == ' ' && attr_at(3, 79) == attr[A_SCROLL],
+    CHECK(!strcmp(pv_row(7), "    return 0;") && attr_at(7, PV_COL + 4) == tk_attr[TK_A_KEYWORD], "...a tab is 4 spaces");
+    CHECK(char_at(3, 78) == ' ' && attr_at(3, 79) == tk_attr[TK_A_SCROLL],
           "...and a long line stops before the column's edge (here its scroll bar: MAIN.C is longer than the column)");
 
     reset();
@@ -1060,9 +964,9 @@ static void test_preview_text(void)
     CHECK(!strcmp(sel_name(), "TAB.TXT") && !strcmp(pv_row(2), "    indented") && !strcmp(pv_row(3), "not"),
           "a tab at the start of a line expands to 4 spaces");
     for (c = PV_COL, r = 1; c < PV_COL + 4; c++)
-        if (char_at(2, c) != ' ' || attr_at(2, c) != attr[A_TEXT])
+        if (char_at(2, c) != ' ' || attr_at(2, c) != tk_attr[TK_A_TEXT])
             r = 0;
-    CHECK(r && attr_at(2, PV_COL + 4) == attr[A_TEXT], "...drawn as blanks; plain text keeps the text colour");
+    CHECK(r && attr_at(2, PV_COL + 4) == tk_attr[TK_A_TEXT], "...drawn as blanks; plain text keeps the text colour");
     reset();
     start_in("D/TEXTS", "rea<Esc><Alt-X>");
     CHECK(!strcmp(sel_name(), "README") && !strcmp(pv_row(2), "Read this first.") && !strcmp(pv_row(3), ""),
@@ -1151,11 +1055,11 @@ static void test_preview_facts(void)
     CHECK(!strcmp(sel_name(), "RO.DAT") && !strcmp(pv_row(5), "read-only"), "attributes in words: read-only");
     {
         char w[64];
-        attr_words(FA_RDONLY | FA_HIDDEN | FA_SYSTEM, "a system file", w, sizeof w);
+        attr_words(TK_FA_RDONLY | TK_FA_HIDDEN | TK_FA_SYSTEM, "a system file", w, sizeof w);
         CHECK(!strcmp(w, "read-only, hidden and a system file"), "...all three: \"read-only, hidden and a system file\"");
-        attr_words(FA_HIDDEN | FA_SYSTEM | FA_DIR, "system", w, sizeof w);
-        CHECK(!strcmp(w, "hidden and system"), "...two: \"hidden and system\"; FA_DIR isn't one of them");
-        attr_words(FA_DIR, "system", w, sizeof w);
+        attr_words(TK_FA_HIDDEN | TK_FA_SYSTEM | TK_FA_DIR, "system", w, sizeof w);
+        CHECK(!strcmp(w, "hidden and system"), "...two: \"hidden and system\"; TK_FA_DIR isn't one of them");
+        attr_words(TK_FA_DIR, "system", w, sizeof w);
         CHECK(!w[0], "...none: empty");
     }
     reset();
@@ -1193,7 +1097,7 @@ static void test_preview_folders(void)
         utime(at("D/PROJ/EMPTY"), &u);
         panel_reread();
         ds_paint();
-        show(0, 0, 0);
+        tk_show(0, 0, 0);
         CHECK(!strcmp(sel_name(), "EMPTY") && !strcmp(pv_row(2), "  NEW.TXT"),
               "...a file added in it, the folder's date the same: read again, the preview shows it");
         unlink(at("D/PROJ/EMPTY/NEW.TXT"));
@@ -1210,7 +1114,7 @@ static void test_preview_folders(void)
           && !strcmp(pv_row(21), "and 4,981 more"), "a folder longer than the column: as many as fit, then how many more");
     reset();
     start_in("D", "<End><Alt-X>");
-    CHECK(!strcmp(pv_row(2), "DOSDev project") && attr_at(2, PV_COL) == attr[A_KEYWORD], "a project's preview says it is one");
+    CHECK(!strcmp(pv_row(2), "DOSDev project") && attr_at(2, PV_COL) == tk_attr[TK_A_KEYWORD], "a project's preview says it is one");
     CHECK(!strcmp(pv_row(3), "Name      Wireframe demo") && !strcmp(pv_row(4), "Output    build/WIRE.EXE")
           && !strcmp(pv_row(5), "Template  c-djgpp"), "...then name, output and template from its project.ini");
     CHECK(pv_find("not this one") < 0, "...only from its [project] section");
@@ -1295,22 +1199,21 @@ static void test_ask(void)
     int r, a, b, n, i, left_edge, right_edge;
     puts("A question with buttons");
     reset();
-    scr_init();
-    theme_set(0);
+    ui_open();
     keys("e");
-    CHECK(ui_ask("Batch file", "Run it?", "~R~un|~E~dit|Cancel") == 1, "a button's hot letter chooses it");
+    CHECK(tk_ask("Batch file", "Run it?", "~R~un|~E~dit|Cancel", 0) == 1, "a button's hot letter chooses it");
     keys("<Right><Right>\n");
-    CHECK(ui_ask("Batch file", "Run it?", "~R~un|~E~dit|Cancel") == 2, "Right moves to the next button; Enter takes it");
+    CHECK(tk_ask("Batch file", "Run it?", "~R~un|~E~dit|Cancel", 0) == 2, "Right moves to the next button; Enter takes it");
     keys("<Esc>");
-    CHECK(ui_ask("Batch file", "Run it?", "~R~un|~E~dit|Cancel") == -1, "Esc answers -1");
+    CHECK(tk_ask("Batch file", "Run it?", "~R~un|~E~dit|Cancel", 0) == -1, "Esc answers -1");
     keys("");
-    ui_ask("Wide", "Three wide buttons.", "~A~lpha button one|~B~ravo button two|~C~harlie button three");
+    tk_ask("Wide", "Three wide buttons.", "~A~lpha button one|~B~ravo button two|~C~harlie button three", 0);
     r = screen_find(" Alpha button one ");
     a = r > 0 ? col_of(r, " Alpha button one ") : -1;
     b = r > 0 ? col_of(r, " Charlie button three ") : -1;
     left_edge = right_edge = -1;
     for (i = 0, n = 0; r > 0 && i < 80; i++)
-        if (char_at(r, i) == CH_VV) {
+        if (char_at(r, i) == TK_CH_VV) {
             n++;
             if (left_edge < 0)
                 left_edge = i;
@@ -1400,15 +1303,17 @@ static void test_after_run(void)
     t_run_hook = hook_50_rows;
     t_lines_ok = 0;                    /* a display whose lines DS can't set */
     start_in("D/RUNS", "main.e\n<Alt-X>");
-    /* (row 47 is the middle column's bottom edge: double, as it has the focus) */
-    CHECK(SR == 50 && screen_has(49, "F1 Help") && screen_has(48, "folders,") && char_at(47, 16) == CH_BLL,
-          "a program that leaves 50 rows: DS reads the size again and draws on all of them");
+    /* DS 0.3: TK puts back the size it had before the program, whatever the
+     * program left (DS 0.2 drew on the program's 50 rows where it couldn't
+     * set lines); then DS draws on all of its rows. */
+    CHECK(tk_rows == 25 && screen_has(24, "F1 Help") && screen_has(23, "folders,") && char_at(22, 16) == TK_CH_BLL,
+          "a program that leaves 50 rows: TK puts back DS's size, and DS draws on all of its rows");
     t_lines_ok = 1;
     t_rows = 25;
     run_reset();
     t_run_hook = hook_50_rows;
     start_in("D/RUNS", "main.e\n<Alt-X>");
-    CHECK(SR == 25 && t_rows == 25 && screen_has(24, "F1 Help"),
+    CHECK(tk_rows == 25 && t_rows == 25 && screen_has(24, "F1 Help"),
           "...where DS can set them, it puts back its own 25 (as DS.INI says), not the program's 50");
     t_rows = 25;
 }
@@ -1442,6 +1347,14 @@ static void test_build(void)
 
 /* Read the screen kept by <Snap> (or when the keys ran out) as the last
  * one shown, so row_text() and the rest look at it. */
+/* TK gives DOS its own size back when DS ends (DS 0.2 left its own):
+ * the checks of the last screen DS drew read it at DS's size. */
+static void last_screen(void)
+{
+    t_rows = tk_rows;
+    t_cols = tk_cols;
+}
+
 static void use_snap(void)
 {
     memcpy(t_screen, t_snap, sizeof t_snap[0] * 132 * 60);
@@ -1477,7 +1390,7 @@ static void test_menus(void)
     puts("The menu bar and its menus");
     reset();
     start_in("D/PROJ", "<Alt-V><Snap><Esc><Alt-X>");
-    CHECK(snap_has(" 50 lines ") && snap_has(" Icons ") && snap_has(" Hidden files ") && snap_has(" Read the folder again "),
+    CHECK(snap_has(" Screen size... ") && snap_has(" Icons ") && snap_has(" Hidden files ") && snap_has(" Read the folder again "),
           "Alt+V opens View, with its four items");
     CHECK(snap_has("Ctrl+R"), "...each with its key at the right");
     CHECK(screen_has(1, " D:\\PROJ "), "Esc closes it, and DS is as it was");
@@ -1504,7 +1417,7 @@ static void test_menus(void)
     start_in("D/PROJ", "<F10><Snap><Esc><Alt-X>");
     use_snap();
     c = col_of(0, "File");
-    CHECK(c > 0 && attr_at(0, c) != attr[A_MENU] && attr_at(0, c) != attr[A_MENUHOT] && !snap_has("Build project"),
+    CHECK(c > 0 && attr_at(0, c) != tk_attr[TK_A_MENU] && attr_at(0, c) != tk_attr[TK_A_MENUHOT] && !snap_has("Build project"),
           "F10 lights File on the bar, and opens no menu yet");
     reset();
     start_in("D/PROJ", "<F10><Right><Right><Enter><Enter><Alt-X>");
@@ -1541,7 +1454,7 @@ static void test_commands(void)
         { "<Alt-E>p", C_PASTE }, { "<Alt-E>d", C_DROP },
         { "<Alt-G>u", C_UP }, { "<Alt-G>c", C_DRIVE + 2 }, { "<Alt-G>d", C_DRIVE + 3 }, { "<Alt-G>e", C_DRIVE + 4 },
         { "<Alt-G>g", C_GOTO },
-        { "<Alt-V>5", C_LINES50 }, { "<Alt-V>i", C_ICONS }, { "<Alt-V>h", C_HIDDEN }, { "<Alt-V>r", C_REREAD },
+        { "<Alt-V>s", C_SIZE }, { "<Alt-V>i", C_ICONS }, { "<Alt-V>h", C_HIDDEN }, { "<Alt-V>r", C_REREAD },
         { "<Alt-H>m", C_MANUAL }, { "<Alt-H>k", C_KEYS },
         { "<F10><Left><Enter>a", C_ABOUT }, { "<F10><Left><Enter>d", C_SHELL },
         { "<F10><Enter><Up><Enter>", C_EXIT }, { "<F10><Right><Right><Enter><Enter>", C_UP },
@@ -1615,7 +1528,7 @@ static void test_command_work(void)
 
     reset();
     start_in("D/PROJ", "<F10><Left><Enter>a<Snap>\n<Alt-X>");
-    CHECK(snap_has(" About DS ") && snap_has("DOSDev Shell 0.2.1") && snap_has("GNU General Public License"),
+    CHECK(snap_has(" About DS ") && snap_has("DOSDev Shell 0.3") && snap_has("GNU General Public License"),
           "About DS: its name, version and licence");
     run_reset();
     unsetenv("COMSPEC");
@@ -1664,23 +1577,22 @@ static void test_input(void)
     int r;
     puts("A line to type");
     reset();
-    scr_init();
-    theme_set(0);
+    ui_open();
     strcpy(b, "D:\\OLD");
     keys("new\n");
-    CHECK(ui_input("Go", "Folder:", b, sizeof b) == 0 && !strcmp(b, "new"), "the first character typed replaces what was shown; Enter: 0");
+    CHECK(tk_input("Go", "Folder:", b, sizeof b) == 0 && !strcmp(b, "new"), "the first character typed replaces what was shown; Enter: 0");
     strcpy(b, "D:\\OLD");
     keys("<End>X<Left><Left><Bksp>\n");
-    CHECK(ui_input("Go", "Folder:", b, sizeof b) == 0 && !strcmp(b, "D:\\ODX"), "...after a key that moves, typing edits it");
+    CHECK(tk_input("Go", "Folder:", b, sizeof b) == 0 && !strcmp(b, "D:\\ODX"), "...after a key that moves, typing edits it");
     strcpy(b, "abc");
     keys("<Esc>");
-    CHECK(ui_input("Go", "Folder:", b, sizeof b) == -1, "Esc: -1");
+    CHECK(tk_input("Go", "Folder:", b, sizeof b) == -1, "Esc: -1");
     strcpy(b, "");
     keys("0123456789012345678901234\n");
-    CHECK(ui_input("Go", "Folder:", b, sizeof b) == 0 && strlen(b) == sizeof b - 1, "it holds no more than max - 1 characters");
+    CHECK(tk_input("Go", "Folder:", b, sizeof b) == 0 && strlen(b) == sizeof b - 1, "it holds no more than max - 1 characters");
     strcpy(b, "here");
     keys("");
-    ui_input("Go to", "Type a folder:", b, sizeof b);
+    tk_input("Go to", "Type a folder:", b, sizeof b);
     r = screen_find("Type a folder:");
     CHECK(r > 0 && screen_has(r + 1, "here") && screen_has(r - 2, " Go to "), "the title on the frame, the label, then the line");
     CHECK(t_cursor == 1 && t_crow == r + 1, "...and the cursor is on the line");
@@ -1692,16 +1604,16 @@ static void test_double(void)
     int a, b, c, d, e;
     puts("Double presses");
     reset();
-    a = mouse_press(5, 5);
-    b = mouse_press(5, 5);
-    c = mouse_press(5, 5);
+    a = tk_mouse_press(5, 5);
+    b = tk_mouse_press(5, 5);
+    c = tk_mouse_press(5, 5);
     t_ms += 500;
-    d = mouse_press(5, 5);
-    e = mouse_press(5, 6);
-    CHECK(a == M_PRESS && b == M_DOUBLE, "a second press on the same cell soon after is a double press");
-    CHECK(c == M_PRESS, "...a third is a single press again");
-    CHECK(d == M_PRESS, "...one 400 ms or more after is single");
-    CHECK(e == M_PRESS, "...and so is one on another cell");
+    d = tk_mouse_press(5, 5);
+    e = tk_mouse_press(5, 6);
+    CHECK(a == TK_PRESS && b == TK_DOUBLE, "a second press on the same cell soon after is a double press");
+    CHECK(c == TK_PRESS, "...a third is a single press again");
+    CHECK(d == TK_PRESS, "...one 400 ms or more after is single");
+    CHECK(e == TK_PRESS, "...and so is one on another cell");
     t_ms += 1000;
 }
 
@@ -1713,19 +1625,19 @@ static void test_mouse(void)
     start_in("D/PROJ", "<Alt-X>");
     r = mid_row("GFX.C");
     reset();
-    mouse_ev(M_PRESS, r, 25);
-    mouse_ev(M_RELEASE, r, 25);
+    mouse_ev(TK_PRESS, r, 25);
+    mouse_ev(TK_RELEASE, r, 25);
     start_in("D/PROJ", "<Alt-X>");
     CHECK(!strcmp(sel_name(), "GFX.C") && screen_has(1, " D:\\PROJ "), "a press on GFX.C's row selects it");
     reset();
-    mouse_ev(M_PRESS, 4, 25);
-    mouse_ev(M_PRESS, 4, 25);
+    mouse_ev(TK_PRESS, 4, 25);
+    mouse_ev(TK_PRESS, 4, 25);
     start_in("D/PROJ", "<Alt-X>");
     CHECK(screen_has(1, " D:\\PROJ\\LIBS "), "a double press on a folder goes in");
     reset();
-    mouse_ev(M_PRESS, 4, 25);
+    mouse_ev(TK_PRESS, 4, 25);
     wait_ms(600);
-    mouse_ev(M_PRESS, 4, 25);
+    mouse_ev(TK_PRESS, 4, 25);
     start_in("D/PROJ", "<Alt-X>");
     CHECK(screen_has(1, " D:\\PROJ ") && !strcmp(sel_name(), "LIBS"), "...two presses far apart only select it");
     run_reset();
@@ -1733,12 +1645,12 @@ static void test_mouse(void)
     r = mid_row("MAIN.C");
     run_reset();
     wait_ms(1000);                         /* not a double press with the last script's press */
-    mouse_ev(M_PRESS, r, 25);
-    mouse_ev(M_PRESS, r, 25);
+    mouse_ev(TK_PRESS, r, 25);
+    mouse_ev(TK_PRESS, r, 25);
     start_in("D/RUNS", "<Alt-X>");
     CHECK(t_nruns == 1 && ran(0, "DE MAIN.C", 0, "D:\\RUNS"), "a double press on a file opens it, as Enter");
     reset();
-    mouse_ev(M_PRESS, 20, 25);
+    mouse_ev(TK_PRESS, 20, 25);
     start_in("D/PROJ", "<Alt-X>");
     CHECK(!strcmp(sel_name(), "A_VERY_LONG_"), "a press below the last entry does nothing");
 
@@ -1763,26 +1675,26 @@ static void test_mouse(void)
     CHECK(!strcmp(cells(2, MID_NAME, 12), "F0000.TXT"), "...only over the middle column");
 
     reset();
-    mouse_ev(M_PRESS, 21, 46);
+    mouse_ev(TK_PRESS, 21, 46);
     start_in("D/BIG", "<Alt-X>");
     CHECK(!strcmp(sel_name(), "F0020.TXT"), "a press on the scroll bar's down arrow is PgDn");
     reset();
     keys("<End>");
-    mouse_ev(M_PRESS, 2, 46);
+    mouse_ev(TK_PRESS, 2, 46);
     start_in("D/BIG", "<Alt-X>");
     CHECK(!strcmp(sel_name(), "F4979.TXT"), "...on its up arrow, PgUp");
     reset();
-    mouse_ev(M_PRESS, 20, 46);
+    mouse_ev(TK_PRESS, 20, 46);
     start_in("D/BIG", "<Alt-X>");
     CHECK(!strcmp(sel_name(), "F4999.TXT"), "...on the track's last cell, the end");
     reset();
     keys("<End>");
-    mouse_ev(M_PRESS, 3, 46);
+    mouse_ev(TK_PRESS, 3, 46);
     start_in("D/BIG", "<Alt-X>");
     CHECK(!strcmp(sel_name(), "F0000.TXT"), "...on its first, the start");
     reset();
-    mouse_ev(M_PRESS, 11, 46);
-    mouse_ev(M_DRAG, 12, 46);
+    mouse_ev(TK_PRESS, 11, 46);
+    mouse_ev(TK_DRAG, 12, 46);
     start_in("D/BIG", "<Alt-X>");
     i = atoi(sel_name() + 1);
     CHECK(i > 2300 && i < 2800, "...between, a place in proportion, and dragging on it jumps there");
@@ -1793,17 +1705,17 @@ static void test_mouse(void)
         if (!strcmp(cells(r, LEFT_NAME, 11), "EMPTY"))
             i = r;
     reset();
-    mouse_ev(M_PRESS, i, 6);
+    mouse_ev(TK_PRESS, i, 6);
     start_in("D/PROJ/LIBS", "<Alt-X>");
     CHECK(i > 0 && screen_has(1, " D:\\PROJ ") && !strcmp(sel_name(), "EMPTY"),
           "a press in the left column goes up, with that entry selected");
     reset();
     keys("<Bksp>");
-    mouse_ev(M_PRESS, 2, 6);
+    mouse_ev(TK_PRESS, 2, 6);
     start_in("D/PROJ", "<Alt-X>");
     CHECK(col_of(1, " C:\\ ") == 17, "...at a root, a press on a drive goes to it");
     reset();
-    mouse_ev(M_PRESS, 5, 60);
+    mouse_ev(TK_PRESS, 5, 60);
     start_in("D/PROJ", "<Alt-X>");
     CHECK(screen_has(1, " D:\\PROJ ") && !strcmp(sel_name(), "A_VERY_LONG_"), "a press in the right column does nothing");
 
@@ -1811,25 +1723,25 @@ static void test_mouse(void)
     start_in("D/PROJ", "<Alt-X>");
     i = col_of(0, "Go");
     reset();
-    mouse_ev(M_PRESS, 0, i);
-    mouse_ev(M_RELEASE, 0, i);
+    mouse_ev(TK_PRESS, 0, i);
+    mouse_ev(TK_RELEASE, 0, i);
     keys("<Snap>");
-    mouse_ev(M_PRESS, 2, i + 2);
-    mouse_ev(M_RELEASE, 2, i + 2);
+    mouse_ev(TK_PRESS, 2, i + 2);
+    mouse_ev(TK_RELEASE, 2, i + 2);
     start_in("D/PROJ", "<Alt-X>");
     CHECK(snap_has("Go to a folder by name") && col_of(1, " D:\\ ") == 17,
           "a press on Go in the bar opens it; a press and release on Up goes up");
     reset();
-    mouse_ev(M_PRESS, 0, i);
-    mouse_ev(M_RELEASE, 0, i);
-    mouse_ev(M_PRESS, 0, i);
-    mouse_ev(M_RELEASE, 0, i);
+    mouse_ev(TK_PRESS, 0, i);
+    mouse_ev(TK_RELEASE, 0, i);
+    mouse_ev(TK_PRESS, 0, i);
+    mouse_ev(TK_RELEASE, 0, i);
     start_in("D/PROJ", "<Snap><Esc><Alt-X>");
     CHECK(snap_has("Go to a folder by name"), "a double press on Go opens it once: the second press doesn't close it");
     reset();
     keys("<F2>");
-    mouse_ev(M_PRESS, 4, 22);              /* the list's second row, D:, then again: over LIBS once the list is gone */
-    mouse_ev(M_PRESS, 4, 22);
+    mouse_ev(TK_PRESS, 4, 22);              /* the list's second row, D:, then again: over LIBS once the list is gone */
+    mouse_ev(TK_PRESS, 4, 22);
     start_in("D/PROJ", "<Alt-X>");
     CHECK(screen_has(1, " D:\\PROJ ") && !strcmp(sel_name(), "LIBS"),
           "a double press on a drive in the F2 list goes to it; the second press selects the row under it, and opens nothing");
@@ -1837,19 +1749,19 @@ static void test_mouse(void)
     start_in("D/PROJ", "<Alt-X>");
     i = col_of(24, "F1 Help");
     reset();
-    mouse_ev(M_PRESS, 24, i + 1);
+    mouse_ev(TK_PRESS, 24, i + 1);
     start_in("D/PROJ", "<Snap><Esc><Alt-X>");
     CHECK(snap_has(MANUAL[0]), "a press on F1 Help in the key row opens the manual");
     reset();
     start_in("D/PROJ", "<Alt-X>");
     i = col_of(24, "Alt+X Exit");
     run_reset();
-    mouse_ev(M_PRESS, 24, i + 2);
+    mouse_ev(TK_PRESS, 24, i + 2);
     start_in("D/RUNS", "");
     CHECK(t_extra == 0 && !strcmp(t_chdir_last, "D:\\RUNS"), "...and on Alt+X Exit, DS ends");
     reset();
     keys("<F2>");
-    mouse_ev(M_PRESS, 5, 22);              /* the list's third row: E: */
+    mouse_ev(TK_PRESS, 5, 22);              /* the list's third row: E: */
     start_in("D/PROJ", "<Alt-X>");
     CHECK(col_of(1, " E:\\ ") == 17, "a press on a drive in the F2 list goes to it");
 }
@@ -1928,18 +1840,18 @@ static int hook_shorten(int cmd)
  * list's current row has its marker but not the lit bar. */
 static int list_active(void)
 {
-    return char_at(1, 16) == CH_TLL && char_at(12, 16) == CH_VV && char_at(22, 46) == CH_BRR
-           && attr_at(1, 16) != attr[A_FRAME] && attr_at(22, 46) == attr_at(1, 16)
-           && char_at(1, 47) == CH_TL && char_at(12, 47) == CH_V && attr_at(1, 47) == attr[A_FRAME]
-           && char_at(1, 0) == CH_TL && attr_at(1, 0) == attr[A_FRAME] && bar_lit();
+    return char_at(1, 16) == TK_CH_TLL && char_at(12, 16) == TK_CH_VV && char_at(22, 46) == TK_CH_BRR
+           && attr_at(1, 16) != tk_attr[TK_A_FRAME] && attr_at(22, 46) == attr_at(1, 16)
+           && char_at(1, 47) == TK_CH_TL && char_at(12, 47) == TK_CH_V && attr_at(1, 47) == tk_attr[TK_A_FRAME]
+           && char_at(1, 0) == TK_CH_TL && attr_at(1, 0) == tk_attr[TK_A_FRAME] && bar_lit();
 }
 
 static int preview_active(void)
 {
-    return char_at(1, 47) == CH_TLL && char_at(12, 47) == CH_VV && char_at(22, 79) == CH_BRR
-           && attr_at(1, 47) != attr[A_FRAME] && attr_at(12, 47) == attr_at(1, 47)
-           && char_at(1, 16) == CH_TL && char_at(12, 16) == CH_V && attr_at(1, 16) == attr[A_FRAME]
-           && char_at(1, 0) == CH_TL && attr_at(1, 0) == attr[A_FRAME] && !bar_lit() && sel_row() > 0;
+    return char_at(1, 47) == TK_CH_TLL && char_at(12, 47) == TK_CH_VV && char_at(22, 79) == TK_CH_BRR
+           && attr_at(1, 47) != tk_attr[TK_A_FRAME] && attr_at(12, 47) == attr_at(1, 47)
+           && char_at(1, 16) == TK_CH_TL && char_at(12, 16) == TK_CH_V && attr_at(1, 16) == tk_attr[TK_A_FRAME]
+           && char_at(1, 0) == TK_CH_TL && attr_at(1, 0) == tk_attr[TK_A_FRAME] && !bar_lit() && sel_row() > 0;
 }
 
 static void test_preview_scroll(void)
@@ -1956,7 +1868,7 @@ static void test_preview_scroll(void)
           "a long source file: its first lines, as many as fit");
     CHECK(list_active(), "the file list has the focus: its frame is in the active colour, the others not");
     CHECK(char_at(2, PV_BAR) == CH_UP && char_at(21, PV_BAR) == CH_DOWN && char_at(3, PV_BAR) == 0xDB
-          && attr_at(3, PV_BAR) == attr[A_SCROLL], "...and the preview has a scroll bar, its thumb at the top");
+          && attr_at(3, PV_BAR) == tk_attr[TK_A_SCROLL], "...and the preview has a scroll bar, its thumb at the top");
     CHECK(screen_has(24, "Tab Preview"), "...and the key row offers Tab");
 
     reset();
@@ -1990,7 +1902,7 @@ static void test_preview_scroll(void)
     CHECK(!strcmp(pv_row(21), "int v100;"), "...and Down there does nothing");
     reset();
     start_in("D/SCROLL", "lo<Tab><End><Home><Alt-X>");
-    CHECK(!strcmp(pv_row(2), "/* LONG.C */") && attr_at(2, PV_COL) == attr[A_COMMENT], "Home goes back to the first line");
+    CHECK(!strcmp(pv_row(2), "/* LONG.C */") && attr_at(2, PV_COL) == tk_attr[TK_A_COMMENT], "Home goes back to the first line");
 
     /* the colours when scrolled: line 31 is inside a comment that starts on line 30 */
     reset();
@@ -1999,14 +1911,14 @@ static void test_preview_scroll(void)
         strcat(script, "<Down>");
     strcat(script, "<Alt-X>");
     start_in("D/SCROLL", script);
-    CHECK(!strcmp(pv_row(2), " still the comment") && attr_at(2, PV_COL + 1) == attr[A_COMMENT],
+    CHECK(!strcmp(pv_row(2), " still the comment") && attr_at(2, PV_COL + 1) == tk_attr[TK_A_COMMENT],
           "scrolled into a comment, its lines are still in the comment colour");
-    CHECK(!strcmp(pv_row(4), " */ int after;") && attr_at(4, PV_COL + 1) == attr[A_COMMENT]
-          && attr_at(4, PV_COL + 4) == attr[A_TYPE], "...and after it ends, the code is coloured as code");
+    CHECK(!strcmp(pv_row(4), " */ int after;") && attr_at(4, PV_COL + 1) == tk_attr[TK_A_COMMENT]
+          && attr_at(4, PV_COL + 4) == tk_attr[TK_A_TYPE], "...and after it ends, the code is coloured as code");
     reset();
     start_in("D/SCROLL", "lo<Tab><End><Home><PgDn><Alt-X>");
-    CHECK(!strcmp(pv_row(12), "/* a comment") && attr_at(13, PV_COL + 1) == attr[A_COMMENT]
-          && attr_at(2, PV_COL) == attr[A_TYPE], "...after End and Home too");
+    CHECK(!strcmp(pv_row(12), "/* a comment") && attr_at(13, PV_COL + 1) == tk_attr[TK_A_COMMENT]
+          && attr_at(2, PV_COL) == tk_attr[TK_A_TYPE], "...after End and Home too");
 
     /* the focus goes back */
     reset();
@@ -2052,13 +1964,13 @@ static void test_preview_scroll(void)
     start_in("D/SCROLL", "to<Tab><Alt-X>");
     CHECK(!strcmp(sel_name(), "TOOL.EXE") && list_active() && col_of(23, "Program") == 1 && !screen_has(24, "Tab"),
           "a program's facts don't scroll: Tab does nothing, and the key row has no Tab");
-    CHECK(char_at(3, PV_BAR) == CH_V, "...and its preview has no scroll bar");
+    CHECK(char_at(3, PV_BAR) == TK_CH_V, "...and its preview has no scroll bar");
     reset();
     start_in("D/SCROLL", "to<Tab><Up><Alt-X>");
     CHECK(!strcmp(sel_name(), "SHORT.TXT"), "...so Up still moves the selection");
     reset();
     start_in("D/SCROLL", "sh<Tab><Alt-X>");
-    CHECK(list_active() && !screen_has(24, "Tab") && char_at(3, PV_BAR) == CH_V, "a text that fits doesn't scroll either");
+    CHECK(list_active() && !screen_has(24, "Tab") && char_at(3, PV_BAR) == TK_CH_V, "a text that fits doesn't scroll either");
 
     /* a folder and a project */
     reset();
@@ -2141,45 +2053,45 @@ static void test_preview_scroll(void)
     CHECK(!strcmp(sel_name(), "TOOL.EXE") && !strcmp(cells(2, MID_NAME, 12), "MANY"), "...and over facts that don't scroll, nothing");
     reset();
     keys("lo");
-    mouse_ev(M_PRESS, 10, 60);
-    mouse_ev(M_RELEASE, 10, 60);
+    mouse_ev(TK_PRESS, 10, 60);
+    mouse_ev(TK_RELEASE, 10, 60);
     start_in("D/SCROLL", "<Down><Alt-X>");
     CHECK(preview_active() && !strcmp(pv_row(2), "int v002;") && !strcmp(sel_name(), "LONG.C"),
           "a press in the preview gives it the focus");
     reset();
     keys("to");
-    mouse_ev(M_PRESS, 10, 60);
+    mouse_ev(TK_PRESS, 10, 60);
     start_in("D/SCROLL", "<Up><Alt-X>");
     CHECK(list_active() && !strcmp(sel_name(), "SHORT.TXT"), "...unless it can't scroll");
     reset();
     keys("lo<Tab>");
-    mouse_ev(M_PRESS, 5, 25);
+    mouse_ev(TK_PRESS, 5, 25);
     start_in("D/SCROLL", "<Down><Alt-X>");
     CHECK(list_active() && !strcmp(sel_name(), "SHORT.TXT"), "a press in the middle column gives the focus back to the list");
     reset();
     keys("lo");
-    mouse_ev(M_PRESS, 21, PV_BAR);
+    mouse_ev(TK_PRESS, 21, PV_BAR);
     start_in("D/SCROLL", "<Alt-X>");
     CHECK(!strcmp(pv_row(2), "int v020;") && preview_active(), "a press on the preview's down arrow scrolls a screen, and gives it the focus");
     reset();
     keys("lo<Tab><End>");
-    mouse_ev(M_PRESS, 2, PV_BAR);
+    mouse_ev(TK_PRESS, 2, PV_BAR);
     start_in("D/SCROLL", "<Alt-X>");
     CHECK(!strcmp(pv_row(2), "int v062;"), "...its up arrow, a screen up");
     reset();
     keys("lo");
-    mouse_ev(M_PRESS, 20, PV_BAR);
+    mouse_ev(TK_PRESS, 20, PV_BAR);
     start_in("D/SCROLL", "<Alt-X>");
     CHECK(!strcmp(pv_row(21), "int v100;"), "...the track's last cell, the end");
     reset();
     keys("lo<Tab><End>");
-    mouse_ev(M_PRESS, 3, PV_BAR);
+    mouse_ev(TK_PRESS, 3, PV_BAR);
     start_in("D/SCROLL", "<Alt-X>");
     CHECK(!strcmp(pv_row(2), "/* LONG.C */"), "...its first, the start");
     reset();
     keys("lo");
-    mouse_ev(M_PRESS, 11, PV_BAR);
-    mouse_ev(M_DRAG, 12, PV_BAR);
+    mouse_ev(TK_PRESS, 11, PV_BAR);
+    mouse_ev(TK_DRAG, 12, PV_BAR);
     start_in("D/SCROLL", "<Alt-X>");
     CHECK(!strcmp(pv_row(2), "int v043;"), "...between, a place in proportion, and dragging on it jumps there");
 
@@ -2189,7 +2101,7 @@ static void test_preview_scroll(void)
     i = col_of(24, "Tab Preview");
     reset();
     keys("lo");
-    mouse_ev(M_PRESS, 24, i + 1);
+    mouse_ev(TK_PRESS, 24, i + 1);
     start_in("D/SCROLL", "<Down><Alt-X>");
     CHECK(i > 0 && preview_active() && !strcmp(pv_row(2), "int v002;"), "a press on Tab Preview in the key row gives the preview the focus");
 
@@ -2199,7 +2111,7 @@ static void test_preview_scroll(void)
     start_in("D/SCROLL", "lo<Tab><Alt-X>");
     CHECK(preview_active(), "...in Midnight too");
     unsetenv("DOSDEV_PALETTE");
-    theme_set(0);
+    tk_theme_set(0);
 
     /* keys typed ahead: the focus goes with its selection at once, not at
      * the next draw (nothing is drawn while keys wait) */
@@ -2226,12 +2138,12 @@ static void test_preview_scroll(void)
     make_scroll();                     /* LONG.C as it was */
     reset();
     t_lines_ok = 1;
-    start_in("D/SCROLL", "lo<Tab><End><Alt-V>5<Alt-X>");
-    CHECK(SR == 50 && !strcmp(pv_row(46), "int v100;") && !strcmp(pv_row(2), "int v056;"),
+    start_in("D/SCROLL", "lo<Tab><End>" TO50 "<Alt-X>");
+    CHECK(tk_rows == 50 && !strcmp(pv_row(46), "int v100;") && !strcmp(pv_row(2), "int v056;"),
           "at the end, 25 lines to 50: the last line is on the last row");
     reset();
-    start_in("D/SCROLL", "lo<Tab><End><Alt-V>5<Alt-V>5<Alt-X>");
-    CHECK(SR == 25 && !strcmp(pv_row(2), "int v056;") && preview_active(), "...and back to 25, it stays where it was");
+    start_in("D/SCROLL", "lo<Tab><End>" TO50 TO25 "<Alt-X>");
+    CHECK(tk_rows == 25 && !strcmp(pv_row(2), "int v056;") && preview_active(), "...and back to 25, it stays where it was");
     t_rows = 25;
 
     /* in a project, with F9 on the key row, Tab still fits on 80 columns */
@@ -2245,13 +2157,13 @@ static void test_preview_scroll(void)
     run_reset();
     wait_ms(1000);
     keys("lo");
-    mouse_ev(M_PRESS, 10, 60);
-    mouse_ev(M_PRESS, 10, 60);
+    mouse_ev(TK_PRESS, 10, 60);
+    mouse_ev(TK_PRESS, 10, 60);
     start_in("D/SCROLL", "<Alt-X>");
     CHECK(t_nruns == 0 && !strcmp(sel_name(), "LONG.C") && preview_active(), "a double press in the preview opens nothing");
     reset();
     keys("lo");
-    mouse_ev(M_PRESS, 10, 60);
+    mouse_ev(TK_PRESS, 10, 60);
     keys("<Snap>");
     start_in("D/SCROLL", "<Alt-X>");
     use_snap();
@@ -2315,7 +2227,7 @@ static int pv_attr(int r, int from, int to, int role)
 {
     int c;
     for (c = from; c < to; c++)
-        if (attr_at(r, PV_COL + c) != attr[role])
+        if (attr_at(r, PV_COL + c) != tk_attr[role])
             return 0;
     return 1;
 }
@@ -2328,43 +2240,43 @@ static void test_preview_cpp(void)
     make_cpp();
     reset();
     start_in("D/CPP", "vi<Alt-X>");
-    CHECK(!strcmp(sel_name(), "VIEW.CPP") && !strcmp(pv_row(2), "class View;") && pv_attr(2, 0, 5, A_KEYWORD)
-          && pv_attr(2, 6, 10, A_TEXT), "a .CPP file: class is a keyword");
-    CHECK(!strcmp(pv_row(3), "template <class T> T f(T a);") && pv_attr(3, 0, 8, A_KEYWORD) && pv_attr(3, 10, 15, A_KEYWORD),
+    CHECK(!strcmp(sel_name(), "VIEW.CPP") && !strcmp(pv_row(2), "class View;") && pv_attr(2, 0, 5, TK_A_KEYWORD)
+          && pv_attr(2, 6, 10, TK_A_TEXT), "a .CPP file: class is a keyword");
+    CHECK(!strcmp(pv_row(3), "template <class T> T f(T a);") && pv_attr(3, 0, 8, TK_A_KEYWORD) && pv_attr(3, 10, 15, TK_A_KEYWORD),
           "...and so is template");
     reset();
     start_in("D/CPP", "pl<Alt-X>");
-    CHECK(!strcmp(sel_name(), "PLAIN.C") && !strcmp(pv_row(2), "class x;") && pv_attr(2, 0, 5, A_TEXT)
-          && pv_attr(3, 0, 8, A_TEXT), "a .C file: class and template are not keywords");
+    CHECK(!strcmp(sel_name(), "PLAIN.C") && !strcmp(pv_row(2), "class x;") && pv_attr(2, 0, 5, TK_A_TEXT)
+          && pv_attr(3, 0, 8, TK_A_TEXT), "a .C file: class and template are not keywords");
     reset();
     start_in("D/CPP", "sh<Alt-X>");
-    CHECK(!strcmp(sel_name(), "SHAPE.H") && !strcmp(pv_row(3), "class Shape {") && pv_attr(3, 0, 5, A_KEYWORD)
-          && pv_attr(4, 4, 11, A_KEYWORD), "a .H file with class at a line's start is C++: class and virtual are keywords");
+    CHECK(!strcmp(sel_name(), "SHAPE.H") && !strcmp(pv_row(3), "class Shape {") && pv_attr(3, 0, 5, TK_A_KEYWORD)
+          && pv_attr(4, 4, 11, TK_A_KEYWORD), "a .H file with class at a line's start is C++: class and virtual are keywords");
     reset();
     start_in("D/CPP", "ut<Alt-X>");
-    CHECK(!strcmp(sel_name(), "UTIL.H") && !strcmp(pv_row(3), "struct s { int class; };") && pv_attr(3, 15, 20, A_TEXT)
-          && pv_attr(4, 0, 5, A_TEXT), "...a .H with class only further on in a line is C");
+    CHECK(!strcmp(sel_name(), "UTIL.H") && !strcmp(pv_row(3), "struct s { int class; };") && pv_attr(3, 15, 20, TK_A_TEXT)
+          && pv_attr(4, 0, 5, TK_A_TEXT), "...a .H with class only further on in a line is C");
     reset();
     start_in("D/CPP", "la<Alt-X>");
-    CHECK(!strcmp(sel_name(), "LATE.H") && !strcmp(pv_row(2), "using count = int;") && pv_attr(2, 0, 5, A_KEYWORD),
+    CHECK(!strcmp(sel_name(), "LATE.H") && !strcmp(pv_row(2), "using count = int;") && pv_attr(2, 0, 5, TK_A_KEYWORD),
           "...a .H whose C++ is below the first screenful, in its first 4 KB, is C++ from the start");
     reset();
     start_in("D/CPP", "la<Tab><End><Home><Alt-X>");
-    CHECK(!strcmp(pv_row(2), "using count = int;") && pv_attr(2, 0, 5, A_KEYWORD), "...and still C++ once all of it is read");
+    CHECK(!strcmp(pv_row(2), "using count = int;") && pv_attr(2, 0, 5, TK_A_KEYWORD), "...and still C++ once all of it is read");
     reset();
     start_in("D/CPP", "fa<Alt-X>");
-    CHECK(!strcmp(sel_name(), "FAR.H") && pv_attr(2, 0, 5, A_TEXT), "...a .H whose C++ is after its first 4 KB is C, as in DE");
+    CHECK(!strcmp(sel_name(), "FAR.H") && pv_attr(2, 0, 5, TK_A_TEXT), "...a .H whose C++ is after its first 4 KB is C, as in DE");
     reset();
     start_in("D/CPP", "fa<Tab><End><Alt-X>");
-    CHECK(!strcmp(pv_row(21), "class Far {};") && pv_attr(21, 0, 5, A_TEXT), "...also when scrolled to it");
+    CHECK(!strcmp(pv_row(21), "class Far {};") && pv_attr(21, 0, 5, TK_A_TEXT), "...also when scrolled to it");
 
     /* a raw string over lines */
     reset();
     start_in("D/CPP", "ra<Alt-X>");
-    CHECK(!strcmp(sel_name(), "RAW.CPP") && !strcmp(pv_row(2), "auto s = R\"x(first") && pv_attr(2, 0, 4, A_KEYWORD)
-          && pv_attr(2, 9, 18, A_STRING), "a raw string: its first line from R\"x( on is a string");
+    CHECK(!strcmp(sel_name(), "RAW.CPP") && !strcmp(pv_row(2), "auto s = R\"x(first") && pv_attr(2, 0, 4, TK_A_KEYWORD)
+          && pv_attr(2, 9, 18, TK_A_STRING), "a raw string: its first line from R\"x( on is a string");
     for (i = 3, ok = 1; i <= 21; i++)
-        if (!pv_attr(i, 0, 10, A_STRING))
+        if (!pv_attr(i, 0, 10, TK_A_STRING))
             ok = 0;
     CHECK(ok && !strcmp(pv_row(21), "inside 020"), "...and every line after it in view");
     reset();
@@ -2374,22 +2286,22 @@ static void test_preview_cpp(void)
     strcat(script, "<Alt-X>");
     start_in("D/CPP", script);
     CHECK(!strcmp(pv_row(2), "inside 029") && !strcmp(pv_row(3), "/* no comment )\" no end")
-          && pv_attr(2, 0, 10, A_STRING) && pv_attr(3, 0, 23, A_STRING),
+          && pv_attr(2, 0, 10, TK_A_STRING) && pv_attr(3, 0, 23, TK_A_STRING),
           "scrolled past its start, the lines are still a string, a /* and a )\" in it too");
     reset();
     start_in("D/CPP", "ra<Tab><PgDn><PgDn><PgDn><Alt-X>");
     for (i = 2, ok = -1; i <= 21; i++)
         if (!strcmp(pv_row(i), "last)x\"; int after;"))
             ok = i;
-    CHECK(ok > 2 && pv_attr(ok, 0, 7, A_STRING) && pv_attr(ok, 9, 12, A_TYPE) && pv_attr(ok - 1, 0, 10, A_STRING)
-          && pv_attr(ok + 1, 0, 3, A_TYPE), "...it ends at )x\", and the code after it is code");
+    CHECK(ok > 2 && pv_attr(ok, 0, 7, TK_A_STRING) && pv_attr(ok, 9, 12, TK_A_TYPE) && pv_attr(ok - 1, 0, 10, TK_A_STRING)
+          && pv_attr(ok + 1, 0, 3, TK_A_TYPE), "...it ends at )x\", and the code after it is code");
     reset();
     strcpy(script, "ra<Tab><End>");
     for (i = 0; i < 40; i++)
         strcat(script, "<Up>");
     strcat(script, "<Alt-X>");
     start_in("D/CPP", script);
-    CHECK(!strcmp(pv_row(2), "inside 021") && pv_attr(2, 0, 10, A_STRING), "...and after End and back up, too");
+    CHECK(!strcmp(pv_row(2), "inside 021") && pv_attr(2, 0, 10, TK_A_STRING), "...and after End and back up, too");
 }
 
 static void test_key_row_double(void)
@@ -2403,8 +2315,8 @@ static void test_key_row_double(void)
     ncmds = 0;
     t_command_hook = record_command;
     keys("<Alt-F>");
-    mouse_ev(M_PRESS, 24, i + 1);
-    mouse_ev(M_PRESS, 24, i + 1);
+    mouse_ev(TK_PRESS, 24, i + 1);
+    mouse_ev(TK_PRESS, 24, i + 1);
     start_in("D/PROJ", "<Alt-X>");
     t_command_hook = NULL;
     CHECK(ncmds == 1 && cmds[0] == C_EXIT, "with a menu open, a double click on F1 Help closes the menu and runs nothing");
@@ -2412,7 +2324,7 @@ static void test_key_row_double(void)
     ncmds = 0;
     t_command_hook = record_command;
     wait_ms(1000);
-    mouse_ev(M_PRESS, 24, i + 1);
+    mouse_ev(TK_PRESS, 24, i + 1);
     start_in("D/PROJ", "<Alt-X>");
     t_command_hook = NULL;
     CHECK(ncmds >= 1 && cmds[0] == C_MANUAL, "...while a single press on it still opens the manual");
@@ -2575,7 +2487,7 @@ static int temps(const char *rel)
 /* The answers the engine gets: each question takes the next one from
  * a script; the questions are counted, and the last path asked about. */
 static int ans_exists[8], ans_special[8], ans_original[8], n_exists, n_special, n_original, n_progress, stop_at_progress;
-static char asked_path[DS_PATH];
+static char asked_path[TK_PATH];
 
 static int q_exists(const char *path)
 {
@@ -3014,7 +2926,7 @@ static void test_ops_move(void)
     answers(ANS_STOP, ANS_STOP, ANS_SKIP, ANS_SKIP);
     st = ops_run(OP_MOVE, v, 2, "C:\\OPSC", &asker, &res);
     CHECK(st == 0 && holds("D/OPS/A/TWO.TXT", "second") && !there("C/OPSC/TWO.TXT") && holds("D/OPS/A/ONE.TXT", "hello")
-          && holds("C/OPSC/ONE.TXT", "hello") && (fs_attr("D:\\OPS\\A\\TWO.TXT") & FA_RDONLY),
+          && holds("C/OPSC/ONE.TXT", "hello") && (fs_attr("D:\\OPS\\A\\TWO.TXT") & TK_FA_RDONLY),
           "...ANS_SKIP: that one isn't copied, and no original is removed");
     CHECK(res.moved == 0 && res.copied == 1 && res.notcopied == 1 && res.part == 0 && res.unreached == 0,
           "...counted exactly: 1 copied whole, 1 not copied, none moved");
@@ -3210,7 +3122,7 @@ static void test_ops_failing(void)
     fs_test_rename_fails = 2;
     st = run1(OP_COPY, "D:\\OPS\\A\\ONE.TXT", "D:\\OPS\\B", &res);
     fs_test_rename_fail_at = fs_test_rename_fails = 0;
-    CHECK(st == -1 && holds("D/OPS/B/DS$TMP.001", "old") && (fs_attr("D:\\OPS\\B\\DS$TMP.001") & FA_RDONLY),
+    CHECK(st == -1 && holds("D/OPS/B/DS$TMP.001", "old") && (fs_attr("D:\\OPS\\B\\DS$TMP.001") & TK_FA_RDONLY),
           "...the old one kept under its temporary name is read-only again, as it was");
 
     /* replacing: the file replaced can't be removed after */
@@ -3271,13 +3183,13 @@ static void test_ops_failing(void)
     answers(ANS_YES, ANS_YES, ANS_YES, ANS_YES);
     st = run1(OP_MOVE, "D:\\OPS\\A\\T", "C:\\OPSC", &res);
     fs_test_rmdir_fail_at = 0;
-    CHECK(st == -1 && there("D/OPS/A/T") && (fs_attr("D:\\OPS\\A\\T") & FA_RDONLY), "a moved folder that can't be removed is read-only again");
+    CHECK(st == -1 && there("D/OPS/A/T") && (fs_attr("D:\\OPS\\A\\T") & TK_FA_RDONLY), "a moved folder that can't be removed is read-only again");
 
     /* a copy keeps read-only */
     make_ops();
     chmod(at("D/OPS/A/ONE.TXT"), 0444);
     st = run1(OP_COPY, "D:\\OPS\\A\\ONE.TXT", "C:\\OPSC", &res);
-    CHECK(st == 0 && (fs_attr("C:\\OPSC\\ONE.TXT") & FA_RDONLY) && holds("C/OPSC/ONE.TXT", "hello"),
+    CHECK(st == 0 && (fs_attr("C:\\OPSC\\ONE.TXT") & TK_FA_RDONLY) && holds("C/OPSC/ONE.TXT", "hello"),
           "a copy of a read-only file is read-only too");
 
     /* two spellings of one folder */
@@ -3294,8 +3206,8 @@ static void test_ops_failing(void)
     st = run1(OP_COPY, "D:\\OPS\\A\\T", "D:\\OPS\\A\\T\\U\\V\\..", &res);
     CHECK(st == -1 && !strcmp(res.why, "A folder can't be put inside itself.") && !there("D/OPS/A/T/U/T"), "...or through \"..\"");
     {
-        char t[DS_PATH], u[DS_PATH];
-        CHECK(fs_true_name("D:\\OPS\\A\\T\\U\\..", t) == 0 && fs_true_name("D:\\OPS\\A\\T", u) == 0 && eq_nocase(t, u),
+        char t[TK_PATH], u[TK_PATH];
+        CHECK(fs_true_name("D:\\OPS\\A\\T\\U\\..", t) == 0 && fs_true_name("D:\\OPS\\A\\T", u) == 0 && tk_eq_nocase(t, u),
               "fs_true_name gives one name for two spellings of a folder");
     }
 }
@@ -3319,7 +3231,7 @@ static void test_ops_delete(void)
     st = run1(OP_DELETE, "D:\\OPS\\A\\ONE.TXT", NULL, &res);
     CHECK(st == 0 && n_special == 1 && res.skipped == 1 && holds("D/OPS/A/ONE.TXT", "hello"),
           "a read-only file is asked about; ANS_SKIP keeps it");
-    CHECK(fs_attr("D:\\OPS\\A\\ONE.TXT") & FA_RDONLY, "...still read-only");
+    CHECK(fs_attr("D:\\OPS\\A\\ONE.TXT") & TK_FA_RDONLY, "...still read-only");
     answers(ANS_STOP, ANS_STOP, ANS_YES, ANS_YES);
     st = run1(OP_DELETE, "D:\\OPS\\A\\ONE.TXT", NULL, &res);
     CHECK(st == 0 && !there("D/OPS/A/ONE.TXT"), "...ANS_YES deletes it");
@@ -3397,9 +3309,9 @@ static void test_ops_names(void)
     CHECK(fs_same_drive("D:\\A", "d:\\B") && !fs_same_drive("C:\\A", "D:\\A"), "fs_same_drive compares the drive letters");
     {
         int a = fs_attr("D:\\OPS\\B\\NEW");
-        CHECK(a >= 0 && (a & FA_DIR), "fs_attr: a folder");
-        CHECK(fs_set_attr("D:\\OPS\\A\\TWO.TXT", FA_RDONLY) == 0 && (fs_attr("D:\\OPS\\A\\TWO.TXT") & FA_RDONLY)
-              && fs_set_attr("D:\\OPS\\A\\TWO.TXT", 0) == 0 && !(fs_attr("D:\\OPS\\A\\TWO.TXT") & FA_RDONLY),
+        CHECK(a >= 0 && (a & TK_FA_DIR), "fs_attr: a folder");
+        CHECK(fs_set_attr("D:\\OPS\\A\\TWO.TXT", TK_FA_RDONLY) == 0 && (fs_attr("D:\\OPS\\A\\TWO.TXT") & TK_FA_RDONLY)
+              && fs_set_attr("D:\\OPS\\A\\TWO.TXT", 0) == 0 && !(fs_attr("D:\\OPS\\A\\TWO.TXT") & TK_FA_RDONLY),
               "fs_set_attr sets and clears read-only");
     }
 }
@@ -3417,17 +3329,16 @@ static void test_progress(void)
 {
     puts("The progress line");
     reset();
-    scr_init();
-    theme_set(0);
-    CHECK(ui_progress("Copying", "D:\\OPS\\A\\ONE.TXT") == 0 && col_of(23, "Copying D:\\OPS\\A\\ONE.TXT") == 1
+    ui_open();
+    CHECK(tk_progress("Copying D:\\OPS\\A\\ONE.TXT", "Stop here? What is done so far stays done.") == 0 && col_of(23, "Copying D:\\OPS\\A\\ONE.TXT") == 1
           && screen_has(23, "Esc stops") && t_shows == 1, "ui_progress shows the file on the status row, at once");
     t_batch = 1;
     keys("x");
-    CHECK(ui_progress("Copying", "D:\\X") == 0 && t_kpos == t_nkeys, "...a key other than Esc is let go");
+    CHECK(tk_progress("Copying D:\\X", "Stop here? What is done so far stays done.") == 0 && t_kpos == t_nkeys, "...a key other than Esc is let go");
     keys("<Esc><Snap>\n");
-    CHECK(ui_progress("Copying", "D:\\X") == 1 && snap_has("Stop here?"), "...Esc asks \"Stop here?\", and Enter alone stops");
+    CHECK(tk_progress("Copying D:\\X", "Stop here? What is done so far stays done.") == 1 && snap_has("Stop here?"), "...Esc asks \"Stop here?\", and Enter alone stops");
     keys("<Esc><Right>\n");
-    CHECK(ui_progress("Copying", "D:\\X") == 0, "...Go on goes on");
+    CHECK(tk_progress("Copying D:\\X", "Stop here? What is done so far stays done.") == 0, "...Go on goes on");
     t_batch = 0;
     t_nkeys = t_kpos = t_extra = 0;
 }
@@ -3440,13 +3351,13 @@ static void test_work_marks(void)
     reset();
     start_in("D/OPS/A", "<Space><Alt-X>");
     r = mid_row("T");
-    CHECK(r > 0 && attr_at(r, MID_NAME) == attr[A_SELECT] && !strcmp(sel_name(), "ONE.TXT"),
+    CHECK(r > 0 && attr_at(r, MID_NAME) == tk_attr[TK_A_SELECT] && !strcmp(sel_name(), "ONE.TXT"),
           "Space marks the selected entry, drawn in the marked colour, and moves down");
     CHECK(screen_has(23, "1 marked \xFA 1 folder, 2 files"), "...and the status row counts the marks");
     reset();
     start_in("D/OPS/A", "<Space><Up><Space><Alt-X>");
     r = mid_row("T");
-    CHECK(r > 0 && attr_at(r, MID_NAME) != attr[A_SELECT] && !screen_has(23, "marked"), "Space on a marked entry unmarks it");
+    CHECK(r > 0 && attr_at(r, MID_NAME) != tk_attr[TK_A_SELECT] && !screen_has(23, "marked"), "Space on a marked entry unmarks it");
     reset();
     start_in("D/OPS/A", "<Alt-E>a<Alt-X>");
     CHECK(screen_has(23, "3 marked"), "Edit > Mark all marks them all");
@@ -3455,7 +3366,7 @@ static void test_work_marks(void)
     CHECK(!screen_has(23, "marked"), "...and again, none");
     reset();
     start_in("D/OPS/A", "<Space><Left><Right><Alt-X>");
-    CHECK(!screen_has(23, "marked") && attr_at(mid_row("T"), MID_NAME) != attr[A_SELECT], "marks are gone after leaving the folder");
+    CHECK(!screen_has(23, "marked") && attr_at(mid_row("T"), MID_NAME) != tk_attr[TK_A_SELECT], "marks are gone after leaving the folder");
     reset();
     start_in("D/OPS/A", "<Space><Ctrl-R><Alt-X>");
     CHECK(screen_has(23, "1 marked"), "...but stay when it is read again");
@@ -3874,10 +3785,10 @@ static void test_work_double(void)
     work_drop();
     reset();
     keys("<Down><Space><Space><Ctrl-C><Alt-G>gD:\\OPS\\B\n<Ctrl-V>");
-    mouse_ev(M_PRESS, r, c + 1);
-    mouse_ev(M_RELEASE, r, c + 1);
-    mouse_ev(M_PRESS, r, c + 1);
-    mouse_ev(M_RELEASE, r, c + 1);
+    mouse_ev(TK_PRESS, r, c + 1);
+    mouse_ev(TK_RELEASE, r, c + 1);
+    mouse_ev(TK_PRESS, r, c + 1);
+    mouse_ev(TK_RELEASE, r, c + 1);
     start_in("D/OPS/A", "<Snap><Esc><Esc><Alt-X>");
     CHECK(holds("D/OPS/B/ONE.TXT", "hello") && holds("D/OPS/B/TWO.TXT", "old2"),
           "a double press on Replace replaces one file, not the next one too");
@@ -3897,10 +3808,10 @@ static void test_work_double(void)
     opened = 0;
     reset();
     keys("<Down><Del>");                   /* F00.TXT; the row under the button is another */
-    mouse_ev(M_PRESS, r, c + 1);
-    mouse_ev(M_RELEASE, r, c + 1);
-    mouse_ev(M_PRESS, r, c + 1);
-    mouse_ev(M_RELEASE, r, c + 1);
+    mouse_ev(TK_PRESS, r, c + 1);
+    mouse_ev(TK_RELEASE, r, c + 1);
+    mouse_ev(TK_PRESS, r, c + 1);
+    mouse_ev(TK_RELEASE, r, c + 1);
     t_command_hook = hook_count_open;
     start_in("D/OPS/A", "<Alt-X>");
     t_command_hook = NULL;
@@ -3913,10 +3824,10 @@ static void test_work_double(void)
     opened = 0;
     reset();
     keys(script);
-    mouse_ev(M_PRESS, r, c + 1);
-    mouse_ev(M_RELEASE, r, c + 1);
-    mouse_ev(M_PRESS, r, c + 1);
-    mouse_ev(M_RELEASE, r, c + 1);
+    mouse_ev(TK_PRESS, r, c + 1);
+    mouse_ev(TK_RELEASE, r, c + 1);
+    mouse_ev(TK_PRESS, r, c + 1);
+    mouse_ev(TK_RELEASE, r, c + 1);
     t_command_hook = hook_count_open;
     start_in("D/OPS/A", "<Alt-X>");
     t_command_hook = NULL;
@@ -3938,12 +3849,13 @@ static void look_reset(void)
     t_lines_calls = 0;
     t_report_fd = -1;
     t_rows = 25;
+    t_cols = 80;
 }
 
 /* Run DS as if DS.EXE were at argv0 (DS.INI is looked for beside it). */
 static int start_as(const char *argv0, const char *rel, const char *script)
 {
-    char name[DS_PATH], *argv[2];
+    char name[TK_PATH], *argv[2];
     int st;
     snprintf(name, sizeof name, "%s", argv0);
     argv[0] = name;
@@ -3955,6 +3867,7 @@ static int start_as(const char *argv0, const char *rel, const char *script)
     keys(script);
     st = ds_main(1, argv);
     t_nkeys = t_kpos = t_extra = 0;
+    keep_cells();
     return st;
 }
 
@@ -4054,7 +3967,7 @@ static void test_icons(void)
         /* the same for the 8-row pictures, given at 50 lines; then DS as
          * at first again, for the checks below */
         look_reset();
-        start_in("D/LOOK", "<Alt-V>5<Alt-X>");
+        start_in("D/LOOK", TO50 "<Alt-X>");
         ok = t_shape_height == 8 && t_shape_n == 2 * K_COUNT;
         for (i = 0; i < 2 * K_COUNT; i += 2)
             for (r = 0; r < 8; r++)
@@ -4117,7 +4030,7 @@ static void test_icons(void)
     /* no shapes */
     look_reset();
     t_shapes_ok = 0;
-    CHECK(start_as("DS.EXE", "D/LOOK", "<Down><Up><Alt-X>") == 0 && !icons_on && t_shape_calls == 1,
+    CHECK(start_as("DS.EXE", "D/LOOK", "<Down><Up><Alt-X>") == 0 && !t_icons_shown && t_shape_calls == 1,
           "a display that can't take shapes: DS works");
     r = mid_row("SUB");
     CHECK(r > 0 && char_at(r, 18) == 0x10 && char_at(r, 19) == ' ' && char_at(mid_row("A.C"), 18) == ' ',
@@ -4174,10 +4087,17 @@ static void test_icons_run(void)
             _exit(0);                  /* the crash key didn't crash */
         }
         close(fd[1]);
-        n = read(fd[0], got, sizeof got - 1);
+        n = 0;                         /* the child writes a byte at a time: read to the end */
+        for (;;) {
+            long k = read(fd[0], got + n, sizeof got - 1 - n);
+            if (k <= 0 || (n += k) >= (long)sizeof got - 1)
+                break;
+        }
         close(fd[0]);
-        got[n > 0 ? n : 0] = 0;
+        got[n] = 0;
         waitpid(pid, &st, 0);
+        if (!WIFSIGNALED(st) || WTERMSIG(st) != SIGILL)
+            printf("  (the child: status %d, signal %d, reported \"%s\")\n", st, WIFSIGNALED(st) ? WTERMSIG(st) : 0, got);
         CHECK(WIFSIGNALED(st) && WTERMSIG(st) == SIGILL, "the test build's crash key (Alt+F12) crashes DS, which ends by its signal");
         CHECK(n >= 2 && strstr(got, "SD"), "...after putting the shapes back, then the screen");
         look_reset();
@@ -4192,26 +4112,39 @@ static void test_lines(void)
     int rows25 = 0, rows50 = 0, r;
     puts("50 lines");
     look_reset();
-    start_in("D/BIG", "<Snap><Alt-V>5<Alt-X>");
+    start_in("D/BIG", "<Snap>" TO50 "<Alt-X>");
     for (r = 0; r < 25; r++)
         rows25 += (t_snap[r * 80 + MID_NAME] & 0xFF) == 'F' && (t_snap[r * 80 + MID_NAME + 5] & 0xFF) == '.';
-    for (r = 0; r < SR; r++)
+    for (r = 0; r < tk_rows; r++)
         rows50 += char_at(r, MID_NAME) == 'F' && char_at(r, MID_NAME + 5) == '.';
-    CHECK(SR == 50 && t_rows == 50, "View > 50 lines: the screen has 50");
+    CHECK(tk_rows == 50 && t_rows == 25, "View > Screen size, 80 x 50: the screen has 50 (and DOS its own 25 again after)");
+    last_screen();
     CHECK(rows50 - rows25 == 25 && rows25 == 20, "...and the list 25 more rows (45, not 20)");
     CHECK(t_shape_height == 8 && t_shape_calls == 2, "...and the icons are given again, 8 rows high");
     CHECK(screen_has(49, "F1 Help") && screen_has(48, "0 folders, 5000 files"), "...the status and key rows at the bottom");
     look_reset();
-    start_in("D/BIG", "<Alt-V>5<Alt-V><Snap><Esc><Alt-V>5<Alt-X>");
+    start_in("D/BIG", TO50 "<Alt-V><Snap><Esc>" TO25 "<Alt-X>");
     use_snap();
-    r = screen_find("50 lines");
-    CHECK(r > 0 && screen_has(r, " On ") && screen_has(screen_find(" Hidden files"), " Off "),
-          "View shows 50 lines as On, Hidden files as Off");
-    CHECK(SR == 25 && t_shape_height == 16 && t_shape_calls == 3, "...and choosing it again goes back to 25, icons 16 rows high");
+    r = screen_find(" Hidden files");
+    CHECK(r > 0 && screen_has(r, " Off "), "View shows Hidden files as Off");
+    look_reset();
+    start_in("D/BIG", TO50 "<Alt-V>s<Snap><Esc>" TO25 "<Alt-X>");
+    use_snap();
+    t_rows = 50;                       /* the snapshot is of the 50-row screen */
+    r = screen_find("80 x 50");
+    CHECK(r > 0 && char_at(r, col_of(r, "80 x 50") - 3) == 0x10 && !screen_has(screen_find("80 x 25"), "\x10"),
+          "the size list marks the size the screen has");
+    t_rows = 25;
+    CHECK(tk_rows == 25 && t_shape_height == 16 && t_shape_calls == 3, "...and choosing it again goes back to 25, icons 16 rows high");
     look_reset();
     t_lines_ok = 0;
-    start_in("D/BIG", "<Alt-V>5<Snap><Enter><Alt-X>");
-    CHECK(SR == 25 && snap_has("can't show 50 lines"), "a screen that can't: DS says so and stays at 25");
+    start_in("D/BIG", "<Alt-V>s<Snap><Esc><Alt-X>");
+    CHECK(tk_rows == 25 && snap_has("as DOS had it") && !snap_has("80 x 50"),
+          "a screen that can't change: the list offers only DOS's own size");
+    look_reset();
+    t_size_fail = 1;
+    start_in("D/BIG", TO50 "<Snap><Enter><Alt-X>");
+    CHECK(tk_rows == 25 && snap_has("could not change to 80 x 50"), "a size the display refuses: TK says so and stays at 25");
     look_reset();
 }
 
@@ -4261,7 +4194,7 @@ static void test_settings(void)
     unlink(at("C/CFG/DS.INI"));
     look_reset();
     st = start_as("C:\\CFG\\DS.EXE", "D/PROJ", "<Alt-X>");
-    CHECK(st == 0 && t_shape_calls == 1 && SR == 25 && mid_row(".hidden") < 0,
+    CHECK(st == 0 && t_shape_calls == 1 && tk_rows == 25 && mid_row(".hidden") < 0,
           "no DS.INI: 25 lines, icons, no hidden files");
     CHECK(!there("C/CFG/DS.INI"), "...and DS writes none when nothing changed");
 
@@ -4269,18 +4202,18 @@ static void test_settings(void)
     look_reset();
     start_as("C:\\CFG\\DS.EXE", "D/PROJ", "<Alt-V>i<Alt-X>");
     s = read_ini();
-    CHECK(strstr(s, "icons = no\r\n") && !icons_on, "View > Icons turns them off, and DS.INI says icons = no");
+    CHECK(strstr(s, "icons = no\r\n") && !t_icons_shown, "View > Icons turns them off, and DS.INI says icons = no");
     CHECK(strstr(s, "# my settings\r\n") == s && strstr(s, "colour = red\r\n") && strstr(s, "[later]\r\n"),
           "...keeping the lines DS doesn't know, in their places");
-    CHECK(strstr(s, "lines = 25\r\n") && strstr(s, "hidden = no\r\n"), "...and adding the other settings");
+    CHECK(strstr(s, "screen = default\r\n") && strstr(s, "hidden = no\r\n"), "...and adding the other settings");
     CHECK(!there("C/CFG/DS$INI.TMP"), "...with no temporary file left");
     look_reset();
     start_as("C:\\CFG\\DS.EXE", "D/PROJ", "<Alt-X>");
-    CHECK(t_shape_calls == 0 && !icons_on && char_at(mid_row("EMPTY"), 18) == 0x10,
+    CHECK(t_shape_calls == 0 && !t_icons_shown && char_at(mid_row("EMPTY"), 18) == 0x10,
           "the next start gives no shapes: the plain characters");
     look_reset();
     start_as("C:\\CFG\\DS.EXE", "D/PROJ", "<Alt-V>i<Alt-X>");
-    CHECK(strstr(read_ini(), "icons = yes\r\n") && icons_on, "...and View > Icons turns them on again");
+    CHECK(strstr(read_ini(), "icons = yes\r\n") && t_icons_shown, "...and View > Icons turns them on again");
 
     write_ini("hidden = yes\n");
     look_reset();
@@ -4299,33 +4232,302 @@ static void test_settings(void)
     write_ini("lines = 50\n");
     look_reset();
     start_as("C:\\CFG\\DS.EXE", "D/PROJ", "<Alt-X>");
-    CHECK(SR == 50 && t_shape_height == 8 && t_shape_calls == 1, "lines = 50: DS starts at 50 lines, its icons 8 rows high");
+    CHECK(tk_rows == 50 && t_shape_height == 8 && t_shape_calls == 1, "lines = 50: DS starts at 50 lines, its icons 8 rows high");
     look_reset();
-    start_as("C:\\CFG\\DS.EXE", "D/PROJ", "<Alt-V>5<Alt-X>");
-    CHECK(SR == 25 && strstr(read_ini(), "lines = 25\r\n"), "...and View > 50 lines goes back to 25 and says so");
+    start_as("C:\\CFG\\DS.EXE", "D/PROJ", TO25 "<Alt-X>");
+    CHECK(tk_rows == 25 && strstr(read_ini(), "screen = 80x25\r\n"), "...and View > Screen size, 80 x 25, goes back to 25 and says so");
 
     write_ini("icons = yes\nicons = no\n");
     look_reset();
     start_as("C:\\CFG\\DS.EXE", "D/PROJ", "<Alt-X>");
-    CHECK(!icons_on, "a key written twice: the last line counts");
+    CHECK(!t_icons_shown, "a key written twice: the last line counts");
     look_reset();
     start_as("C:\\CFG\\DS.EXE", "D/PROJ", "<Alt-V>i<Alt-X>");
     look_reset();
     start_as("C:\\CFG\\DS.EXE", "D/PROJ", "<Alt-X>");
-    CHECK(icons_on && !strstr(read_ini(), "icons = no"), "...and a change is written to every line of it, so it lasts");
+    CHECK(t_icons_shown && !strstr(read_ini(), "icons = no"), "...and a change is written to every line of it, so it lasts");
 
     write_ini("lines = 7\nicons = maybe\nhidden = what\n");
     look_reset();
     start_as("C:\\CFG\\DS.EXE", "D/PROJ", "<Alt-X>");
-    CHECK(SR == 25 && t_shape_calls == 1 && mid_row(".hidden") < 0, "values DS doesn't know: the defaults");
+    CHECK(tk_rows == 25 && t_shape_calls == 1 && mid_row(".hidden") < 0, "values DS doesn't know: the defaults");
 
     look_reset();
     st = start_as("C:\\NOPE\\DS.EXE", "D/PROJ", "<Alt-V>i<Alt-V>h<Snap><Alt-X>");
-    CHECK(st == 0 && !icons_on && mid_row(".hidden") > 0 && !snap_has("DS.INI") && !there("C/NOPE"),
+    CHECK(st == 0 && !t_icons_shown && mid_row(".hidden") > 0 && !snap_has("DS.INI") && !there("C/NOPE"),
           "a DS.INI that can't be written: the settings change all the same, and nothing is said");
     unlink(at("C/CFG/DS.INI"));
     rmdir(at("C/CFG"));
     look_reset();
+}
+
+/* ---- DS 0.3: the screen's size, and TK's key order ------------------------------- */
+
+#define LONG_NAME "A_RATHER_LONG_NAME_OF_A_FILE.TXT"        /* 32 characters */
+#define DIGITS "01234567890123456789012345678901234567890123456789"   /* 50 */
+
+/* D/WIDE holds one file with a long name, its one line 50 digits. */
+static void make_wide(void)
+{
+    mkdir(at("D/WIDE"), 0755);
+    make_text("D/WIDE/" LONG_NAME, DIGITS "\n", 0, 0);
+}
+
+/* How many of the 50 digits the preview's first row shows. */
+static int digits_shown(int col)
+{
+    int n = 0;
+    while (n < 50 && char_at(2, col + n) == DIGITS[n])
+        n++;
+    return n;
+}
+
+/* DS at cols x rows, in D/WIDE and D/BIG: the three columns share the
+ * width as on 80 (16, 31 and 33 eightieths), and every row is used. */
+static void check_layout(int cols, int rows, const char *how)
+{
+    int lw = cols * 16 / 80, mw = cols * 31 / 80, rc = lw + mw, nw = mw - 2 - 17, ok;
+    char what[200], name[64];
+    snprintf(name, sizeof name, "%.*s", nw < 32 ? nw : 32, LONG_NAME);
+    last_screen();
+    snprintf(what, sizeof what, "%dx%d (%s): DS has the size, the frame on its edges, status and keys at the bottom",
+             cols, rows, how);
+    ok = tk_cols == cols && tk_rows == rows && char_at(1, 0) == TK_CH_TL && char_at(rows - 3, 0) == TK_CH_BL
+         && char_at(1, cols - 1) == TK_CH_TR && char_at(rows - 3, cols - 1) == TK_CH_BR
+         && char_at(1, lw) == TK_CH_TLL && char_at(1, rc - 1) == TK_CH_TRR && char_at(1, rc) == TK_CH_TL
+         && screen_has(rows - 1, "F1 Help") && screen_has(rows - 2, "0 folders, 1 file");
+    CHECK(ok, what);
+    snprintf(what, sizeof what, "%dx%d: the name column is %d wide, the preview's text %d", cols, rows, nw, cols - rc - 4);
+    CHECK(!strcmp(cells(2, lw + 4, nw), name) && digits_shown(rc + 2) == (cols - rc - 4 < 50 ? cols - rc - 4 : 50), what);
+}
+
+static void check_list_rows(int cols, int rows)
+{
+    int lw = cols * 16 / 80;
+    char what[120];
+    last_screen();
+    snprintf(what, sizeof what, "%dx%d: the list fills every row between the frames (%d files shown)", cols, rows, rows - 5);
+    CHECK(tk_rows == rows && char_at(rows - 4, lw + 4) == 'F' && char_at(2, lw + 4) == 'F'
+          && cells(rows - 4, lw + 4, 9)[0] == 'F' && !strcmp(cells(rows - 4, lw + 4, 9), (rows == 25 ? "F0019.TXT" : rows == 43 ? "F0037.TXT" : "F0054.TXT"))
+          && char_at(rows - 3, lw + 4) == TK_CH_HH, what);
+}
+
+static void test_sizes(void)
+{
+    puts("The screen's size: layout from 80x25 to 132x60");
+    unsetenv("DOSDEV_SCREEN");
+    make_wide();
+    mkdir(at("C/CFG"), 0755);
+
+    look_reset();                      /* DOS's 80 x 25 */
+    start_in("D/WIDE", "<Alt-X>");
+    check_layout(80, 25, "DOS's");
+    look_reset();
+    start_in("D/BIG", "<Alt-X>");
+    check_list_rows(80, 25);
+
+    write_ini("screen = 80x60\n");     /* DS's own size */
+    look_reset();
+    start_as("C:\\CFG\\DS.EXE", "D/WIDE", "<Alt-X>");
+    check_layout(80, 60, "DS.INI");
+    look_reset();
+    start_as("C:\\CFG\\DS.EXE", "D/BIG", "<Alt-X>");
+    check_list_rows(80, 60);
+    unlink(at("C/CFG/DS.INI"));
+
+    setenv("DOSDEV_SCREEN", "132x43", 1);   /* DOSDev's */
+    look_reset();
+    start_in("D/WIDE", "<Alt-X>");
+    check_layout(132, 43, "DOSDEV_SCREEN");
+    look_reset();
+    start_in("D/BIG", "<Alt-X>");
+    check_list_rows(132, 43);
+    unsetenv("DOSDEV_SCREEN");
+
+    look_reset();                      /* DOS's own 132 x 60 */
+    t_cols = 132;
+    t_rows = 60;
+    start_in("D/WIDE", "<Alt-X>");
+    check_layout(132, 60, "DOS's");
+    look_reset();
+    t_cols = 132;
+    t_rows = 60;
+    start_in("D/BIG", "<Alt-X>");
+    check_list_rows(132, 60);
+    CHECK(t_cols == 132 && t_rows == 60, "...and DOS keeps its own size after");
+
+    look_reset();                      /* moving at 132 x 60: the bar, the preview's scrolling, the mouse */
+    t_cols = 132;
+    t_rows = 60;
+    start_in("D/BIG", "<End><Alt-X>");
+    last_screen();
+    CHECK(panel_sel() && !strcmp(panel_sel()->name, "F4999.TXT") && !strcmp(cells(56, 26 + 4, 9), "F4999.TXT") && attr_at(56, 26 + 4) == tk_attr[TK_A_LISTSEL],
+          "132x60: End goes to the last file, on the list's last row");
+    look_reset();
+    t_cols = 132;
+    t_rows = 60;
+    keys("");
+    start_in("D/WIDE", "<Alt-V><Snap><Esc><Alt-X>");
+    CHECK(snap_has(" Screen size... "), "132x60: the menus open as on 80");
+    {
+        unsigned short plain, shown;
+        look_reset();
+        t_cols = 132;
+        t_rows = 60;
+        start_in("D/WIDE", "<Snap><Alt-X>");
+        plain = t_snap[59 * 132 + 131];
+        look_reset();
+        t_cols = 132;
+        t_rows = 60;
+        t_move(59, 131);
+        start_in("D/WIDE", "<Snap><Alt-X>");
+        shown = t_snap[59 * 132 + 131];
+        CHECK(shown == (unsigned short)((plain & 0x77FF) ^ 0x7700) && shown != plain,
+              "132x60: TK draws the pointer, and it reaches the last row and column");
+    }
+    rmdir(at("C/CFG"));
+    look_reset();
+}
+
+/* The size rule: DS's own saved size wins; else DOSDev's (DOSDEV_SCREEN);
+ * else DOS's. A DOSDEV_SCREEN that is ill-formed, or a size this display
+ * does not offer, is ignored without a word. */
+static void test_size_rule(void)
+{
+    static const char *bad[] = { "132x44", "132x43;", " 132x43", "132X43x", "x43", "132x", "99999x25", "-80x25",
+                                 "80x25 ", "0x0", "", "\xff" "80x50" };
+    int i, ok = 1;
+    puts("The screen's size: DS's own, else DOSDev's, else DOS's");
+    mkdir(at("C/CFG"), 0755);
+    unlink(at("C/CFG/DS.INI"));
+
+    setenv("DOSDEV_SCREEN", "132x43", 1);
+    look_reset();
+    start_as("C:\\CFG\\DS.EXE", "D/PROJ", "<Alt-X>");
+    CHECK(tk_cols == 132 && tk_rows == 43 && !there("C/CFG/DS.INI"), "no size of DS's own: DOSDev's, and nothing written");
+    write_ini("screen = 80x50\n");
+    look_reset();
+    start_as("C:\\CFG\\DS.EXE", "D/PROJ", "<Alt-X>");
+    CHECK(tk_cols == 80 && tk_rows == 50, "DS's own size wins over DOSDev's");
+    write_ini("screen = default\n");
+    look_reset();
+    start_as("C:\\CFG\\DS.EXE", "D/PROJ", "<Alt-X>");
+    CHECK(tk_cols == 132 && tk_rows == 43, "screen = default: DOSDev's");
+    write_ini("lines = 50\n");
+    look_reset();
+    start_as("C:\\CFG\\DS.EXE", "D/PROJ", "<Alt-X>");
+    CHECK(tk_cols == 80 && tk_rows == 50, "DS 0.2's lines = 50 is DS's own 80 x 50, and wins too");
+
+    unlink(at("C/CFG/DS.INI"));
+    for (i = 0; i < (int)(sizeof bad / sizeof bad[0]); i++) {
+        setenv("DOSDEV_SCREEN", bad[i], 1);
+        look_reset();
+        start_as("C:\\CFG\\DS.EXE", "D/PROJ", "<Snap><Alt-X>");
+        if (tk_cols != 80 || tk_rows != 25 || !snap_has("F1 Help") || snap_has("DOSDEV") || t_lines_calls)
+            ok = 0;
+    }
+    CHECK(ok, "an ill-formed DOSDEV_SCREEN, or a size the display doesn't offer: DOS's 80 x 25, nothing said or set");
+
+    setenv("DOSDEV_SCREEN", "132x43", 1);
+    write_ini("screen = 80x50\n");
+    look_reset();
+    start_as("C:\\CFG\\DS.EXE", "D/PROJ", "<Alt-V>s<Home><Snap>\n<Alt-X>");
+    CHECK(snap_has("DOSDev's setting (132 x 43)"), "View > Screen size offers DOSDev's setting first, with its size");
+    CHECK(tk_cols == 132 && tk_rows == 43 && strstr(read_ini(), "screen = default\r\n"),
+          "...which takes DOSDev's size and forgets DS's own");
+    look_reset();
+    start_as("C:\\CFG\\DS.EXE", "D/PROJ", "<Alt-V>s<End>\n<Alt-X>");
+    CHECK(tk_cols == 132 && tk_rows == 60 && strstr(read_ini(), "screen = 132x60\r\n"), "another size is DS's own, saved");
+    look_reset();
+    start_as("C:\\CFG\\DS.EXE", "D/PROJ", "<Alt-X>");
+    CHECK(tk_cols == 132 && tk_rows == 60, "...and the next start has it, over DOSDev's");
+
+    unsetenv("DOSDEV_SCREEN");
+    write_ini("screen = 80x43\n");     /* (80 wide, as the snapshot is read) */
+    look_reset();
+    start_as("C:\\CFG\\DS.EXE", "D/PROJ", "<Alt-V>s<Home><Snap>\n<Alt-X>");
+    CHECK(snap_has("No size of its own (DOS's)") && tk_cols == 80 && tk_rows == 25 && strstr(read_ini(), "screen = default\r\n"),
+          "outside DOSDev, the first entry is DOS's own size, and forgets DS's");
+    setenv("DOSDEV_THEME", "midnight", 1);
+    look_reset();
+    start_as("C:\\CFG\\DS.EXE", "D/PROJ", "<Alt-V>s<Snap><Esc><Alt-X>");
+    CHECK(snap_has("DOSDev's setting (DOS's own size)"), "...in DOSDev with no DOSDEV_SCREEN, DOSDev's setting is DOS's own size");
+    unsetenv("DOSDEV_THEME");
+
+    write_ini("screen = 132x60\n");
+    look_reset();
+    t_lines_ok = 0;
+    start_as("C:\\CFG\\DS.EXE", "D/PROJ", "<Snap><Alt-X>");
+    CHECK(tk_cols == 80 && tk_rows == 25 && snap_has("F1 Help"), "a saved size the display can't show: DOS's, nothing said");
+    unlink(at("C/CFG/DS.INI"));
+    rmdir(at("C/CFG"));
+    look_reset();
+}
+
+/* TK's key order: the menus (Alt+letter, F10), then the menu items' F,
+ * Ctrl and Alt keys, then DS's own keys, then the items' other keys
+ * (Enter, Space). Checked in each place a key can land. */
+static int command_in(const char *rel, const char *script)
+{
+    char s[200];
+    reset();
+    ncmds = 0;
+    t_command_hook = record_command;
+    snprintf(s, sizeof s, "%s<Esc><Alt-X>", script);
+    start_in(rel, s);
+    t_command_hook = NULL;
+    return ncmds > 0 ? cmds[0] : -1;
+}
+
+static int record_and_do(int cmd)
+{
+    if (ncmds < 64)
+        cmds[ncmds++] = cmd;
+    return 0;
+}
+
+static void test_key_order(void)
+{
+    static const struct { const char *keys; int cmd; } list[] = {
+        { "<F4>", C_EDIT }, { "<F6>", C_RENAME }, { "<F7>", C_NEWDIR }, { "<F8>", C_DELETE }, { "<F9>", C_BUILD },
+        { "<F1>", C_MANUAL }, { "<Ctrl-C>", C_COPY }, { "<Ctrl-X>", C_CUT }, { "<Ctrl-V>", C_PASTE },
+        { "<Ctrl-R>", C_REREAD }, { "<Del>", C_DELETE }, { "<Space>", C_MARK }, { "gf\n", C_OPEN },
+    };
+    static const struct { const char *keys; int cmd; } pv[] = {
+        { "<F4>", C_EDIT }, { "<F8>", C_DELETE }, { "<F1>", C_MANUAL }, { "<Ctrl-C>", C_COPY }, { "<Ctrl-R>", C_REREAD },
+        { "<Alt-F>e", C_EDIT },
+    };
+    char what[160];
+    int i, got;
+    puts("TK's key order, in every place");
+    for (i = 0; i < (int)(sizeof list / sizeof list[0]); i++) {
+        got = command_in("D/PROJ", list[i].keys);
+        snprintf(what, sizeof what, "the columns: %s gives command %d (got %d)", list[i].keys, list[i].cmd, got);
+        CHECK(got == list[i].cmd, what);
+    }
+    make_scroll();
+    for (i = 0; i < (int)(sizeof pv / sizeof pv[0]); i++) {
+        snprintf(what, sizeof what, "lo<Tab>%s", pv[i].keys);
+        got = command_in("D/SCROLL", what);
+        snprintf(what, sizeof what, "the preview with the focus: %s gives command %d (got %d)", pv[i].keys, pv[i].cmd, got);
+        CHECK(got == pv[i].cmd, what);
+    }
+    CHECK(command_in("D/SCROLL", "lo<Tab><Down><Space><PgDn><Home><End>") == C_EXIT,
+          "...where its own keys (Up, Down, PgUp, PgDn, Home, End, Space) scroll and give no command");
+    CHECK(command_in("D/PROJ", "<F2><F8><Ctrl-C><F4><Esc>") == C_EXIT,
+          "the drive list: F, Ctrl and Alt keys do nothing while it is open");
+    reset();
+    ncmds = 0;
+    t_command_hook = record_and_do;
+    start_in("D/PROJ", "<F7><F8><Ctrl-V><F4><Esc><Alt-X>");
+    t_command_hook = NULL;
+    CHECK(ncmds == 2 && cmds[0] == C_NEWDIR && cmds[1] == C_EXIT,
+          "a dialog (New folder): F and Ctrl keys do nothing while it is open");
+    CHECK(command_in("D/PROJ", "<Alt-F><F8><Esc>") == C_EXIT, "an open menu: an item's F key does nothing until it closes");
+    CHECK(command_in("D/PROJ", "<F10><Enter>\n") == C_OPEN && command_in("D/PROJ", "<F10><Left><Enter>\n") == C_ABOUT,
+          "F10 opens the File menu first (the system menu is to its left)");
+    CHECK(command_in("D/PROJ", "ma") == C_EXIT && panel_sel() && !strcmp(panel_sel()->name, "MAIN.C"),
+          "plain letters are DS's own: typing to find, not menu letters");
 }
 
 static void test_look(void)
@@ -4335,28 +4537,26 @@ static void test_look(void)
     look_reset();
     start_in("D/LOOK", "B<Alt-X>");
     r = mid_row("SUB");
-    CHECK(attr_at(r, MID_NAME) == attr[A_KEYWORD] && attr_at(r, 18) == attr[A_KEYWORD], "a folder's name, and its icon, in the folders' colour");
-    CHECK(attr_at(mid_row("PRJ"), MID_NAME) == attr[A_TEXT], "...a project's in the projects'");
-    CHECK(attr_at(mid_row("C.EXE"), MID_NAME) == attr[A_STRING] && attr_at(mid_row("D.BAT"), MID_NAME) == attr[A_STRING],
+    CHECK(attr_at(r, MID_NAME) == tk_attr[TK_A_KEYWORD] && attr_at(r, 18) == tk_attr[TK_A_KEYWORD], "a folder's name, and its icon, in the folders' colour");
+    CHECK(attr_at(mid_row("PRJ"), MID_NAME) == tk_attr[TK_A_TEXT], "...a project's in the projects'");
+    CHECK(attr_at(mid_row("C.EXE"), MID_NAME) == tk_attr[TK_A_STRING] && attr_at(mid_row("D.BAT"), MID_NAME) == tk_attr[TK_A_STRING],
           "...programs and batch files in their own");
-    CHECK(attr_at(mid_row("A.C"), MID_NAME) == attr[A_COMMENT] && attr_at(mid_row("E.BIN"), MID_NAME) == attr[A_COMMENT],
+    CHECK(attr_at(mid_row("A.C"), MID_NAME) == tk_attr[TK_A_COMMENT] && attr_at(mid_row("E.BIN"), MID_NAME) == tk_attr[TK_A_COMMENT],
           "...other files in a calmer one");
     ok = 1;
-    for (t = 1; t < NTHEMES; t++) {
-        theme_set(t);
+    for (t = 1; t < TK_NTHEMES; t++) {
+        tk_theme_set(t);
         if (kind_attr(K_FOLDER) == kind_attr(K_OTHER) || kind_attr(K_PROJECT) == kind_attr(K_OTHER)
-            || (kind_attr(K_OTHER) & 0xF0) != (attr[A_TEXT] & 0xF0) || (kind_attr(K_FOLDER) & 0xF0) != (attr[A_TEXT] & 0xF0))
+            || (kind_attr(K_OTHER) & 0xF0) != (tk_attr[TK_A_TEXT] & 0xF0) || (kind_attr(K_FOLDER) & 0xF0) != (tk_attr[TK_A_TEXT] & 0xF0))
             ok = 0;
     }
-    theme_done();
     CHECK(ok, "...in every theme: on the column's background, folders apart from files");
 
     /* the lit button */
     reset();
-    scr_init();
-    theme_set(0);
+    ui_open();
     keys("");
-    ui_ask_def("Delete", "Delete MAIN.C?", "~D~elete|Cancel", 1);
+    tk_ask("Delete", "Delete MAIN.C?", "~D~elete|Cancel", 1);
     use_snap();
     r = screen_find("Cancel");
     a = r > 0 ? col_of(r, "Delete") : -1;
@@ -4370,9 +4570,9 @@ static void test_look(void)
     look_reset();
     start_in("D/PROJ", "<F1><Snap><Esc><Alt-X>");
     use_snap();
-    CHECK(attr_at(23, 40) == attr[A_STATUS] && screen_has(24, "F1 Help") && attr_at(22, 79) != attr[A_STATUS],
+    CHECK(attr_at(23, 40) == tk_attr[TK_A_STATUS] && screen_has(24, "F1 Help") && attr_at(22, 79) != tk_attr[TK_A_STATUS],
           "the manual's window and its shadow stay above the status row");
-    CHECK(char_at(21, 2) == CH_BLL, "...its bottom edge on the desktop's last row but one");
+    CHECK(char_at(21, 2) == TK_CH_BLL, "...its bottom edge on the desktop's last row but one");
 
     /* the Go menu's drives */
     look_reset();
@@ -4447,6 +4647,9 @@ int main(int argc, char **argv)
     test_lines();
     test_scroll_halves();
     test_settings();
+    test_sizes();
+    test_size_rule();
+    test_key_order();
     test_look();
     printf("\n%d passed, %d failed\n", passes, fails);
     return fails != 0;

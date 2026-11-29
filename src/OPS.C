@@ -79,14 +79,14 @@ static int fail_errno(Run *r, const char *path, int e)
 
 static int same(const char *a, const char *b)
 {
-    return eq_nocase(a, b);
+    return tk_eq_nocase(a, b);
 }
 
 /* Is path inside the folder dir (at any depth), as written? */
 static int inside_text(const char *path, const char *dir)
 {
     size_t n = strlen(dir);
-    char head[DS_PATH];
+    char head[TK_PATH];
     if (strlen(path) <= n)
         return 0;
     snprintf(head, sizeof head, "%.*s", (int)n, path);
@@ -98,7 +98,7 @@ static int inside_text(const char *path, const char *dir)
  * link) are seen to be one. */
 static int same_place(const char *a, const char *b)
 {
-    char ta[DS_PATH], tb[DS_PATH];
+    char ta[TK_PATH], tb[TK_PATH];
     if (same(a, b))
         return 1;
     return !fs_true_name(a, ta) && !fs_true_name(b, tb) && same(ta, tb);
@@ -106,7 +106,7 @@ static int same_place(const char *a, const char *b)
 
 static int inside(const char *path, const char *dir)
 {
-    char tp[DS_PATH], td[DS_PATH];
+    char tp[TK_PATH], td[TK_PATH];
     if (inside_text(path, dir))
         return 1;
     return !fs_true_name(path, tp) && !fs_true_name(dir, td) && inside_text(tp, td);
@@ -117,7 +117,7 @@ static int inside(const char *path, const char *dir)
  * another file, so OPS.C never works on one. */
 static int join(const char *dir, const char *name, char *out)
 {
-    if (strlen(dir) + 1 + strlen(name) >= DS_PATH) {
+    if (strlen(dir) + 1 + strlen(name) >= TK_PATH) {
         out[0] = 0;
         return -1;
     }
@@ -127,15 +127,15 @@ static int join(const char *dir, const char *name, char *out)
 
 #define TOO_LONG "A path in it is too long for DS."
 
-static int is_dir(const Entry *e)
+static int is_dir(const TK_Entry *e)
 {
-    return (e->attr & FA_DIR) && !(e->attr & FA_LINK);
+    return (e->attr & TK_FA_DIR) && !(e->attr & TK_FA_LINK);
 }
 
 /* A name in dir that nothing has: DS$TMP.000 ... DS$TMP.999. */
 static int temp_name(const char *dir, char *out)
 {
-    Entry e;
+    TK_Entry e;
     int i;
     for (i = 0; i < 1000; i++) {
         char n[24];
@@ -170,9 +170,9 @@ static int progress(Run *r, const char *path)
 
 /* ---- counting ---------------------------------------------------------------------------- */
 
-static int count(const char *path, const Entry *self, int *files, int *folders, long long *bytes)
+static int count(const char *path, const TK_Entry *self, int *files, int *folders, long long *bytes)
 {
-    Entry *e;
+    TK_Entry *e;
     int n, i, st = 0;
     if (!is_dir(self)) {
         (*files)++;
@@ -183,7 +183,7 @@ static int count(const char *path, const Entry *self, int *files, int *folders, 
     if (fs_read(path, &e, &n, 1))
         return -1;
     for (i = 0; i < n && !st; i++) {
-        char p[DS_PATH];
+        char p[TK_PATH];
         st = join(path, e[i].name, p) ? -1 : count(p, &e[i], files, folders, bytes);
     }
     free(e);
@@ -192,7 +192,7 @@ static int count(const char *path, const Entry *self, int *files, int *folders, 
 
 int ops_count(const char *path, int *files, int *folders)
 {
-    Entry e;
+    TK_Entry e;
     long long bytes = 0;
     *files = *folders = 0;
     if (fs_stat(path, &e))
@@ -204,14 +204,14 @@ int ops_count(const char *path, int *files, int *folders)
 
 /* The bytes of src into the new file tmp, which is checked for its size
  * and given src's time. On any failure tmp is removed. */
-static int write_copy(Run *r, const char *src, const Entry *se, const char *tmp)
+static int write_copy(Run *r, const char *src, const TK_Entry *se, const char *tmp)
 {
     static char buf[16384];
     FILE *in = fs_open(src, "rb"), *out;
     long long done = 0;
     size_t got;
     int e = 0;
-    Entry te;
+    TK_Entry te;
     if (!in)
         return fail_errno(r, src, errno);
     out = fs_open(tmp, "wb");
@@ -253,10 +253,10 @@ static int write_copy(Run *r, const char *src, const Entry *se, const char *tmp)
 
 /* The file src into the folder dir as name: through a temporary name,
  * and over a file already there only when the user says so. */
-static int copy_file(Run *r, const char *src, const Entry *se, const char *dir, const char *name)
+static int copy_file(Run *r, const char *src, const TK_Entry *se, const char *dir, const char *name)
 {
-    char to[DS_PATH], tmp[DS_PATH], old[DS_PATH];
-    Entry te;
+    char to[TK_PATH], tmp[TK_PATH], old[TK_PATH];
+    TK_Entry te;
     int there, a;
     if (join(dir, name, to))
         return fail(r, src, TOO_LONG);
@@ -292,12 +292,12 @@ static int copy_file(Run *r, const char *src, const Entry *se, const char *dir, 
         return a;
     if (there) {
         /* the old one out of the way, under a temporary name of its own */
-        if (te.attr & FA_RDONLY)
-            fs_set_attr(to, te.attr & ~FA_RDONLY);
+        if (te.attr & TK_FA_RDONLY)
+            fs_set_attr(to, te.attr & ~TK_FA_RDONLY);
         if (temp_name(dir, old) || fs_rename(to, old)) {
             int e = errno;
             fs_remove(tmp);
-            if (te.attr & FA_RDONLY)
+            if (te.attr & TK_FA_RDONLY)
                 fs_set_attr(to, te.attr);
             return fail(r, to, e == EEXIST ? "It couldn't be replaced." : errno_text(e));
         }
@@ -309,16 +309,16 @@ static int copy_file(Run *r, const char *src, const Entry *se, const char *dir, 
             return fail_errno(r, to, e);
         }
         if (!fs_rename(old, to)) {     /* the old one back as it was */
-            if (te.attr & FA_RDONLY)
+            if (te.attr & TK_FA_RDONLY)
                 fs_set_attr(to, te.attr);
             fs_remove(tmp);
             return fail_errno(r, to, e);
         }
         {
             char why[80];
-            if (te.attr & FA_RDONLY)   /* kept under its temporary name, read-only as it was */
+            if (te.attr & TK_FA_RDONLY)   /* kept under its temporary name, read-only as it was */
                 fs_set_attr(old, te.attr);
-            snprintf(why, sizeof why, "Not renamed: the new copy is %s, the old file %s.", base_name(tmp), base_name(old));
+            snprintf(why, sizeof why, "Not renamed: the new copy is %s, the old file %s.", tk_base_name(tmp), tk_base_name(old));
             return fail(r, to, why);
         }
     }
@@ -327,21 +327,21 @@ static int copy_file(Run *r, const char *src, const Entry *se, const char *dir, 
     if (there && fs_remove(old)) {
         char why[80];
         r->res->files++;               /* the copy is whole, in its place */
-        snprintf(why, sizeof why, "The file it replaced couldn't be removed; it is now %s.", base_name(old));
+        snprintf(why, sizeof why, "The file it replaced couldn't be removed; it is now %s.", tk_base_name(old));
         return fail(r, to, why);
     }
     r->res->files++;
     return GO;
 }
 
-static int copy_item(Run *r, const char *src, const Entry *se, const char *dir, const char *name);
+static int copy_item(Run *r, const char *src, const TK_Entry *se, const char *dir, const char *name);
 
 /* A folder and all inside it, into dir as name. If a folder of that name
  * is there already, what is copied goes into it. */
 static int copy_dir(Run *r, const char *src, const char *dir, const char *name)
 {
-    char to[DS_PATH];
-    Entry te, *e;
+    char to[TK_PATH];
+    TK_Entry te, *e;
     int n, i, st = GO;
     if (join(dir, name, to))
         return fail(r, src, TOO_LONG);
@@ -356,14 +356,14 @@ static int copy_dir(Run *r, const char *src, const char *dir, const char *name)
     if (fs_read(src, &e, &n, 1))
         return fail(r, src, "The folder can't be read.");
     for (i = 0; i < n && st == GO; i++) {
-        char p[DS_PATH];
+        char p[TK_PATH];
         st = join(src, e[i].name, p) ? fail(r, src, TOO_LONG) : copy_item(r, p, &e[i], to, e[i].name);
     }
     free(e);
     return st;
 }
 
-static int copy_item(Run *r, const char *src, const Entry *se, const char *dir, const char *name)
+static int copy_item(Run *r, const char *src, const TK_Entry *se, const char *dir, const char *name)
 {
     int i;
     for (i = 0; i < r->nskip; i++)
@@ -371,7 +371,7 @@ static int copy_item(Run *r, const char *src, const Entry *se, const char *dir, 
             r->res->skipped++;         /* an original the user said to leave */
             return GO;
         }
-    if ((se->attr & FA_LINK) && (se->attr & FA_DIR)) {
+    if ((se->attr & TK_FA_LINK) && (se->attr & TK_FA_DIR)) {
         r->res->skipped++;             /* a link to a folder is not followed */
         return GO;
     }
@@ -382,8 +382,8 @@ static int copy_item(Run *r, const char *src, const Entry *se, const char *dir, 
  * or where names are 8.3, NAME~1.EXT ... NAME~9.EXT. */
 static int copy_name(const char *dir, const char *name, char *out)
 {
-    char n[DS_PATH], p[DS_PATH];
-    Entry e;
+    char n[TK_PATH], p[TK_PATH];
+    TK_Entry e;
     int i;
     for (i = 1; i <= 9; i++) {
         if (fs_long_names(dir)) {
@@ -399,7 +399,7 @@ static int copy_name(const char *dir, const char *name, char *out)
         if (join(dir, n, p))
             return -1;
         if (fs_stat(p, &e)) {
-            snprintf(out, DS_PATH, "%s", n);
+            snprintf(out, TK_PATH, "%s", n);
             return 0;
         }
     }
@@ -408,10 +408,10 @@ static int copy_name(const char *dir, const char *name, char *out)
 
 /* ---- deleting ---------------------------------------------------------------------------------- */
 
-static int delete_item(Run *r, const char *path, const Entry *e)
+static int delete_item(Run *r, const char *path, const TK_Entry *e)
 {
     int a, attr = e->attr & FA_SPECIAL;
-    if (e->attr & FA_LINK) {
+    if (e->attr & TK_FA_LINK) {
         /* the link itself, never what it leads to */
         if (progress(r, path))
             return STOPPED;
@@ -432,36 +432,36 @@ static int delete_item(Run *r, const char *path, const Entry *e)
             return STOPPED;
     }
     if (is_dir(e)) {
-        Entry *in;
+        TK_Entry *in;
         int n, i, st = GO, skipped = r->res->skipped;
         if (fs_read(path, &in, &n, 1))
             return fail(r, path, "The folder can't be read.");
-        if (attr & FA_RDONLY)
-            fs_set_attr(path, attr & ~FA_RDONLY);
+        if (attr & TK_FA_RDONLY)
+            fs_set_attr(path, attr & ~TK_FA_RDONLY);
         for (i = 0; i < n && st == GO; i++) {
-            char p[DS_PATH];
+            char p[TK_PATH];
             st = join(path, in[i].name, p) ? fail(r, path, TOO_LONG) : delete_item(r, p, &in[i]);
         }
         free(in);
         if (st != GO || r->res->skipped != skipped) {
-            if (attr & FA_RDONLY)
+            if (attr & TK_FA_RDONLY)
                 fs_set_attr(path, attr);
             return st;                 /* what was kept keeps its folder */
         }
         if (fs_rmdir(path)) {
             int er = errno;
-            if (attr & FA_RDONLY)
+            if (attr & TK_FA_RDONLY)
                 fs_set_attr(path, attr);
             return fail_errno(r, path, er);
         }
         r->res->folders++;
         return GO;
     }
-    if (attr & FA_RDONLY)
-        fs_set_attr(path, attr & ~FA_RDONLY);
+    if (attr & TK_FA_RDONLY)
+        fs_set_attr(path, attr & ~TK_FA_RDONLY);
     if (fs_remove(path)) {
         int er = errno;
-        if (attr & FA_RDONLY)
+        if (attr & TK_FA_RDONLY)
             fs_set_attr(path, attr);
         return fail_errno(r, path, er);
     }
@@ -478,15 +478,15 @@ static int put_back(Run *r, const char *tmp, const char *path, const char *why)
     char w[80];
     if (!fs_rename(tmp, path))
         return fail(r, path, why);
-    snprintf(w, sizeof w, "It couldn't be named again; it is now %s, in the same folder.", base_name(tmp));
+    snprintf(w, sizeof w, "It couldn't be named again; it is now %s, in the same folder.", tk_base_name(tmp));
     snprintf(r->res->tmp_name, sizeof r->res->tmp_name, "%s", tmp);
     return fail(r, path, w);
 }
 
 static void add_path(char ***v, int *n, const char *path)
 {
-    *v = xrealloc(*v, (*n + 1) * sizeof **v);
-    (*v)[(*n)++] = xstrdup(path);
+    *v = tk_alloc(*v, (*n + 1) * sizeof **v);
+    (*v)[(*n)++] = tk_strdup(path);
 }
 
 static int listed(char **v, int n, const char *path)
@@ -502,10 +502,10 @@ static int listed(char **v, int n, const char *path)
  * before anything is copied or removed: ANS_SKIP puts it on the list of
  * those to leave (copy_item then skips it, so no original is removed),
  * ANS_STOP stops. A folder left is left whole. */
-static int ask_originals(Run *r, const char *path, const Entry *e)
+static int ask_originals(Run *r, const char *path, const TK_Entry *e)
 {
     int attr = e->attr & FA_SPECIAL, a, st = GO;
-    if (attr && !(e->attr & FA_LINK)) {
+    if (attr && !(e->attr & TK_FA_LINK)) {
         a = ask(r->ask->original ? r->ask->original : r->ask->special, NULL, path, attr, &r->original_all);
         if (a == ANS_STOP)
             return STOPPED;
@@ -516,12 +516,12 @@ static int ask_originals(Run *r, const char *path, const Entry *e)
         add_path(&r->ok, &r->nok, path);   /* asked, and to be moved */
     }
     if (is_dir(e)) {
-        Entry *in;
+        TK_Entry *in;
         int n, i;
         if (fs_read(path, &in, &n, 1))
             return fail(r, path, "The folder can't be read.");
         for (i = 0; i < n && st == GO; i++) {
-            char p[DS_PATH];
+            char p[TK_PATH];
             st = join(path, in[i].name, p) ? fail(r, path, TOO_LONG) : ask_originals(r, p, &in[i]);
         }
         free(in);
@@ -535,26 +535,26 @@ static int ask_originals(Run *r, const char *path, const Entry *e)
  * original is first renamed: if the copy went with it, the two were one
  * file (a drive that is another's folder), and it is put back. A folder
  * goes once empty. */
-static int remove_moved(Run *r, const char *src, const Entry *se, const char *to)
+static int remove_moved(Run *r, const char *src, const TK_Entry *se, const char *to)
 {
-    Entry te, now;
+    TK_Entry te, now;
     int attr;
     if (fs_stat(src, &now))
         return fail(r, src, "It isn't there any more.");
     attr = now.attr & FA_SPECIAL;      /* as it is now, not as it was at the start */
-    if (attr && !(now.attr & FA_LINK) && !listed(r->ok, r->nok, src)) {
+    if (attr && !(now.attr & TK_FA_LINK) && !listed(r->ok, r->nok, src)) {
         r->held++;                     /* read-only, hidden or system now, but not asked about: kept */
         return GO;
     }
     if (is_dir(se)) {
-        Entry *e;
+        TK_Entry *e;
         int n, i, st = GO, held = r->held;
         if (fs_read(src, &e, &n, 1))
             return fail(r, src, "The folder can't be read.");
-        if (attr & FA_RDONLY)
-            fs_set_attr(src, attr & ~FA_RDONLY);
+        if (attr & TK_FA_RDONLY)
+            fs_set_attr(src, attr & ~TK_FA_RDONLY);
         for (i = 0; i < n && st == GO; i++) {
-            char p[DS_PATH], q[DS_PATH];
+            char p[TK_PATH], q[TK_PATH];
             if (join(src, e[i].name, p) || join(to, e[i].name, q))
                 st = fail(r, src, TOO_LONG);
             else
@@ -569,27 +569,27 @@ static int remove_moved(Run *r, const char *src, const Entry *se, const char *to
                 return GO;
             }
         }
-        if (attr & FA_RDONLY)
+        if (attr & TK_FA_RDONLY)
             fs_set_attr(src, attr);    /* kept: as it was */
         return st;
     }
-    if ((se->attr & FA_LINK) && (se->attr & FA_DIR))
+    if ((se->attr & TK_FA_LINK) && (se->attr & TK_FA_DIR))
         return fail(r, src, "A link to a folder isn't moved.");
     if (same(src, to) || fs_stat(to, &te) || is_dir(&te) || te.size != se->size) {
         r->badcopy = 1;
         return fail(r, src, "Its copy isn't there as it should be, so it was kept.");
     }
     {
-        char dir[DS_PATH], tmp[DS_PATH];
+        char dir[TK_PATH], tmp[TK_PATH];
         fs_parent(src, dir);
         if (temp_name(dir, tmp) || fs_rename(src, tmp))
             return fail(r, src, "It couldn't be removed after it was copied; both are kept.");
         if (fs_stat(to, &te))
             return put_back(r, tmp, src, "It and its copy are the same file, so it was kept.");
-        if (attr & FA_RDONLY)
-            fs_set_attr(tmp, attr & ~FA_RDONLY);
+        if (attr & TK_FA_RDONLY)
+            fs_set_attr(tmp, attr & ~TK_FA_RDONLY);
         if (fs_remove(tmp)) {
-            if (attr & FA_RDONLY)
+            if (attr & TK_FA_RDONLY)
                 fs_set_attr(tmp, attr);
             return put_back(r, tmp, src, "It couldn't be removed after it was copied; both are kept.");
         }
@@ -625,10 +625,10 @@ static int name_cmp(const void *a, const void *b)
  * cost a sort, not 5,000 times 5,000 comparisons. */
 static int same_name_twice(const char *const *paths, int n)
 {
-    const char **names = xrealloc(NULL, n * sizeof *names);
+    const char **names = tk_alloc(NULL, n * sizeof *names);
     int i, found = 0;
     for (i = 0; i < n; i++)
-        names[i] = base_name(paths[i]);
+        names[i] = tk_base_name(paths[i]);
     qsort(names, n, sizeof *names, name_cmp);
     for (i = 1; i < n && !found; i++)
         found = same(names[i - 1], names[i]);
@@ -640,9 +640,9 @@ static int same_name_twice(const char *const *paths, int n)
  * would be copied or moved twice. When all are in one folder (as when
  * they are marked in one list), none can hold another, since no two have
  * the same name; only otherwise is each pair looked at. */
-static int one_inside_another(const char *const *paths, const Entry *se, int n)
+static int one_inside_another(const char *const *paths, const TK_Entry *se, int n)
 {
-    char first[DS_PATH], up[DS_PATH];
+    char first[TK_PATH], up[TK_PATH];
     int i, j, one_folder = 1;
     fs_parent(paths[0], first);
     for (i = 1; i < n && one_folder; i++) {
@@ -666,9 +666,9 @@ enum { F_HERE = 1, F_RENAMED = 2, F_WROTE = 4, F_WHOLE = 8, F_SKIP = 16, F_TOUCH
  * and come to that, and is asked about then. */
 static int must_copy(const char *path, const char *dest)
 {
-    char to[DS_PATH];
-    Entry te;
-    return !fs_same_drive(path, dest) || join(dest, base_name(path), to) || !fs_stat(to, &te);
+    char to[TK_PATH];
+    TK_Entry te;
+    return !fs_same_drive(path, dest) || join(dest, tk_base_name(path), to) || !fs_stat(to, &te);
 }
 
 int ops_run(int op, const char *const *paths, int n, const char *dest, const OpsAsk *ask_, OpsResult *res)
@@ -683,9 +683,9 @@ int ops_run(int op, const char *const *paths, int n, const char *dest, const Ops
  * for a move, the originals that are read-only, hidden or system are
  * asked about. Fills se (each one as it is now) and fl (F_HERE, F_ASKED).
  * GO, or why not. */
-static int check_first(Run *r, int op, const char *const *paths, int n, const char *dest, Entry *se, unsigned char *fl)
+static int check_first(Run *r, int op, const char *const *paths, int n, const char *dest, TK_Entry *se, unsigned char *fl)
 {
-    Entry de;
+    TK_Entry de;
     int i, st = GO;
     for (i = 0; i < n; i++)
         if (fs_stat(paths[i], &se[i]))
@@ -708,7 +708,7 @@ static int check_first(Run *r, int op, const char *const *paths, int n, const ch
         if (one_inside_another(paths, se, n))
             return refuse(r, "One of these is inside another of them.");
         for (i = 0; i < n; i++) {
-            char parent[DS_PATH];
+            char parent[TK_PATH];
             int f = 0, d = 0;
             fs_parent(paths[i], parent);
             if (same_place(parent, dest))
@@ -735,16 +735,16 @@ static int check_first(Run *r, int op, const char *const *paths, int n, const ch
  * copies where it can't, leaving its originals for the third step. For a
  * move, fl gets what was done to each (F_RENAMED, F_WROTE, F_SKIP,
  * F_WHOLE). GO, STOPPED or FAILED. */
-static int work_each(Run *r, int op, const char *const *paths, int n, const char *dest, const Entry *se, unsigned char *fl)
+static int work_each(Run *r, int op, const char *const *paths, int n, const char *dest, const TK_Entry *se, unsigned char *fl)
 {
     OpsResult *res = r->res;
     int i, st = GO;
     for (i = 0; i < n && st == GO; i++) {
-        const char *name = base_name(paths[i]);
-        char to[DS_PATH], cname[DS_PATH];
+        const char *name = tk_base_name(paths[i]);
+        char to[TK_PATH], cname[TK_PATH];
         int f0 = res->files, d0 = res->folders, s0 = res->skipped, f = 0, d = 0;
         long long b = 0;
-        Entry te;
+        TK_Entry te;
         if (op == OP_DELETE) {
             st = delete_item(r, paths[i], &se[i]);
             continue;
@@ -816,16 +816,16 @@ static int work_each(Run *r, int op, const char *const *paths, int n, const char
  * removed (remove_moved). fl gets F_TOUCHED where some of an original
  * went, F_TMP where one was left under a temporary name, and loses
  * F_WHOLE where the copy was found missing or short. */
-static int remove_originals(Run *r, const char *const *paths, int n, const char *dest, const Entry *se, unsigned char *fl)
+static int remove_originals(Run *r, const char *const *paths, int n, const char *dest, const TK_Entry *se, unsigned char *fl)
 {
     int i, st = GO;
     for (i = 0; i < n && st == GO; i++)
         if ((fl[i] & F_WHOLE) && !(fl[i] & F_RENAMED)) {
-            char to[DS_PATH];
+            char to[TK_PATH];
             int r0 = r->removed;
             r->badcopy = 0;
             r->res->tmp_name[0] = 0;
-            st = join(dest, base_name(paths[i]), to) ? fail(r, paths[i], TOO_LONG) : remove_moved(r, paths[i], &se[i], to);
+            st = join(dest, tk_base_name(paths[i]), to) ? fail(r, paths[i], TOO_LONG) : remove_moved(r, paths[i], &se[i], to);
             if (r->removed > r0)
                 fl[i] |= F_TOUCHED;
             if (r->badcopy)
@@ -843,9 +843,9 @@ static void count_states(const char *const *paths, int n, const char *dest, cons
 {
     int i;
     for (i = 0; i < n; i++) {
-        char to[DS_PATH];
-        Entry e;
-        int orig = !fs_stat(paths[i], &e), there = !join(dest, base_name(paths[i]), to) && !fs_stat(to, &e);
+        char to[TK_PATH];
+        TK_Entry e;
+        int orig = !fs_stat(paths[i], &e), there = !join(dest, tk_base_name(paths[i]), to) && !fs_stat(to, &e);
         int whole = (fl[i] & F_WHOLE) && there;
         if (fl[i] & F_HERE)
             state[i] = OS_HERE;
@@ -883,7 +883,7 @@ int ops_run_states(int op, const char *const *paths, int n, const char *dest, co
                    unsigned char *state)
 {
     Run r;
-    Entry *se;
+    TK_Entry *se;
     unsigned char *mine = NULL, *fl;
     int i, st;
     memset(res, 0, sizeof *res);
@@ -893,11 +893,11 @@ int ops_run_states(int op, const char *const *paths, int n, const char *dest, co
     if (n <= 0)
         return GO;
     if (!state)
-        state = mine = xrealloc(NULL, n);
+        state = mine = tk_alloc(NULL, n);
     memset(state, OS_UNREACHED, n);
-    fl = xrealloc(NULL, n);
+    fl = tk_alloc(NULL, n);
     memset(fl, 0, n);
-    se = xrealloc(NULL, n * sizeof *se);
+    se = tk_alloc(NULL, n * sizeof *se);
     st = check_first(&r, op, paths, n, dest, se, fl);
     if (st == GO)
         st = work_each(&r, op, paths, n, dest, se, fl);
@@ -960,8 +960,8 @@ static int bad_name(const char *dir, const char *name)
 
 int ops_rename(const char *path, const char *new_name)
 {
-    char dir[DS_PATH], to[DS_PATH], tmp[DS_PATH];
-    Entry e;
+    char dir[TK_PATH], to[TK_PATH], tmp[TK_PATH];
+    TK_Entry e;
     ops_why[0] = 0;
     fs_parent(path, dir);
     if (bad_name(dir, new_name))
@@ -970,13 +970,13 @@ int ops_rename(const char *path, const char *new_name)
         snprintf(ops_why, sizeof ops_why, "%s", errno_text(ENOENT));
         return -1;
     }
-    if (!strcmp(base_name(path), new_name))
+    if (!strcmp(tk_base_name(path), new_name))
         return 0;
     if (join(dir, new_name, to)) {
         snprintf(ops_why, sizeof ops_why, "%s", errno_text(ENAMETOOLONG));
         return -1;
     }
-    if (eq_nocase(base_name(path), new_name)) {
+    if (tk_eq_nocase(tk_base_name(path), new_name)) {
         /* only capitals change: DOS sees the new name as taken by the old,
          * so by way of a temporary name, and back if that fails */
         if (temp_name(dir, tmp) || fs_rename(path, tmp)) {
@@ -987,7 +987,7 @@ int ops_rename(const char *path, const char *new_name)
             snprintf(ops_why, sizeof ops_why, "%s", errno_text(errno));
             if (fs_rename(tmp, path))
                 snprintf(ops_why, sizeof ops_why, "It couldn't be named again; it is now %s, in the same folder.",
-                         base_name(tmp));
+                         tk_base_name(tmp));
             return -1;
         }
         return 0;
@@ -1005,8 +1005,8 @@ int ops_rename(const char *path, const char *new_name)
 
 int ops_mkdir(const char *dir, const char *name)
 {
-    char p[DS_PATH];
-    Entry e;
+    char p[TK_PATH];
+    TK_Entry e;
     ops_why[0] = 0;
     if (bad_name(dir, name))
         return -1;

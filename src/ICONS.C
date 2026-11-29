@@ -27,7 +27,6 @@
 #include <string.h>
 #include "DS.H"
 
-int icons_on;
 
 /* Each kind's two codes: its left half, then its right half. */
 static const unsigned char codes[2 * K_COUNT] = {
@@ -275,7 +274,6 @@ static const char *const small[K_COUNT][8] = {
     },
 };
 
-static int is_code[256];               /* while the icons are shown: 1 for their codes */
 
 /* A picture's row as its two characters' bytes: the leftmost dot is the
  * top bit of the left one. */
@@ -291,48 +289,35 @@ static void row_bytes(const char *row, unsigned char *left, unsigned char *right
     }
 }
 
-/* The shapes for the screen as it is: 8 rows a character from 50 lines
- * (the BIOS's 8x8 font), else 16. */
+/* The pictures for both heights at once, 16 rows (up to 30 rows on the
+ * screen) and 8 (more): TK shows the ones the screen's size takes, gives
+ * them again after a change of size or a program, and draws any of the
+ * codes in a name as '.' (tk_safe) while they are shown. */
 int icons_set(int on)
 {
-    unsigned char dots[2 * K_COUNT * 16];
-    int height = SR >= 50 ? 8 : 16, k, i;
-    if (on) {
-        for (k = 0; k < K_COUNT; k++)
-            for (i = 0; i < height; i++)
-                row_bytes(height == 16 ? big[k][i] : small[k][i], &dots[2 * k * height + i],
-                          &dots[(2 * k + 1) * height + i]);
-        on = !plat_shapes(codes, dots, 2 * K_COUNT, height);
+    static unsigned char dots16[2 * K_COUNT * 16], dots8[2 * K_COUNT * 8];
+    int k, i;
+    if (!on) {
+        tk_shapes_off();
+        return 0;
     }
-    if (!on)
-        plat_shapes_done();
-    icons_on = on;
-    memset(is_code, 0, sizeof is_code);
-    for (i = 0; on && i < 2 * K_COUNT; i++)
-        is_code[codes[i]] = 1;
+    for (k = 0; k < K_COUNT; k++) {
+        for (i = 0; i < 16; i++)
+            row_bytes(big[k][i], &dots16[2 * k * 16 + i], &dots16[(2 * k + 1) * 16 + i]);
+        for (i = 0; i < 8; i++)
+            row_bytes(small[k][i], &dots8[2 * k * 8 + i], &dots8[(2 * k + 1) * 8 + i]);
+    }
+    tk_shapes(codes, 2 * K_COUNT, dots16, dots8);
     return icons_on;
 }
 
 void icon_put(int r, int c, int kind, int a)
 {
     if (icons_on && kind >= 0 && kind < K_COUNT) {
-        put(r, c, codes[2 * kind], a);
-        put(r, c + 1, codes[2 * kind + 1], a);
+        tk_put(r, c, codes[2 * kind], a);
+        tk_put(r, c + 1, codes[2 * kind + 1], a);
         return;
     }
-    put(r, c, kind == K_FOLDER || kind == K_PROJECT || kind == K_DRIVE ? 0x10 : ' ', a);
-    put(r, c + 1, ' ', a);
-}
-
-int icon_safe(int ch)
-{
-    return is_code[ch & 0xFF] ? '.' : ch;
-}
-
-int text_safe(int r, int c, const char *s, int a, int w)
-{
-    int i;
-    for (i = 0; s[i] && (w < 0 || i < w); i++)
-        put(r, c + i, icon_safe((unsigned char)s[i]), a);
-    return i;
+    tk_put(r, c, kind == K_FOLDER || kind == K_PROJECT || kind == K_DRIVE ? 0x10 : ' ', a);
+    tk_put(r, c + 1, ' ', a);
 }

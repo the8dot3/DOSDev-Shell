@@ -19,7 +19,7 @@
 List mid, left;
 int panel_gen;
 int panel_focus;
-static char focus_path[DS_PATH];       /* the selection the preview got the focus on */
+static char focus_path[TK_PATH];       /* the selection the preview got the focus on */
 
 static int nfolders, nfiles;           /* in mid, counted when it is read */
 
@@ -29,20 +29,21 @@ static int nfind;
 static long find_ms;
 #define FIND_MS 1000                   /* forgotten after this long without a key */
 
-/* The columns' widths: on 80 columns 16, 31 and 33; a wider screen's
- * extra goes to the right column. */
-#define LEFT_W 16
-#define MID_W  31
+/* The columns' widths: on 80 columns 16, 31 and 33; a wider screen
+ * shares its width in the same proportions (at 132: 26, 51 and 55), so
+ * the names and the preview have more room. */
+#define LEFT_W (tk_cols * 16 / 80)
+#define MID_W  (tk_cols * 31 / 80)
 #define CH_MARK 0x10                   /* the marker on the row you are on */
 /* The column with the focus has a double frame, in a colour role that
  * differs from the frames' own in every theme. The double lines are the
  * cue that works in any colours (and on a monochrome screen); the colour
- * is a second one. SCREEN.C has no role for it, and stays DE's. */
-#define A_ACTIVE A_TYPE
+ * is a second one. TK has no role for it, and keeps DE's roles. */
+#define A_ACTIVE TK_A_TYPE
 
 static int list_rows(void)
 {
-    return DESK_ROWS - 2;
+    return TK_DESK_ROWS - 2;
 }
 
 /* ---- the focus ------------------------------------------------------------------------ */
@@ -53,7 +54,7 @@ static int list_rows(void)
 
 static void give_focus(void)
 {
-    const Entry *e = panel_sel();
+    const TK_Entry *e = panel_sel();
     if (!e || !preview_ready(list_rows(), 1) || !preview_can_scroll())
         return;                        /* nothing to scroll: Tab does nothing */
     fs_join(mid.dir, e->name, focus_path);
@@ -68,8 +69,8 @@ static void give_focus(void)
  * must not leave the keys after it going to the preview. */
 static void focus_moved(void)
 {
-    char p[DS_PATH];
-    const Entry *e = panel_sel();
+    char p[TK_PATH];
+    const TK_Entry *e = panel_sel();
     if (!panel_focus)
         return;
     if (e)
@@ -88,7 +89,7 @@ static void check_focus(void)
 
 /* ---- the lists ------------------------------------------------------------------------ */
 
-static void set_list(List *l, const char *dir, Entry *e, int n)
+static void set_list(List *l, const char *dir, TK_Entry *e, int n)
 {
     free(l->e);
     free(l->mark);
@@ -97,9 +98,9 @@ static void set_list(List *l, const char *dir, Entry *e, int n)
     l->e = e;
     l->n = n;
     l->cur = l->top = 0;
-    l->mark = xrealloc(NULL, n);
+    l->mark = tk_alloc(NULL, n);
     memset(l->mark, 0, n);
-    l->kind = xrealloc(NULL, n);
+    l->kind = tk_alloc(NULL, n);
     memset(l->kind, 0xFF, n);
 }
 
@@ -118,12 +119,12 @@ static void drives_list(List *l)
 {
     char letters[27];
     int n = fs_drives(letters), i;
-    Entry *e = xrealloc(NULL, n * sizeof *e);
+    TK_Entry *e = tk_alloc(NULL, n * sizeof *e);
     memset(e, 0, n * sizeof *e);
     for (i = 0; i < n; i++) {
         e[i].name[0] = letters[i];
         e[i].name[1] = ':';
-        e[i].attr = FA_DIR;
+        e[i].attr = TK_FA_DIR;
     }
     set_list(l, "", e, n);
 }
@@ -133,7 +134,7 @@ static int index_of(const List *l, const char *name)
 {
     int i;
     for (i = 0; i < l->n; i++)
-        if (eq_nocase(l->e[i].name, name))
+        if (tk_eq_nocase(l->e[i].name, name))
             return i;
     return -1;
 }
@@ -151,7 +152,7 @@ static void tidy(const char *in, char *out)
 {
     size_t n;
     char *s;
-    snprintf(out, DS_PATH, "%s", in);
+    snprintf(out, TK_PATH, "%s", in);
     for (s = out; *s; s++)
         if (*s == '/')
             *s = '\\';
@@ -166,8 +167,8 @@ static void tidy(const char *in, char *out)
 
 int panel_go(const char *dir)
 {
-    char d[DS_PATH], up[DS_PATH], here[3];
-    Entry *e;
+    char d[TK_PATH], up[TK_PATH], here[3];
+    TK_Entry *e;
     int n, i;
     tidy(dir, d);
     if (fs_read(d, &e, &n, cfg_hidden))
@@ -175,7 +176,7 @@ int panel_go(const char *dir)
     set_list(&mid, d, e, n);
     nfolders = nfiles = 0;
     for (i = 0; i < n; i++) {
-        if (e[i].attr & FA_DIR)
+        if (e[i].attr & TK_FA_DIR)
             nfolders++;
         else
             nfiles++;
@@ -192,14 +193,14 @@ int panel_go(const char *dir)
             set_list(&left, up, NULL, 0);
         else
             set_list(&left, up, e, n);
-        panel_select(&left, base_name(d));
+        panel_select(&left, tk_base_name(d));
     }
     nfind = 0;
     panel_gen++;
     return 0;
 }
 
-const Entry *panel_sel(void)
+const TK_Entry *panel_sel(void)
 {
     return mid.n ? &mid.e[mid.cur] : NULL;
 }
@@ -212,15 +213,15 @@ int panel_sel_kind(void)
 /* The message for a folder or drive DS can't read. */
 static void cant_read(const char *path)
 {
-    char s[DS_PATH + 100];
+    char s[TK_PATH + 100];
     snprintf(s, sizeof s, "%s can't be read. The drive may not be ready, or the folder may be gone.", path);
-    ui_message("Can't read", s);
+    tk_message("Can't read", s);
 }
 
 void panel_reread(void)
 {
-    char d[DS_PATH], name[DS_PATH] = "";
-    Entry *marked;
+    char d[TK_PATH], name[TK_PATH] = "";
+    TK_Entry *marked;
     int top = mid.top, nmarked = 0, i, j, ok;
     if (!mid.dir[0])
         return;
@@ -229,7 +230,7 @@ void panel_reread(void)
         snprintf(name, sizeof name, "%s", panel_sel()->name);
     for (i = 0; i < mid.n; i++)        /* the marks stay on the names still there */
         nmarked += mid.mark[i] != 0;
-    marked = xrealloc(NULL, nmarked * sizeof *marked);
+    marked = tk_alloc(NULL, nmarked * sizeof *marked);
     for (i = j = 0; i < mid.n; i++)
         if (mid.mark[i])
             marked[j++] = mid.e[i];
@@ -259,8 +260,8 @@ void panel_reread(void)
     if (ok)
         return;
     while (!fs_is_root(d)) {           /* gone: the nearest folder above it */
-        char gone[DS_PATH];
-        snprintf(gone, sizeof gone, "%s", base_name(d));
+        char gone[TK_PATH];
+        snprintf(gone, sizeof gone, "%s", tk_base_name(d));
         fs_parent(d, d);
         if (!panel_go(d)) {
             panel_select(&mid, gone);
@@ -291,9 +292,9 @@ static int go(const char *path)
 
 static void go_in(void)
 {
-    const Entry *e = panel_sel();
-    char p[DS_PATH];
-    if (!e || !(e->attr & FA_DIR))
+    const TK_Entry *e = panel_sel();
+    char p[TK_PATH];
+    if (!e || !(e->attr & TK_FA_DIR))
         return;
     fs_join(mid.dir, e->name, p);
     go(p);
@@ -301,11 +302,11 @@ static void go_in(void)
 
 void panel_up(void)
 {
-    char up[DS_PATH], name[DS_PATH];
+    char up[TK_PATH], name[TK_PATH];
     if (!mid.dir[0] || fs_is_root(mid.dir))
         return;
     fs_parent(mid.dir, up);
-    snprintf(name, sizeof name, "%s", base_name(mid.dir));
+    snprintf(name, sizeof name, "%s", tk_base_name(mid.dir));
     if (!go(up))
         panel_select(&mid, name);
 }
@@ -334,21 +335,21 @@ static void scroll_by(int d)
         mid.cur = 0;
 }
 
-static int own_press = -1;             /* mouse_presses at the last single press on a row of the middle column */
+static int own_press = -1;             /* tk_mouse_presses at the last single press on a row of the middle column */
 
 int panel_mouse(void)
 {
-    int rows = list_rows(), r0 = DESK_TOP + 1, row = mouse.row - r0, col = mouse.col;
-    int bar = LEFT_W + MID_W - 1, pressed = M_PRESSED(mouse.event), open;
-    if (mouse.row < DESK_TOP || mouse.row >= DESK_TOP + DESK_ROWS)
+    int rows = list_rows(), r0 = TK_DESK_TOP + 1, row = tk_mouse.row - r0, col = tk_mouse.col;
+    int bar = LEFT_W + MID_W - 1, pressed = M_PRESSED(tk_mouse.event), open;
+    if (tk_mouse.row < TK_DESK_TOP || tk_mouse.row >= TK_DESK_TOP + TK_DESK_ROWS)
         return 0;
     focus_moved();
     if (col >= LEFT_W && col < LEFT_W + MID_W) {
         nfind = 0;
         if (pressed)
             panel_focus = 0;
-        if (mouse.event == M_WHEEL) {
-            scroll_by(3 * mouse.wheel);
+        if (tk_mouse.event == TK_WHEEL) {
+            scroll_by(3 * tk_mouse.wheel);
             return 1;
         }
         if (col == bar && mid.n > rows && row >= 0 && row < rows) {
@@ -357,7 +358,7 @@ int panel_mouse(void)
                 panel_move(mid.cur - rows);
             else if (pressed && row == rows - 1)
                 panel_move(mid.cur + rows);
-            else if ((pressed || mouse.event == M_DRAG) && row > 0 && row < rows - 1)
+            else if ((pressed || tk_mouse.event == TK_DRAG) && row > 0 && row < rows - 1)
                 panel_move(rows > 3 ? (int)((long)(row - 1) * (mid.n - 1) / (rows - 3)) : 0);
             return 1;                  /* panel_draw brings the selection into view */
         }
@@ -368,16 +369,16 @@ int panel_mouse(void)
          * the first press answered a box that has closed since (Delete,
          * say), the second lands on whatever row is under it now: that
          * row is selected, and nothing is opened. */
-        open = mouse.event == M_DOUBLE && mid.cur == mid.top + row && own_press == mouse_presses - 1;
+        open = tk_mouse.event == TK_DOUBLE && mid.cur == mid.top + row && own_press == tk_mouse_presses - 1;
         mid.cur = mid.top + row;
-        if (mouse.event == M_PRESS)
-            own_press = mouse_presses;
+        if (tk_mouse.event == TK_PRESS)
+            own_press = tk_mouse_presses;
         return open ? 2 : 1;
     }
     if (col < LEFT_W) {
         /* the folder above: a press there goes up to it, with that entry selected */
-        char name[DS_PATH];
-        if (mouse.event != M_PRESS || row < 0 || row >= rows || col == 0 || col == LEFT_W - 1
+        char name[TK_PATH];
+        if (tk_mouse.event != TK_PRESS || row < 0 || row >= rows || col == 0 || col == LEFT_W - 1
             || left.top + row >= left.n)
             return 1;
         snprintf(name, sizeof name, "%s", left.e[left.top + row].name);
@@ -391,13 +392,13 @@ int panel_mouse(void)
      * the focus, when it can scroll; its scroll bar works as the middle
      * one's, in lines. */
     {
-        int bar = SC - 1, page = rows > 2 ? rows - 1 : 1;
-        if (mouse.event == M_WHEEL) {
+        int bar = tk_cols - 1, page = rows > 2 ? rows - 1 : 1;
+        if (tk_mouse.event == TK_WHEEL) {
             if (preview_can_scroll())
-                preview_to(preview_top() + 3 * mouse.wheel);
+                preview_to(preview_top() + 3 * tk_mouse.wheel);
             return 1;
         }
-        if ((!pressed && mouse.event != M_DRAG) || row < 0 || row >= rows || !preview_can_scroll())
+        if ((!pressed && tk_mouse.event != TK_DRAG) || row < 0 || row >= rows || !preview_can_scroll())
             return 1;
         if (pressed)
             give_focus();
@@ -415,8 +416,8 @@ int panel_mouse(void)
 
 void panel_drive(int letter)
 {
-    char p[DS_PATH], root[4];
-    plat_drive_dir(letter, p);
+    char p[TK_PATH], root[4];
+    tk_drive_dir(letter, p);
     snprintf(root, sizeof root, "%c:\\", letter);
     if (!panel_go(p) || (strcmp(p, root) && !panel_go(root)))
         return;
@@ -430,7 +431,7 @@ static void pick_drive(void)
 {
     char letters[27], items[26][24];
     const char *v[26];
-    int n = fs_drives(letters), i, sel = 0, k, dosdev = in_dosdev();
+    int n = fs_drives(letters), i, sel = 0, k, dosdev = tk_in_dosdev();
     for (i = 0; i < n; i++) {
         snprintf(items[i], sizeof items[i], "%c:%s", letters[i], dosdev && letters[i] == 'D' ? "  Your projects" : "");
         v[i] = items[i];
@@ -439,7 +440,7 @@ static void pick_drive(void)
     }
     if (!n)
         return;
-    k = ui_list("Drives", v, n, sel, DESK_TOP + 1, LEFT_W + 2);
+    k = tk_pick("Drives", v, n, sel, TK_DESK_TOP + 1, LEFT_W + 2);
     if (k >= 0)
         panel_drive(letters[k]);
 }
@@ -448,7 +449,7 @@ static void pick_drive(void)
  * and ".." taken out, / as \, and no spaces around it. */
 static void whole_path(const char *in, char *out)
 {
-    char t[DS_PATH], *s, *part, *next;
+    char t[TK_PATH], *s, *part, *next;
     size_t n;
     while (*in == ' ')
         in++;
@@ -460,11 +461,11 @@ static void whole_path(const char *in, char *out)
         if (*s == '/')
             *s = '\\';
     if (isalpha((unsigned char)t[0]) && t[1] == ':')
-        snprintf(out, DS_PATH, "%c:\\", toupper((unsigned char)t[0]));
+        snprintf(out, TK_PATH, "%c:\\", toupper((unsigned char)t[0]));
     else if (mid.dir[0])
-        snprintf(out, DS_PATH, t[0] == '\\' ? "%.2s\\" : "%s", mid.dir);
+        snprintf(out, TK_PATH, t[0] == '\\' ? "%.2s\\" : "%s", mid.dir);
     else
-        snprintf(out, DS_PATH, "C:\\");
+        snprintf(out, TK_PATH, "C:\\");
     part = isalpha((unsigned char)t[0]) && t[1] == ':' ? t + 2 : t;
     for (; part; part = next) {
         next = strchr(part, '\\');
@@ -475,16 +476,16 @@ static void whole_path(const char *in, char *out)
         if (!strcmp(part, "..")) {
             fs_parent(out, out);
         } else {
-            char q[DS_PATH];
+            char q[TK_PATH];
             fs_join(out, part, q);
-            snprintf(out, DS_PATH, "%s", q);
+            snprintf(out, TK_PATH, "%s", q);
         }
     }
 }
 
 int panel_visit(const char *path)
 {
-    char p[DS_PATH];
+    char p[TK_PATH];
     whole_path(path, p);
     return go(p);
 }
@@ -513,7 +514,7 @@ static int find_first(void)
 static void find_key(int k)
 {
     int i;
-    find_ms = plat_ms();
+    find_ms = tk_ms();
     if (nfind >= (int)sizeof find - 1)
         return;
     find[nfind] = (char)k;
@@ -535,44 +536,44 @@ int panel_key(int k)
         /* The preview has the focus: the keys that move scroll it, and
          * the list's own keys (letters to find, Space, Backspace, Right)
          * do nothing. Enter, F2 and the rest act as from the list. */
-        if (k == DK_TAB || k == DK_LEFT || k == DK_ESC) {
+        if (k == TK_TAB || k == TK_LEFT || k == TK_ESC) {
             panel_focus = 0;
             return 1;
         }
-        if (preview_key(k) || (k >= ' ' && k < 256) || k == DK_BACKSPACE || k == DK_RIGHT)
+        if (preview_key(k) || (k >= ' ' && k < 256) || k == TK_BACKSPACE || k == TK_RIGHT)
             return 1;
     }
-    if (nfind && plat_ms() - find_ms > FIND_MS)
+    if (nfind && tk_ms() - find_ms > FIND_MS)
         nfind = 0;
     if (k > ' ' && k < 256) {          /* Space marks (C_MARK): never found */
         find_key(k);
         return 1;
     }
-    if (k == DK_BACKSPACE && nfind) {
+    if (k == TK_BACKSPACE && nfind) {
         find[--nfind] = 0;
-        find_ms = plat_ms();
+        find_ms = tk_ms();
         if (nfind)
             panel_move(find_first());
         return 1;
     }
     nfind = 0;
     switch (k) {
-    case DK_TAB: give_focus(); break;
-    case DK_UP: panel_move(mid.cur - 1); break;
-    case DK_DOWN: panel_move(mid.cur + 1); break;
-    case DK_PGUP: panel_move(mid.cur - rows); break;
-    case DK_PGDN: panel_move(mid.cur + rows); break;
-    case DK_HOME: panel_move(0); break;
-    case DK_END: panel_move(mid.n - 1); break;
-    case DK_RIGHT:
-    case DK_ENTER:
-        if (!panel_sel() || !(panel_sel()->attr & FA_DIR))
+    case TK_TAB: give_focus(); break;
+    case TK_UP: panel_move(mid.cur - 1); break;
+    case TK_DOWN: panel_move(mid.cur + 1); break;
+    case TK_PGUP: panel_move(mid.cur - rows); break;
+    case TK_PGDN: panel_move(mid.cur + rows); break;
+    case TK_HOME: panel_move(0); break;
+    case TK_END: panel_move(mid.n - 1); break;
+    case TK_RIGHT:
+    case TK_ENTER:
+        if (!panel_sel() || !(panel_sel()->attr & TK_FA_DIR))
             return 0;
         go_in();
         break;
-    case DK_LEFT:
-    case DK_BACKSPACE: panel_up(); break;
-    case DK_F2: pick_drive(); break;
+    case TK_LEFT:
+    case TK_BACKSPACE: panel_up(); break;
+    case TK_F2: pick_drive(); break;
     default: return 0;
     }
     return 1;
@@ -613,17 +614,17 @@ static void date_text(long t, const struct tm *now, char *out, size_t n)
 /* A title on a frame: " text ", cut from the left with ... when long. */
 static void title(int r, int c, int w, const char *s)
 {
-    int max = w - 4, n = (int)strlen(s), a = attr[A_TITLE];
+    int max = w - 4, n = (int)strlen(s), a = tk_attr[TK_A_TITLE];
     if (max < 4 || !s[0])
         return;
-    put(r, c + 1, ' ', a);
+    tk_put(r, c + 1, ' ', a);
     if (n > max) {
-        text(r, c + 2, "...", a, 3);
-        text_safe(r, c + 5, s + n - (max - 3), a, max - 3);
+        tk_text(r, c + 2, "...", a, 3);
+        tk_text(r, c + 5, s + n - (max - 3), a, max - 3);
         n = max;
     } else
-        text_safe(r, c + 2, s, a, n);
-    put(r, c + 2 + n, ' ', a);
+        tk_text(r, c + 2, s, a, n);
+    tk_put(r, c + 2 + n, ' ', a);
 }
 
 /* A scroll bar on a column's right edge: arrows at the ends, a clear
@@ -638,20 +639,20 @@ static void title(int r, int c, int w, const char *s)
 
 static void scroll_bar(int r, int c, int h, int n, int top)
 {
-    int i, rows = h, a = attr[A_SCROLL];
+    int i, rows = h, a = tk_attr[TK_A_SCROLL];
     long span, pos;
-    put(r, c, CH_UP, a);
-    put(r + h - 1, c, CH_DOWN, a);
+    tk_put(r, c, CH_UP, a);
+    tk_put(r + h - 1, c, CH_DOWN, a);
     for (i = r + 1; i < r + h - 1; i++)
-        put(i, c, ' ', a);
+        tk_put(i, c, ' ', a);
     if (h > 3 && n > rows) {
         span = 2L * (h - 2) - 2;       /* the half rows the thumb's top can be at */
         pos = (span * top + (n - rows) / 2) / (n - rows);
         if (pos % 2 == 0)
-            put(r + 1 + (int)(pos / 2), c, CH_BLOCK, a);
+            tk_put(r + 1 + (int)(pos / 2), c, CH_BLOCK, a);
         else {
-            put(r + 1 + (int)(pos / 2), c, CH_LOWER, a);
-            put(r + 2 + (int)(pos / 2), c, CH_UPPER, a);
+            tk_put(r + 1 + (int)(pos / 2), c, CH_LOWER, a);
+            tk_put(r + 2 + (int)(pos / 2), c, CH_UPPER, a);
         }
     }
 }
@@ -669,8 +670,8 @@ static void column(List *l, int r, int c, int h, int w, int middle, const char *
     struct tm tnow, *tp = localtime(&now);
     if (tp)
         tnow = *tp;
-    fill(r + 1, c + 1, rows, iw, ' ', attr[A_TEXT]);
-    border(r, c, h, w, attr[focus ? A_ACTIVE : A_FRAME], focus);
+    tk_fill(r + 1, c + 1, rows, iw, ' ', tk_attr[TK_A_TEXT]);
+    tk_border(r, c, h, w, tk_attr[focus ? A_ACTIVE : TK_A_FRAME], focus);
     title(r, c, w, name);
     if (l->cur >= l->n)
         l->cur = l->n ? l->n - 1 : 0;
@@ -683,29 +684,29 @@ static void column(List *l, int r, int c, int h, int w, int middle, const char *
     if (l->top < 0)
         l->top = 0;
     if (!l->n && middle && l->dir[0])
-        text(r + 1, c + 4, "(empty)", attr[A_TEXT], nw);
+        tk_text(r + 1, c + 4, "(empty)", tk_attr[TK_A_TEXT], nw);
     for (i = 0; i < rows && l->top + i < l->n; i++) {
-        int k = l->top + i, rr = r + 1 + i, x = c + 1, a = attr[A_TEXT];
-        const Entry *e = &l->e[k];
+        int k = l->top + i, rr = r + 1 + i, x = c + 1, a = tk_attr[TK_A_TEXT];
+        const TK_Entry *e = &l->e[k];
         if (k == l->cur && (!middle || focus))
-            a = attr[middle ? A_LISTSEL : A_SELECT];
+            a = tk_attr[middle ? TK_A_LISTSEL : TK_A_SELECT];
         else if (l->mark[k])
-            a = attr[A_SELECT];
+            a = tk_attr[TK_A_SELECT];
         else
             a = kind_attr(list_kind(l, k));
-        fill(rr, x, 1, iw, ' ', a);
+        tk_fill(rr, x, 1, iw, ' ', a);
         if (k == l->cur)
-            put(rr, x, CH_MARK, a);
+            tk_put(rr, x, CH_MARK, a);
         icon_put(rr, x + 1, list_kind(l, k), a);
-        text_safe(rr, x + 3, e->name, a, nw);
+        tk_text(rr, x + 3, e->name, a, nw);
         if (middle) {
             char s[24];
-            if (!(e->attr & FA_DIR)) {
+            if (!(e->attr & TK_FA_DIR)) {
                 size_text(e->size, s, sizeof s);
-                text(rr, x + iw - 8 - (int)strlen(s), s, a, 5);
+                tk_text(rr, x + iw - 8 - (int)strlen(s), s, a, 5);
             }
             date_text(e->mtime, tp ? &tnow : NULL, s, sizeof s);
-            text(rr, x + iw - (int)strlen(s), s, a, 6);
+            tk_text(rr, x + iw - (int)strlen(s), s, a, 6);
         }
     }
     if (l->n > rows)
@@ -717,13 +718,13 @@ static void column(List *l, int r, int c, int h, int w, int middle, const char *
  * scroll bar on its right edge when it holds more than fits. */
 void panel_draw(void)
 {
-    int r = DESK_TOP, h = DESK_ROWS, rc = LEFT_W + MID_W, rw = SC - rc, top, n;
-    const Entry *e = panel_sel();
+    int r = TK_DESK_TOP, h = TK_DESK_ROWS, rc = LEFT_W + MID_W, rw = tk_cols - rc, top, n;
+    const TK_Entry *e = panel_sel();
     check_focus();
     column(&left, r, 0, h, LEFT_W, 0, !mid.dir[0] ? "" : left.dir[0] ? left.dir : "Drives", 0);
     column(&mid, r, LEFT_W, h, MID_W, 1, mid.dir, !panel_focus);
-    fill(r + 1, rc + 1, h - 2, rw - 2, ' ', attr[A_TEXT]);
-    border(r, rc, h, rw, attr[panel_focus ? A_ACTIVE : A_FRAME], panel_focus);
+    tk_fill(r + 1, rc + 1, h - 2, rw - 2, ' ', tk_attr[TK_A_TEXT]);
+    tk_border(r, rc, h, rw, tk_attr[panel_focus ? A_ACTIVE : TK_A_FRAME], panel_focus);
     title(r, rc, rw, e ? e->name : "");
     preview_draw(r + 1, rc + 1, h - 2, rw - 2);
     if (preview_bar(&top, &n))
@@ -735,8 +736,8 @@ void panel_draw(void)
  * in DE"; or the find text. Right: the folder's counts. */
 void panel_status(void)
 {
-    char l[DS_PATH + 48], r[64], n[32];
-    const Entry *e = panel_sel();
+    char l[TK_PATH + 48], r[64], n[32];
+    const TK_Entry *e = panel_sel();
     int move, ncarry = work_carrying(&move);
     if (nfind)
         snprintf(l, sizeof l, "Find: %s", find);
@@ -745,8 +746,8 @@ void panel_status(void)
     else {
         int k = panel_sel_kind();
         size_t len = (size_t)snprintf(l, sizeof l, "%s", kind_name(k, e->name));
-        if (!(e->attr & FA_DIR)) {
-            commas(e->size, n);
+        if (!(e->attr & TK_FA_DIR)) {
+            tk_commas(e->size, n);
             len += (size_t)snprintf(l + len, sizeof l - len, " " S_DOT " %s byte%s", n, e->size == 1 ? "" : "s");
         }
         if (kind_enter_text(k)[0])
@@ -760,5 +761,5 @@ void panel_status(void)
             len = snprintf(r, sizeof r, "%d marked " S_DOT " ", m);
         snprintf(r + len, sizeof r - len, "%d folder%s, %d file%s", nfolders, nfolders == 1 ? "" : "s", nfiles, nfiles == 1 ? "" : "s");
     }
-    ui_status(l, mid.dir[0] ? r : "");
+    tk_status(l, mid.dir[0] ? r : "");
 }

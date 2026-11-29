@@ -44,10 +44,10 @@ static int ext_in(const char *ext, const char *list)
 #define SOURCE_EXTS " C H CPP CXX CC HPP HH HXX ASM INC S PAS PP BAS MAK "
 #define TEXT_EXTS   " TXT INI CFG LOG LSM MD DIZ NFO CONF ME "
 
-int kind_of(const char *dir, const Entry *e)
+int kind_of(const char *dir, const TK_Entry *e)
 {
-    char ext[8], p[DS_PATH], ini[DS_PATH];
-    if (e->attr & FA_DIR) {
+    char ext[8], p[TK_PATH], ini[TK_PATH];
+    if (e->attr & TK_FA_DIR) {
         if (!dir[0] && isalpha((unsigned char)e->name[0]) && e->name[1] == ':' && !e->name[2])
             return K_DRIVE;
         fs_join(dir, e->name, p);
@@ -55,9 +55,9 @@ int kind_of(const char *dir, const Entry *e)
         return fs_exists(ini) ? K_PROJECT : K_FOLDER;
     }
     ext_of(e->name, ext);
-    if (eq_nocase(e->name, "Makefile") || ext_in(ext, SOURCE_EXTS))
+    if (tk_eq_nocase(e->name, "Makefile") || ext_in(ext, SOURCE_EXTS))
         return K_SOURCE;
-    if (eq_nocase(e->name, "README") || eq_nocase(e->name, "LICENSE") || eq_nocase(e->name, "COPYING")
+    if (tk_eq_nocase(e->name, "README") || tk_eq_nocase(e->name, "LICENSE") || tk_eq_nocase(e->name, "COPYING")
         || ext_in(ext, TEXT_EXTS))
         return K_TEXT;
     if (ext_in(ext, " EXE COM "))
@@ -79,7 +79,7 @@ const char *kind_name(int kind, const char *name)
     case K_DRIVE: return "Drive";
     case K_SOURCE:
         ext_of(name, ext);
-        if (eq_nocase(name, "Makefile") || ext_in(ext, " MAK "))
+        if (tk_eq_nocase(name, "Makefile") || ext_in(ext, " MAK "))
             return "Makefile";
         if (ext_in(ext, " H "))
             return "C header";
@@ -125,11 +125,11 @@ void attr_words(int attr, const char *system, char *out, size_t n)
     const char *w[3];
     int k = 0, i;
     size_t len = 0;
-    if (attr & FA_RDONLY)
+    if (attr & TK_FA_RDONLY)
         w[k++] = "read-only";
-    if (attr & FA_HIDDEN)
+    if (attr & TK_FA_HIDDEN)
         w[k++] = "hidden";
-    if (attr & FA_SYSTEM)
+    if (attr & TK_FA_SYSTEM)
         w[k++] = system;
     out[0] = 0;
     for (i = 0; i < k && len < n; i++)   /* "a", "a and b", "a, b and c" */
@@ -143,9 +143,9 @@ void attr_words(int attr, const char *system, char *out, size_t n)
 int kind_attr(int kind)
 {
     switch (kind) {
-    case K_FOLDER: case K_DRIVE: return attr[A_KEYWORD];
-    case K_PROJECT: return attr[A_TEXT];
-    case K_PROGRAM: case K_BATCH: return attr[A_STRING];
-    default: return attr[A_COMMENT];
+    case K_FOLDER: case K_DRIVE: return tk_attr[TK_A_KEYWORD];
+    case K_PROJECT: return tk_attr[TK_A_TEXT];
+    case K_PROGRAM: case K_BATCH: return tk_attr[TK_A_STRING];
+    default: return tk_attr[TK_A_COMMENT];
     }
 }

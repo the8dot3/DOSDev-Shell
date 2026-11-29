@@ -50,7 +50,7 @@ enum { P_TEXT, P_FACTS, P_FOLDER, P_PROJECT };
 static struct {
     int valid;
     int gen;                           /* panel_gen when it was read */
-    char path[DS_PATH];
+    char path[TK_PATH];
     long size, mtime;
     unsigned char attr;
     int kind, what;                    /* K_ kind; P_ what is shown */
@@ -70,7 +70,7 @@ static struct {
     long *start;
     unsigned char *state;
     int nl, nstate;
-    Entry *e;                          /* P_FOLDER, P_PROJECT: the entries */
+    TK_Entry *e;                          /* P_FOLDER, P_PROJECT: the entries */
     int ne, hidden;                    /* hidden: read with hidden entries */
     unsigned char *ekind;              /* each one's kind, 0xFF until drawn */
     char name[80], output[80], tmpl[80];   /* P_PROJECT: from project.ini */
@@ -103,7 +103,7 @@ static void forget(void)
 }
 
 /* Is this what was read, for at least this many lines? */
-static int kept(const char *path, const Entry *e, int lines)
+static int kept(const char *path, const TK_Entry *e, int lines)
 {
     return pv.valid && pv.gen == panel_gen && !strcmp(pv.path, path) && pv.size == e->size && pv.mtime == e->mtime
            && pv.attr == e->attr && (pv.what != P_TEXT || pv.all || pv.lines >= lines)
@@ -115,7 +115,7 @@ static int kept(const char *path, const Entry *e, int lines)
  * section: see OPEN.C.) */
 static void read_ini(const char *dir)
 {
-    char path[DS_PATH];
+    char path[TK_PATH];
     fs_join(dir, "project.ini", path);
     ini_value(path, "project", "name", pv.name, sizeof pv.name);
     ini_value(path, "project", "output", pv.output, sizeof pv.output);
@@ -130,18 +130,18 @@ static void index_lines(void)
     int cap = 64;
     free(pv.start);
     free(pv.state);
-    pv.start = xrealloc(NULL, cap * sizeof *pv.start);
+    pv.start = tk_alloc(NULL, cap * sizeof *pv.start);
     pv.nl = 0;
     for (i = 0; i < pv.n; i++)
         if (i == 0 || pv.buf[i - 1] == '\n') {
             if (pv.nl + 2 > cap) {
                 cap *= 2;
-                pv.start = xrealloc(pv.start, cap * sizeof *pv.start);
+                pv.start = tk_alloc(pv.start, cap * sizeof *pv.start);
             }
             pv.start[pv.nl++] = i;
         }
     pv.start[pv.nl] = pv.n;
-    pv.state = xrealloc(NULL, pv.nl + 1);
+    pv.state = tk_alloc(NULL, pv.nl + 1);
     pv.state[0] = 0;
     pv.nstate = 1;
 }
@@ -185,7 +185,7 @@ static void read_text(const char *path, int lines)
     index_lines();
 }
 
-static void load(const char *path, const Entry *e, int kind, int lines)
+static void load(const char *path, const TK_Entry *e, int kind, int lines)
 {
     forget();
     snprintf(pv.path, sizeof pv.path, "%s", path);
@@ -201,7 +201,7 @@ static void load(const char *path, const Entry *e, int kind, int lines)
         pv.hidden = cfg_hidden;
         if (fs_read(path, &pv.e, &pv.ne, cfg_hidden))
             pv.failed = 1;
-        pv.ekind = xrealloc(NULL, pv.ne);
+        pv.ekind = tk_alloc(NULL, pv.ne);
         memset(pv.ekind, 0xFF, pv.ne);
         if (kind == K_PROJECT)
             read_ini(path);
@@ -211,7 +211,7 @@ static void load(const char *path, const Entry *e, int kind, int lines)
     if (kind != K_SOURCE && kind != K_TEXT && kind != K_BATCH)
         return;
     if (!pv.buf)
-        pv.buf = xrealloc(NULL, PV_MAX);
+        pv.buf = tk_alloc(NULL, PV_MAX);
     read_text(path, lines);
 }
 
@@ -293,7 +293,7 @@ static int text_line(int i, const char **s)
         to--;
     if (rolecap < to - from + 1) {
         rolecap = (int)(to - from) + 256;
-        roles = xrealloc(roles, rolecap);
+        roles = tk_alloc(roles, rolecap);
     }
     return (int)(to - from);
 }
@@ -324,44 +324,44 @@ static void draw_text(int r, int c, int h, int w)
         if (i + 1 == pv.nstate && i + 1 <= pv.nl)
             pv.state[pv.nstate++] = (unsigned char)state;
         for (j = 0; j < len && x < w; j++) {
-            int ch = (unsigned char)s[j], k = 1, a = attr[roles[j]];
+            int ch = (unsigned char)s[j], k = 1, a = tk_attr[roles[j]];
             if (ch == '\t') {
                 k = TAB - x % TAB;
                 ch = ' ';
             } else if (ch == 0)
                 ch = ' ';
             else
-                ch = icon_safe(ch);
+                ch = tk_safe(ch);
             for (; k > 0 && x < w; k--)
-                put(r + row, c + x++, ch, a);
+                tk_put(r + row, c + x++, ch, a);
         }
     }
     for (; row < h && i - pv.nl < nnote; row++, i++)
-        text(r + row, c, note[i - pv.nl], attr[A_TEXT], w);
+        tk_text(r + row, c, note[i - pv.nl], tk_attr[TK_A_TEXT], w);
 }
 
 /* Kind, size, date and time, attributes; and why there is no more. */
-static void draw_facts(int r, int c, int h, int w, const Entry *e)
+static void draw_facts(int r, int c, int h, int w, const TK_Entry *e)
 {
     char s[80], n[32];
-    int row = 0, a = attr[A_TEXT];
+    int row = 0, a = tk_attr[TK_A_TEXT];
     time_t t = (time_t)e->mtime;
     struct tm *tm = localtime(&t);
-    text(r + row++, c, kind_name(pv.kind, e->name), a, w);
-    commas(e->size, n);
+    tk_text(r + row++, c, kind_name(pv.kind, e->name), a, w);
+    tk_commas(e->size, n);
     snprintf(s, sizeof s, "%s byte%s", n, e->size == 1 ? "" : "s");
-    text(r + row++, c, s, a, w);
+    tk_text(r + row++, c, s, a, w);
     if (tm && strftime(s, sizeof s, "%Y-%m-%d %H:%M", tm))
-        text(r + row++, c, s, a, w);
+        tk_text(r + row++, c, s, a, w);
     if (e->attr & FA_SPECIAL) {
         attr_words(e->attr, "system", s, sizeof s);
-        text(r + row++, c, s, a, w);
+        tk_text(r + row++, c, s, a, w);
     }
     row++;
     if (row < h && pv.failed)
-        text(r + row, c, "It can't be read.", a, w);
+        tk_text(r + row, c, "It can't be read.", a, w);
     else if (row < h && pv.binary)
-        text(r + row, c, "This file isn't text.", a, w);
+        tk_text(r + row, c, "This file isn't text.", a, w);
 }
 
 /* Line i of a folder's or project's preview: a project's facts ("DOSDev
@@ -371,31 +371,31 @@ static void list_line(int r, int c, int w, int i)
 {
     const char *label[3] = { "Name", "Output", "Template" }, *value[3];
     char s[100];
-    int nf = facts_lines(), k, f, a = attr[A_TEXT], ka;
+    int nf = facts_lines(), k, f, a = tk_attr[TK_A_TEXT], ka;
     value[0] = pv.name;
     value[1] = pv.output;
     value[2] = pv.tmpl;
     if (i < nf) {
         if (i == 0)
-            text(r, c, "DOSDev project", attr[A_KEYWORD], w);
+            tk_text(r, c, "DOSDev project", tk_attr[TK_A_KEYWORD], w);
         for (k = f = 0; k < 3; k++)
             if (value[k][0] && ++f == i) {
                 snprintf(s, sizeof s, "%-10s%s", label[k], value[k]);
-                text_safe(r, c, s, a, w);
+                tk_text(r, c, s, a, w);
             }
         return;                        /* the last one is the blank line */
     }
     i -= nf;
     if (pv.failed)
-        text(r, c, "(can't be read)", a, w);
+        tk_text(r, c, "(can't be read)", a, w);
     else if (!pv.ne)
-        text(r, c, "(empty)", a, w);
+        tk_text(r, c, "(empty)", a, w);
     else {
         if (pv.ekind[i] == 0xFF)
             pv.ekind[i] = (unsigned char)kind_of(pv.path, &pv.e[i]);
         ka = kind_attr(pv.ekind[i]);
         icon_put(r, c, pv.ekind[i], ka);
-        text_safe(r, c + 2, pv.e[i].name, ka, w - 2);
+        tk_text(r, c + 2, pv.e[i].name, ka, w - 2);
     }
 }
 
@@ -408,16 +408,16 @@ static void draw_list(int r, int c, int h, int w)
     for (i = 0; i < rows; i++)
         list_line(r + i, c, w, pv.top + i);
     if (more) {
-        commas(all - pv.top - rows, n);
+        tk_commas(all - pv.top - rows, n);
         snprintf(s, sizeof s, "and %s more", n);
-        text(r + rows, c, s, attr[A_TEXT], w);
+        tk_text(r + rows, c, s, tk_attr[TK_A_TEXT], w);
     }
 }
 
 /* The selection and its path, or NULL in an empty folder. */
-static const Entry *selection(char *path)
+static const TK_Entry *selection(char *path)
 {
-    const Entry *e = panel_sel();
+    const TK_Entry *e = panel_sel();
     if (e)
         fs_join(mid.dir, e->name, path);
     return e;
@@ -425,14 +425,14 @@ static const Entry *selection(char *path)
 
 int preview_ready(int h, int force)
 {
-    char path[DS_PATH];
-    const Entry *e = selection(path);
+    char path[TK_PATH];
+    const TK_Entry *e = selection(path);
     if (!e || h <= 0)
         return 0;
     ph = h;
     if (!kept(path, e, h)) {
         int same = pv.valid && !strcmp(pv.path, path), was = pv.top;
-        if (plat_pending() && !force)
+        if (tk_pending() && !force)
             return 0;
         load(path, e, panel_sel_kind(), h);
         /* the same file read again (after DE, or Ctrl+R): it keeps its place */
@@ -447,8 +447,8 @@ int preview_ready(int h, int force)
 /* Is what is kept the selection's, read for the rows last drawn? */
 static int current(void)
 {
-    char path[DS_PATH];
-    const Entry *e = selection(path);
+    char path[TK_PATH];
+    const TK_Entry *e = selection(path);
     return e && ph > 0 && kept(path, e, ph);
 }
 
@@ -494,12 +494,12 @@ int preview_key(int k)
 {
     int page = ph > 2 ? ph - 1 : 1;
     switch (k) {
-    case DK_UP: preview_to(pv.top - 1); break;
-    case DK_DOWN: preview_to(pv.top + 1); break;
-    case DK_PGUP: preview_to(pv.top - page); break;
-    case DK_PGDN: preview_to(pv.top + page); break;
-    case DK_HOME: preview_to(0); break;
-    case DK_END: preview_to(PV_MAX * 2); break;      /* past any end: it stops at the end */
+    case TK_UP: preview_to(pv.top - 1); break;
+    case TK_DOWN: preview_to(pv.top + 1); break;
+    case TK_PGUP: preview_to(pv.top - page); break;
+    case TK_PGDN: preview_to(pv.top + page); break;
+    case TK_HOME: preview_to(0); break;
+    case TK_END: preview_to(PV_MAX * 2); break;      /* past any end: it stops at the end */
     default: return 0;
     }
     return 1;
@@ -507,7 +507,7 @@ int preview_key(int k)
 
 void preview_draw(int r, int c, int h, int w)
 {
-    const Entry *e = panel_sel();
+    const TK_Entry *e = panel_sel();
     if (!e || h <= 0 || w <= 2)
         return;
     c++;                               /* a blank column each side */

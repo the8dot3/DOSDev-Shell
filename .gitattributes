@@ -1,3 +1,4 @@
-# BUILD.BAT has CRLF line ends, as DOS wants, in the repository and in a
-# checkout: git leaves the file as it is.
+# BUILD.BAT and FILES.RSP have CRLF line ends, as DOS wants, in the
+# repository and in a checkout: git leaves the files as they are.
 *.BAT -text
+*.RSP -text

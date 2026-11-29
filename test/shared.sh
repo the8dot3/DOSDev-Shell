@@ -1,7 +1,7 @@
 #!/bin/sh
-# DS keeps some of DE's files (the DOSDev Editor's) identical to DE's at
-# commit c328330 (DE 0.7). This compares them with DE's and fails when one
-# differs, unless SHARED.md lists that file as changed (and says why).
+# DS keeps SYNTAX.C, DE's (the DOSDev Editor's), identical to DE's at
+# commit c328330 (DE 0.7). This compares it with DE's and fails when it
+# differs, unless SHARED.md lists it as changed (and says why).
 #   sh test/shared.sh /path/to/dosdev-editor
 #   (or: make test DE=/path/to/dosdev-editor)
 # When the DE folder is a git repository, the files are taken from that
@@ -14,7 +14,7 @@ if [ -z "$DE" ] || [ ! -d "$DE/src" ]; then
 fi
 W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT
 bad=0
-for f in src/SCREEN.C src/SYNTAX.C; do
+for f in src/SYNTAX.C; do
     if git -C "$DE" cat-file -e "$BASE:$f" 2>/dev/null; then
         git -C "$DE" show "$BASE:$f" > "$W/de"; from="DE at $BASE"
     else

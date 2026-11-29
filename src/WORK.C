@@ -54,13 +54,13 @@ static void paths_free(char **v, int n)
  * long, as a path cut short could be another file's. */
 static int entry_path(const char *name, char *out)
 {
-    char s[DS_PATH + 80];
-    if (strlen(mid.dir) + 1 + strlen(name) < DS_PATH) {
+    char s[TK_PATH + 80];
+    if (strlen(mid.dir) + 1 + strlen(name) < TK_PATH) {
         fs_join(mid.dir, name, out);
         return 0;
     }
     snprintf(s, sizeof s, "The path of %s is too long for DS to work on.", name);
-    ui_message("Too long", s);
+    tk_message("Too long", s);
     return -1;
 }
 
@@ -68,7 +68,7 @@ static int entry_path(const char *name, char *out)
  * one of them has a path too long). */
 static int chosen(char ***out)
 {
-    char p[DS_PATH], **v = NULL;
+    char p[TK_PATH], **v = NULL;
     int i, n = 0, m = work_marked();
     for (i = 0; i < mid.n; i++)
         if (m ? mid.mark[i] : i == mid.cur) {
@@ -77,8 +77,8 @@ static int chosen(char ***out)
                 *out = NULL;
                 return 0;
             }
-            v = xrealloc(v, (n + 1) * sizeof *v);
-            v[n++] = xstrdup(p);
+            v = tk_alloc(v, (n + 1) * sizeof *v);
+            v[n++] = tk_strdup(p);
         }
     *out = v;
     return n;
@@ -126,9 +126,9 @@ static const char *verb;               /* "Copying", "Moving", "Deleting": for t
  * else whole. */
 static const char *shown_name(const char *path)
 {
-    static char up[DS_PATH];
+    static char up[TK_PATH];
     fs_parent(path, up);
-    return eq_nocase(up, mid.dir) ? base_name(path) : path;
+    return tk_eq_nocase(up, mid.dir) ? tk_base_name(path) : path;
 }
 
 static int answer(int k)
@@ -138,9 +138,9 @@ static int answer(int k)
 
 static int ask_exists(const char *path)
 {
-    char s[DS_PATH + 40];
+    char s[TK_PATH + 40];
     snprintf(s, sizeof s, "%s is already there.", shown_name(path));
-    return answer(ui_ask_def("Already there", s, "~R~eplace|~S~kip|Replace ~a~ll|S~t~op", 3));
+    return answer(tk_ask("Already there", s, "~R~eplace|~S~kip|Replace ~a~ll|S~t~op", 3));
 }
 
 /* "MAIN.C is read-only and hidden." */
@@ -154,25 +154,27 @@ static void special_text(char *s, size_t size, const char *path, int a)
 /* A move's original of that kind, asked about before the move begins. */
 static int ask_original(const char *path, int a)
 {
-    char s[DS_PATH + 120];
+    char s[TK_PATH + 120];
     special_text(s, sizeof s - 40, path, a);
     strcat(s, "\nMove it anyway? Skip leaves it where it is.");
-    return answer(ui_ask_def("Move", s, "~M~ove|~S~kip|Move ~a~ll|S~t~op", 3));
+    return answer(tk_ask("Move", s, "~M~ove|~S~kip|Move ~a~ll|S~t~op", 3));
 }
 
 static int ask_special(const char *path, int a)
 {
-    char s[DS_PATH + 120];
+    char s[TK_PATH + 120];
     int deleting = !strcmp(verb, "Deleting");
     special_text(s, sizeof s - 40, path, a);
     strcat(s, deleting ? "\nDelete it anyway?" : "\nReplace it anyway?");
-    return answer(ui_ask_def(deleting ? "Delete" : "Replace", s,
+    return answer(tk_ask(deleting ? "Delete" : "Replace", s,
                              deleting ? "~D~elete|~S~kip|Delete ~a~ll|S~t~op" : "~R~eplace|~S~kip|Replace ~a~ll|S~t~op", 3));
 }
 
 static int ask_progress(const char *path)
 {
-    return ui_progress(verb, path);
+    char s[TK_PATH + 40];
+    snprintf(s, sizeof s, "%s %s", verb, path);
+    return tk_progress(s, "Stop here? What is done so far stays done.");
 }
 
 static const OpsAsk asker = { ask_exists, ask_special, ask_progress, ask_original };
@@ -181,12 +183,12 @@ static const OpsAsk asker = { ask_exists, ask_special, ask_progress, ask_origina
  * do. */
 static void report(int st, const OpsResult *res, int total)
 {
-    char s[DS_PATH + 160];
+    char s[TK_PATH + 160];
     int not = total - res->files;
     if (not < 0)
         not = 0;
     if (st < 0 && !res->failed[0]) {
-        ui_message("Can't do that", res->why);
+        tk_message("Can't do that", res->why);
         return;
     }
     if (st < 0)
@@ -195,7 +197,7 @@ static void report(int st, const OpsResult *res, int total)
         snprintf(s, sizeof s, "Stopped, as you asked. %d done, %d not.", res->files, not);
     else
         return;
-    ui_message("Stopped", s);
+    tk_message("Stopped", s);
 }
 
 static int files_in(char **v, int n)
@@ -217,7 +219,7 @@ static const char *was(int n)
 static void addf(char *s, size_t size, const char *fmt, int a, const char *b, const char *c)
 {
     size_t len = strlen(s);
-    char t[DS_PATH + 120];
+    char t[TK_PATH + 120];
     snprintf(t, sizeof t, fmt, a, b, c);
     snprintf(s + len, size - len, "%s%s", len ? "\n" : "", t);
 }
@@ -234,7 +236,7 @@ static void addl(char *s, size_t size, const char *line)
  * there are many). Never a copy where none was made. */
 static void move_report(int st, const OpsResult *res, const unsigned char *state)
 {
-    char s[4 * DS_PATH + 800] = "", names[200] = "", t[2 * DS_PATH + 80];
+    char s[4 * TK_PATH + 800] = "", names[200] = "", t[2 * TK_PATH + 80];
     int i, left = 0, fit = 1, nparts = 0;
     if (st < 0)
         snprintf(s, sizeof s, "Stopped at %s: %s", res->failed[0] ? res->failed : mid.dir, res->why);
@@ -252,7 +254,7 @@ static void move_report(int st, const OpsResult *res, const unsigned char *state
     }
     for (i = 0; i < ncarry; i++)       /* a copy that may not be whole, by name */
         if (state[i] == OS_PART && ++nparts <= 3) {
-            snprintf(t, sizeof t, "The copy of %s in %s may not be complete.", base_name(carry[i]), mid.dir);
+            snprintf(t, sizeof t, "The copy of %s in %s may not be complete.", tk_base_name(carry[i]), mid.dir);
             addl(s, sizeof s, t);
         }
     if (nparts > 3)
@@ -267,7 +269,7 @@ static void move_report(int st, const OpsResult *res, const unsigned char *state
              mid.dir);
     for (i = 0; i < ncarry; i++)
         if (state[i] == OS_TMP) {
-            snprintf(t, sizeof t, "%s is now %s, in the same folder.", base_name(carry[i]), base_name(res->tmp_name));
+            snprintf(t, sizeof t, "%s is now %s, in the same folder.", tk_base_name(carry[i]), tk_base_name(res->tmp_name));
             addl(s, sizeof s, t);
         }
     if (res->gone)
@@ -276,7 +278,7 @@ static void move_report(int st, const OpsResult *res, const unsigned char *state
              res->gone, "", "");
     for (i = 0; i < ncarry; i++)
         if (state[i] == OS_COPIED || state[i] == OS_PART || state[i] == OS_NOTCOPIED || state[i] == OS_UNREACHED) {
-            const char *nm = base_name(carry[i]);
+            const char *nm = tk_base_name(carry[i]);
             if (strlen(names) + strlen(nm) + 3 >= sizeof names - 1)
                 fit = 0;
             else
@@ -290,7 +292,7 @@ static void move_report(int st, const OpsResult *res, const unsigned char *state
         addl(s, sizeof s, "1 original is where it was.");
     else if (left)
         addf(s, sizeof s, "%d originals are where they were.%s%s", left, "", "");
-    ui_message(st == 0 ? "Not all moved" : "Stopped", s);
+    tk_message(st == 0 ? "Not all moved" : "Stopped", s);
 }
 
 /* ---- the commands ---------------------------------------------------------------------- */
@@ -298,12 +300,12 @@ static void move_report(int st, const OpsResult *res, const unsigned char *state
 void work_paste(void)
 {
     OpsResult res;
-    Entry e;
-    char s[DS_PATH + 200];
+    TK_Entry e;
+    char s[TK_PATH + 200];
     unsigned char *state;
     int i, j, st, total, had = ncarry;
     if (!ncarry) {
-        ui_message("Nothing carried", "Nothing is being carried. Select or mark what you want, press Ctrl+C to "
+        tk_message("Nothing carried", "Nothing is being carried. Select or mark what you want, press Ctrl+C to "
                    "copy it or Ctrl+X to move it, go to where it should go, and press Ctrl+V.");
         return;
     }
@@ -315,13 +317,13 @@ void work_paste(void)
     ncarry = j;
     if (!ncarry) {
         carry_free();
-        ui_message("Put down", "What you picked up isn't there any more.");
+        tk_message("Put down", "What you picked up isn't there any more.");
         return;
     }
     if (ncarry < had) {
         snprintf(s, sizeof s, "%d of what you picked up %s there any more. The rest is put down now.", had - ncarry,
                  had - ncarry == 1 ? "isn't" : "aren't");
-        ui_message("Put down", s);
+        tk_message("Put down", s);
     }
     verb = carry_move ? "Moving" : "Copying";
     total = files_in(carry, ncarry);
@@ -331,7 +333,7 @@ void work_paste(void)
         report(st, &res, total);
         return;
     }
-    state = xrealloc(NULL, ncarry);
+    state = tk_alloc(NULL, ncarry);
     st = ops_run_states(OP_MOVE, (const char *const *)carry, ncarry, mid.dir, &asker, &res, state);
     panel_reread();
     if (st < 0 && !res.failed[0])
@@ -355,21 +357,21 @@ void work_paste(void)
 
 void work_delete(void)
 {
-    char **v, s[DS_PATH + 160], inside[64] = "", what[64] = "";
+    char **v, s[TK_PATH + 160], inside[64] = "", what[64] = "";
     OpsResult res;
     int n = chosen(&v), i, files = 0, folders = 0, in_files = 0, in_folders = 0, f, d, st, cur = mid.cur;
     if (!n)
         return;
     for (i = 0; i < n; i++) {
-        Entry e;
+        TK_Entry e;
         if (fs_stat(v[i], &e)) {
-            snprintf(s, sizeof s, "%s isn't there any more.", base_name(v[i]));
+            snprintf(s, sizeof s, "%s isn't there any more.", tk_base_name(v[i]));
             paths_free(v, n);
             panel_reread();
-            ui_message("Delete", s);
+            tk_message("Delete", s);
             return;
         }
-        if ((e.attr & FA_DIR) && !(e.attr & FA_LINK)) {
+        if ((e.attr & TK_FA_DIR) && !(e.attr & TK_FA_LINK)) {
             folders++;
             if (!ops_count(v[i], &f, &d)) {
                 in_files += f;
@@ -389,9 +391,9 @@ void work_delete(void)
             snprintf(inside, sizeof inside, " (empty)");
     }
     if (n == 1 && files == 1)
-        snprintf(s, sizeof s, "Delete %s?", base_name(v[0]));
+        snprintf(s, sizeof s, "Delete %s?", tk_base_name(v[0]));
     else if (n == 1 && folders == 1)
-        snprintf(s, sizeof s, "Delete the folder %s%s?", base_name(v[0]), inside);
+        snprintf(s, sizeof s, "Delete the folder %s%s?", tk_base_name(v[0]), inside);
     else {
         if (files)
             snprintf(what, sizeof what, "%d file%s%s", files, files == 1 ? "" : "s", folders ? " and " : "");
@@ -399,7 +401,7 @@ void work_delete(void)
             snprintf(what + strlen(what), sizeof what - strlen(what), "%d folder%s", folders, folders == 1 ? "" : "s");
         snprintf(s, sizeof s, "Delete %s%s?", what, inside);
     }
-    if (ui_ask_def("Delete", s, "~D~elete|Cancel", 1) != 0) {
+    if (tk_ask("Delete", s, "~D~elete|Cancel", 1) != 0) {
         paths_free(v, n);
         return;
     }
@@ -426,20 +428,20 @@ static void trim(char *s)
 
 void work_rename(void)
 {
-    char old[DS_PATH], p[DS_PATH], buf[DS_PATH], label[DS_PATH + 40], s[2 * DS_PATH + 120];
+    char old[TK_PATH], p[TK_PATH], buf[TK_PATH], label[TK_PATH + 40], s[2 * TK_PATH + 120];
     if (!panel_sel())
         return;
     snprintf(old, sizeof old, "%s", panel_sel()->name);
     snprintf(buf, sizeof buf, "%s", old);
     snprintf(label, sizeof label, "A new name for %s:", old);
-    if (ui_input("Rename", label, buf, sizeof buf))
+    if (tk_input("Rename", label, buf, sizeof buf))
         return;
     trim(buf);
     if (entry_path(old, p))
         return;
     if (ops_rename(p, buf)) {
         snprintf(s, sizeof s, "%s can't be renamed to %s.\n%s", old, buf, ops_why);
-        ui_message("Can't rename", s);
+        tk_message("Can't rename", s);
         return;
     }
     panel_reread();
@@ -448,13 +450,13 @@ void work_rename(void)
 
 void work_newdir(void)
 {
-    char buf[DS_PATH] = "", s[DS_PATH + 120];
-    if (ui_input("New folder", "The new folder's name:", buf, sizeof buf))
+    char buf[TK_PATH] = "", s[TK_PATH + 120];
+    if (tk_input("New folder", "The new folder's name:", buf, sizeof buf))
         return;
     trim(buf);
     if (ops_mkdir(mid.dir, buf)) {
         snprintf(s, sizeof s, "A folder called \"%s\" can't be made.\n%s", buf, ops_why);
-        ui_message("Can't make the folder", s);
+        tk_message("Can't make the folder", s);
         return;
     }
     panel_reread();
