@@ -43,8 +43,8 @@ TK's, Del in `ds_key`. `SYNTAX.C` is still DE's at `c328330`
 | `test/DSTEST.C` | 4453 | 4663 |
 | `src/MANUAL.H` (from DS.TXT) | 421 | 438 |
 
-DS's own source (`src/*.C`, `src/*.H` without MANUAL.H): 7,548 lines
-before, 5,539 after.
+DS's own source (`src/*.C`, `src/*.H` without MANUAL.H): 8,008 lines
+before, 5,555 after.
 
 ## Behaviour a user can notice
 
@@ -130,7 +130,7 @@ deleted, and Alt+X then `dir` showing DOS's screen at its own size in
 the folder DS showed. Started with `SET DOSDEV_SCREEN=132x43` and no
 DS.INI: DS opened at 132x43, the size list's first entry read "DOSDev's
 setting (132 x 43)" with 132 x 43 marked, and `dir` after Alt+X showed
-DOS's 80 x 25. Screenshots: `scratchpad/ds3/final/` (59 files,
+DOS's 80 x 25. Screenshots: `scratchpad/ds3/final/` (67 files,
 `SIZE-NN-what.png`).
 
 Seen and not traced: after runs that pressed Ctrl+C and Ctrl+X through
