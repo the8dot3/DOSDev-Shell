@@ -212,7 +212,7 @@ said "Copying C:\work\src\F01.TXT"), a move asked "already there" for
 each name (Skip, then Esc: "Stopped, as you asked", the counts and "12
 originals are where they were." all in the box), Delete of 12 files
 asked and deleted with no box left, then Alt+X and `dir`. Screenshots:
-`scratchpad/ds3/final/review-*.png` (29 more).
+`scratchpad/ds3/final/review-*.png` (37 more, the `^C` ones included).
 
 Not verified after the review: the long-path report on a real failure
 in DOS (a full disk); real DOS for the `^C` echo.
