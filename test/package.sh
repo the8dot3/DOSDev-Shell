@@ -70,7 +70,8 @@ done < "$W/want"
 # What it holds.
 for f in drive-e/BIN/DS.EXE docs/DS/DS.TXT docs/DS/LICENSE docs/sources/DS/Makefile docs/sources/DS/BUILD.BAT \
          docs/sources/DS/DS.LSM docs/sources/DS/DS.TXT docs/sources/DS/project.ini docs/sources/DS/LICENSE \
-         docs/sources/DS/src/MAIN.C docs/sources/DS/src/MANUAL.H docs/sources/DS/test/run.sh; do
+         docs/sources/DS/src/MAIN.C docs/sources/DS/src/MANUAL.H docs/sources/DS/test/run.sh \
+         docs/sources/DS/FILES.RSP docs/sources/DS/tk/TK.H docs/sources/DS/tk/TK.SHA docs/sources/DS/tk/TKDOS.C; do
     check "the package has ds/$f" [ -f "$P/$f" ]
 done
 check "the package's DS.TXT is DS.TXT" cmp -s "$P/docs/DS/DS.TXT" "$R/DS.TXT"
