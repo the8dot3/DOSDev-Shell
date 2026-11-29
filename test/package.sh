@@ -109,8 +109,8 @@ out="$(sed 's|/.*||' "$W/zip" | sort -u | grep -vx 'APPINFO\|BIN\|DOC\|SOURCE' |
 check "DS.ZIP has only APPINFO, BIN, DOC and SOURCE at its top (not: $out)" [ -z "$out" ]
 
 # The manual names every menu item. Each command in DS.H's list is either
-# an item in UI.C's menu tables (its label, without the ~ marks), or one of
-# the few added as a menu opens. The label must be one of the items the
+# an item in MAIN.C's menu tables (its label, without the ~ marks and a
+# "..." at its end), or one of the few added as a menu opens (Go's). The label must be one of the items the
 # manual's topic "The menus" lists, as a whole: a line of its table
 # ("  About DS   ..."), or one of a list such as "File has Open (as
 # Enter), Edit (F4: ...), Run ... and Exit (Alt+X)." (lines joined; what
@@ -118,12 +118,15 @@ check "DS.ZIP has only APPINFO, BIN, DOC and SOURCE at its top (not: $out)" [ -z
 sed -n '/---- commands:/,/^};/p' "$R/src/DS.H" | sed -n '/^enum {/,/^};/p' | sed 's|/\*.*\*/||' |
     grep -o 'C_[A-Z0-9_]*' | sort -u > "$W/cmds"
 check "DS.H lists the commands (C_OPEN is among them)" grep -qx C_OPEN "$W/cmds"
-awk '{ while (match($0, /\{ "[^"]*", "[^"]*", C_[A-Z0-9_]+ \}/)) {
+awk '{ while (match($0, /\{ "[^"]*", "[^"]*", [^,{}]*, C_[A-Z0-9_]+, NULL, NULL \}/)) {
          s = substr($0, RSTART, RLENGTH); $0 = substr($0, RSTART + RLENGTH)
-         split(s, q, "\""); c = s; sub(/.*, /, "", c); sub(/ \}$/, "", c)
-         l = q[2]; gsub(/~/, "", l); print c " " l } }' "$R/src/UI.C" > "$W/items"
-# Added as a menu opens (UI.C, build): each drive, and Your projects.
-grep -q '"~Y~our projects"' "$R/src/UI.C" && echo "C_PROJECTS Your projects" >> "$W/items"
+         split(s, q, "\""); c = s; sub(/, NULL, NULL \}$/, "", c); sub(/.*, /, "", c)
+         l = q[2]; gsub(/~/, "", l); sub(/\.\.\.$/, "", l); print c " " l } }' "$R/src/MAIN.C" > "$W/items"
+# Added as Go opens (MAIN.C, build_go): Up, each drive, Go to a folder by
+# name, and Your projects.
+grep -q '"~U~p"' "$R/src/MAIN.C" && echo "C_UP Up" >> "$W/items"
+grep -q '"~G~o to a folder by name"' "$R/src/MAIN.C" && echo "C_GOTO Go to a folder by name" >> "$W/items"
+grep -q '"~Y~our projects"' "$R/src/MAIN.C" && echo "C_PROJECTS Your projects" >> "$W/items"
 tr -d '\r' < "$R/DS.TXT" > "$W/ds.txt"
 check "DS.TXT has the topic \"The menus\"" \
     awk 'prev == "The menus" && /^-+$/ { f = 1 } { prev = $0 } END { exit !f }' "$W/ds.txt"
@@ -143,7 +146,7 @@ while read -r c; do
     esac
     label="$(awk -v c="$c" '$1 == c { $1 = ""; sub(/^ /, ""); print; exit }' "$W/items")"
     if [ -z "$label" ]; then
-        fail "$c has no menu item in UI.C"
+        fail "$c has no menu item in MAIN.C"
         continue
     fi
     check "the manual lists $c's item, \"$label\", in \"The menus\"" grep -qxF "$label" "$W/listed"
