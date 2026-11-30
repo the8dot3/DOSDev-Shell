@@ -144,7 +144,9 @@ typedef struct {
     int  (*original)(const char *path, int attr);
     /* A copy into the folder its original is in: the name for each of
      * paths (ops_here says which), or NULL for OPS's own ("Copy of NAME",
-     * NAME~1.EXT). A name that is there gets the exists question. */
+     * NAME~1.EXT). A file's name that is there gets the exists question;
+     * a folder copied onto a folder that is there would be merged into
+     * it, so WORK.C never gives a folder a name that is there. */
     const char *const *as;
 } OpsAsk;
 /* files: files copied, moved or deleted; folders: made or removed;
@@ -178,6 +180,11 @@ int  ops_run_states(int op, const char *const *paths, int n, const char *dest, c
 int  ops_rename(const char *path, const char *new_name);     /* 0, or -1 and ops_why */
 int  ops_mkdir(const char *dir, const char *name);           /* 0, or -1 and ops_why */
 int  ops_here(const char *path, const char *dest);          /* 1: path's folder is dest (a copy needs a new name) */
+/* 1 if name can't be given to something new in dir, with ops_why saying
+ * why: not a valid name, a device's name (CON, NUL, COM1 ...), or not 8.3
+ * on a drive without long names. Rename and New folder use it too. */
+int  ops_name_problem(const char *dir, const char *name);
+int  ops_same_file(const char *a, const char *b);            /* the same file under two names (DOS's true names) */
 int  ops_valid_name(const char *name);                       /* no \ / : * ? " < > | , not empty, not . or .. */
 int  ops_short_name(const char *name);                       /* an 8.3 name, for a drive without long names */
 extern char ops_why[80];                                     /* why ops_rename or ops_mkdir failed */

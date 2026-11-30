@@ -6,12 +6,20 @@ On TK 0.4.1. Fixes from two walk-throughs of DOSDev 0.21.0.
 
 - A copy put down in the folder it came from asks its name, offering a
   free DOS name (MAIN2.C), not "Copy of MAIN.C", whose space broke a
-  project's build. Esc puts nothing down and keeps it carried.
+  project's build. Esc puts nothing down and keeps it carried. The name
+  is checked as Rename's is (8.3 on a drive without long names); a
+  folder's copy never gets the name of something there (it would be
+  merged into it); the original under another of its names (its short
+  alias) is refused.
+- Rename, New folder and the copy box refuse a device's name (CON, NUL,
+  PRN, AUX, COM1-9, LPT1-9).
 - A new folder no longer leaves DOSBox-X's `.DBLOCALFILE_ATR_NAME` file
   beside it on the host (TK 0.4.1 makes folders by DOS's own call).
 - A file of a kind DS doesn't know by its name, whose first bytes are
-  text (`.gitignore`, `NOTES`), is shown and opened as text, in DE.
+  text (`.gitignore`, `NOTES`), is shown and opened as text, in DE; the
+  list still draws it by its name, as its neighbours.
 - A picture goes to DX as `DX /SHOW NAME`: DX shows the picture first.
+  A DX older than 0.3.1 ends with 1 on that; DS then runs `DX NAME`.
 - F3 (File > View in DX) shows the selected file in DX, whatever it is;
   the key row says "F3 View" when DX is there.
 - After Exit to DOS, the prompt says how to go back to DOSDev (TK 0.4.1).

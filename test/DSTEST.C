@@ -4837,7 +4837,7 @@ static void test_ds041(void)
     work_drop();
     reset();
     start_in("D/OPS/A", "one<Ctrl-C><Ctrl-V>one.txt\n<Snap>\n<Alt-X>");
-    CHECK(snap_has("its own name") && holds("D/OPS/A/ONE.TXT", "hello") && screen_has(23, "Carrying 1 to copy"),
+    CHECK(snap_has("original. Nothing was copied") && holds("D/OPS/A/ONE.TXT", "hello") && screen_has(23, "Carrying 1 to copy"),
           "...the original's own name: refused, nothing done, still carried");
     work_drop();
     make_text("D/OPS/A/LONGNAME.TXT", "8.3", 0, 0);
@@ -4848,6 +4848,87 @@ static void test_ds041(void)
     start_in("D/OPS/A", "<Home><Down>t<Ctrl-C><Ctrl-V><Snap>\n<Alt-X>");
     CHECK(snap_has("T2") && holds("D/OPS/A/T2/U/V/deep.txt", "deep"), "...a folder T: T2");
     work_drop();
+}
+
+/* DX 0.3 and older don't know /SHOW: they end with 1 ("DX opens one file") */
+static void hook_old_dx(const char *cmd)
+{
+    t_run_status = strstr(cmd, "/SHOW") ? 1 : 0;
+}
+
+static void test_ds041_review(void)
+{
+    int a, b;
+    puts("DS 0.4.1 review: the copy box's names, an older DX, the list's look");
+    make_runs();
+    mkdir(at("E/BIN"), 0755);
+    make_file("E/BIN/DX.EXE", 100, 0);
+    make_file("D/RUNS/PIC.BMP", 100, 0);
+    make_text("D/RUNS/LIST.IGN", "*.o\nbuild/\n", 0, 0);
+
+    /* M5: DX older than 0.3.1 */
+    run_reset();
+    t_run_hook = hook_old_dx;
+    start_in("D/RUNS", "pic\n<Snap><Alt-X>");
+    t_run_hook = NULL;
+    CHECK(t_nruns == 2 && ran(0, "E:\\BIN\\DX.EXE /SHOW PIC.BMP", 0, "D:\\RUNS") && ran(1, "E:\\BIN\\DX.EXE PIC.BMP", 0, "D:\\RUNS")
+          && !snap_has("couldn't show"), "a DX that doesn't know /SHOW (it ends with 1): DS runs DX PIC.BMP, and says nothing");
+    run_reset();
+    t_run_status = 1;
+    start_in("D/RUNS", "pic\n<Snap>\n<Alt-X>");
+    CHECK(t_nruns == 2 && snap_has("DX couldn't show PIC.BMP"), "...and when that ends with 1 too, DS says so, once");
+
+    /* M6: the list's look comes from the name alone (icons on) */
+    look_reset();
+    start_in("D/RUNS", "list.<Down><Up>da<Alt-X>");
+    a = mid_row("LIST.IGN");
+    b = mid_row("PIC.BMP");
+    CHECK(a > 0 && b > 0 && attr_at(a, MID_NAME) == attr_at(b, MID_NAME)
+          && t_screen[a * t_cols + MID_NAME - 1] == t_screen[b * t_cols + MID_NAME - 1],
+          "LIST.IGN, read as text while lit, looks as PIC.BMP does in the list once the bar has gone on");
+    unlink(at("D/RUNS/PIC.BMP"));
+    unlink(at("D/RUNS/LIST.IGN"));
+    unlink(at("E/BIN/DX.EXE"));
+
+    /* M1: a folder's copy given the name of a folder that is there */
+    make_ops();
+    mkdir(at("D/OPS/A/W"), 0755);
+    reset();
+    start_in("D/OPS/A", "<Home><Down>t<Ctrl-C><Ctrl-V>W\n<Snap>\n<Esc><Alt-X>");
+    CHECK(snap_has("W is already there") && !there("D/OPS/A/W/U") && screen_has(23, "Carrying 1 to copy"),
+          "a folder's copy named as a folder that is there: said, asked again (Esc: nothing put down, still carried)");
+    work_drop();
+
+    /* M2: on a drive without long names, an 8.3 name, as Rename asks */
+    t_lfn = 0;
+    reset();
+    start_in("D/OPS/A", "one<Ctrl-C><Ctrl-V>ALONGERNAME.TEXT\n<Snap>\n<Esc><Alt-X>");
+    t_lfn = 1;
+    CHECK(snap_has("up to 8 characters") && !there("D/OPS/A/ALONGERNAME.TEXT") && !there("D/OPS/A/ALONGERN.TEX"),
+          "without long names: ALONGERNAME.TEXT is refused, as Rename refuses it, and asked again");
+    work_drop();
+
+    /* S1: names DOS keeps for its devices */
+    reset();
+    start_in("D/OPS/A", "one<Ctrl-C><Ctrl-V>NUL.TXT\n<Snap>\n<Esc><Alt-X>");
+    CHECK(snap_has("DOS keeps") && !there("D/OPS/A/NUL.TXT"), "the copy box refuses NUL.TXT: a name DOS keeps for a device");
+    work_drop();
+    reset();
+    start_in("D/OPS/A", "<F7>con\n<Snap>\n<Alt-X>");
+    CHECK(snap_has("DOS keeps") && !there("D/OPS/A/con"), "...New folder refuses CON");
+    reset();
+    start_in("D/OPS/A", "one<F6>com1\n<Snap>\n<Alt-X>");
+    CHECK(snap_has("DOS keeps") && there("D/OPS/A/ONE.TXT"), "...Rename refuses COM1");
+
+    /* S2: another name for the original itself (here a link; on DOS its short alias) */
+    if (symlink("ONE.TXT", at("D/OPS/A/ALIAS.TXT")) == 0) {
+        reset();
+        start_in("D/OPS/A", "one<Ctrl-C><Ctrl-V>ALIAS.TXT\n<Snap>\n<Alt-X>");
+        CHECK(snap_has("original. Nothing was copied") && holds("D/OPS/A/ONE.TXT", "hello") && screen_has(23, "Carrying 1 to copy"),
+              "a name that is the original under another name (LONGFI~1.TXT): refused as the original, nothing copied");
+        unlink(at("D/OPS/A/ALIAS.TXT"));
+        work_drop();
+    }
 }
 
 /* DS /CHECK FILE, for DOSDev's build: starts and stops with no key, and
@@ -5041,6 +5122,7 @@ int main(int argc, char **argv)
     test_ds04();
     test_ds04_review();
     test_ds041();
+    test_ds041_review();
     test_check();
     test_look();
     printf("\n%d passed, %d failed\n", passes, fails);

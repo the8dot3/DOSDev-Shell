@@ -954,10 +954,46 @@ int ops_short_name(const char *name)
     return !dot || (ext && !strchr(dot + 1, '.'));
 }
 
+/* CON, NUL, PRN, AUX, CLOCK$, COM1 to COM9, LPT1 to LPT9, with any
+ * ending: DOS's devices. A file can't have such a name; DOS opens the
+ * device instead. */
+static int device_name(const char *name)
+{
+    static const char *const dev[] = { "CON", "NUL", "PRN", "AUX", "CLOCK$" };
+    char base[16];
+    size_t n = strcspn(name, ".");
+    int i;
+    if (n >= sizeof base)
+        return 0;
+    for (i = 0; i < (int)n; i++)
+        base[i] = (char)toupper((unsigned char)name[i]);
+    base[n] = 0;
+    for (i = 0; i < 5; i++)
+        if (!strcmp(base, dev[i]))
+            return 1;
+    return n == 4 && (!strncmp(base, "COM", 3) || !strncmp(base, "LPT", 3)) && base[3] >= '1' && base[3] <= '9';
+}
+
+static int bad_name(const char *dir, const char *name);
+
+int ops_same_file(const char *a, const char *b)
+{
+    return same_place(a, b);
+}
+
+int ops_name_problem(const char *dir, const char *name)
+{
+    return bad_name(dir, name);
+}
+
 static int bad_name(const char *dir, const char *name)
 {
     if (!ops_valid_name(name)) {
         snprintf(ops_why, sizeof ops_why, "A name can't be empty, or hold \\ / : * ? \" < > | or a comma.");
+        return 1;
+    }
+    if (device_name(name)) {
+        snprintf(ops_why, sizeof ops_why, "%.20s is a name DOS keeps for a device.", name);
         return 1;
     }
     if (!fs_long_names(dir) && !ops_short_name(name)) {

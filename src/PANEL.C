@@ -111,7 +111,7 @@ static int list_kind(List *l, int i)
 {
     if (l->kind[i] == 0xFF)
         l->kind[i] = (unsigned char)kind_of(l->dir, &l->e[i]);
-    return l->kind[i] & 0x7F;          /* (0x80: read, see panel_sel_kind) */
+    return l->kind[i] & 0x3F;          /* (0x80, 0x40: read, and text: see panel_sel_kind) */
 }
 
 /* The drives, as the left column shows them at a drive's root: "C:" ... */
@@ -206,8 +206,11 @@ const TK_Entry *panel_sel(void)
 }
 
 /* The selected one's kind. A file of no kind DS knows by its name is read
- * (once: the answer is kept with the list) to see whether it is text. */
+ * (once: the answer is kept with the list, in two bits list_kind leaves
+ * out, so the list still draws it by its name) to see whether it is
+ * text: then the preview, the status row and Enter take it as text. */
 #define K_SNIFFED 0x80
+#define K_SNIFFED_TEXT 0x40
 int panel_sel_kind(void)
 {
     char p[TK_PATH];
@@ -215,12 +218,13 @@ int panel_sel_kind(void)
     if (!mid.n)
         return -1;
     k = list_kind(&mid, mid.cur);
-    if (k == K_OTHER && !(mid.kind[mid.cur] & K_SNIFFED)) {
+    if (k != K_OTHER)
+        return k;
+    if (!(mid.kind[mid.cur] & K_SNIFFED)) {
         fs_join(mid.dir, mid.e[mid.cur].name, p);
-        k = kind_is_text(p) ? K_TEXT : K_OTHER;
-        mid.kind[mid.cur] = (unsigned char)(k | K_SNIFFED);
+        mid.kind[mid.cur] = (unsigned char)(K_OTHER | K_SNIFFED | (kind_is_text(p) ? K_SNIFFED_TEXT : 0));
     }
-    return k;
+    return mid.kind[mid.cur] & K_SNIFFED_TEXT ? K_TEXT : K_OTHER;
 }
 
 /* The message for a folder or drive DS can't read. */

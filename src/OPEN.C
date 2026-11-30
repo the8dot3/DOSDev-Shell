@@ -123,7 +123,16 @@ static void show_in_dx(const TK_Entry *e)
     /* a picture: /SHOW, so DX shows the picture first (DX.TXT) */
     snprintf(cmd, sizeof cmd, "%s %s%s", prog, ext_is(name, " BMP PCX ") ? "/SHOW " : "", q);
     snprintf(what, sizeof what, "show %s", e->name);
-    if (fits(cmd, what) && (st = run_in(mid.dir, cmd, 0)) > 0) {
+    if (!fits(cmd, what))
+        return;
+    st = run_in(mid.dir, cmd, 0);
+    if (st == 1 && strstr(cmd, " /SHOW ")) {
+        /* DX 0.3 and older don't know /SHOW, and end with 1: as they
+         * want it, then (F9 there shows the picture) */
+        snprintf(cmd, sizeof cmd, "%s %s", prog, q);
+        st = run_in(mid.dir, cmd, 0);
+    }
+    if (st > 0) {
         /* DX ends with 1 when it can't open the file; it said why on DOS's
          * screen, which DS has taken back */
         snprintf(s, sizeof s, "DX couldn't show %s (it ended with code %d). To read what it said, type DX %s at the DOS prompt (the system menu).",

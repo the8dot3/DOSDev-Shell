@@ -331,13 +331,14 @@ static void trim(char *s);
 /* A name for a copy of name in its own folder, offered in the box: the
  * first of NAME2.EXT, NAME3.EXT ... that is free, an 8.3 name (the name
  * cut so that the number fits in eight characters; the ending kept, up
- * to three). A name with no part before its dot (.gitignore) is COPY2.GIT. */
+ * to three, as it is written). A name with no part before its dot
+ * (.gitignore) gets COPY: COPY2.git. */
 static void copy_suggest(const char *name, char *out)
 {
     const char *dot = strrchr(name, '.');
     const char *base = dot == name ? "COPY" : name;
     int blen = dot == name ? 4 : dot ? (int)(dot - name) : (int)strlen(name), i;
-    char num[8], p[TK_PATH];
+    char num[12], p[TK_PATH];
     TK_Entry e;
     for (i = 2; i < 10000; i++) {
         int keep;
@@ -356,7 +357,8 @@ static void copy_suggest(const char *name, char *out)
  * is not to go on (Esc, or the original's own name). */
 static int copy_names(char (*names)[TK_PATH], const char **as)
 {
-    char label[TK_PATH + 80], s[TK_PATH + 160];
+    char label[TK_PATH + 80], s[2 * TK_PATH + 160], p[TK_PATH];
+    TK_Entry e, orig;
     int i;
     for (i = 0; i < ncarry; i++) {
         const char *name = tk_base_name(carry[i]);
@@ -369,15 +371,26 @@ static int copy_names(char (*names)[TK_PATH], const char **as)
             if (tk_input("Copy", label, names[i], TK_PATH))
                 return -1;             /* Esc: nothing copied, still carried */
             trim(names[i]);
-            if (tk_eq_nocase(names[i], name)) {
-                snprintf(s, sizeof s, "The copy can't have its own name, %s: that is the original. Nothing was copied.", name);
+            fs_join(mid.dir, names[i], p);
+            if (tk_eq_nocase(names[i], name) || (!fs_stat(p, &e) && ops_same_file(p, carry[i]))) {
+                /* its own name, or another name of the same file (its
+                 * short alias, LONGFI~1.TXT): Replace would copy it over itself */
+                snprintf(s, sizeof s, "The copy can't be called %s: that is the original. Nothing was copied.", names[i]);
                 tk_message("Copy", s);
                 return -1;
             }
-            if (ops_valid_name(names[i]))
-                break;
-            snprintf(s, sizeof s, "\"%s\" can't be a file's name: no \\ / : * ? \" < > | or comma.", names[i]);
-            tk_message("Copy", s);
+            if (ops_name_problem(mid.dir, names[i])) {
+                snprintf(s, sizeof s, "\"%s\" can't be the copy's name. %s", names[i], ops_why);
+                tk_message("Copy", s);
+                continue;
+            }
+            if (!fs_stat(carry[i], &orig) && (orig.attr & TK_FA_DIR) && !fs_stat(p, &e)) {
+                /* a folder's copy onto something there would be merged into it */
+                snprintf(s, sizeof s, "%s is already there. A folder's copy needs a name nothing has. Type another.", names[i]);
+                tk_message("Copy", s);
+                continue;
+            }
+            break;
         }
         as[i] = names[i];
     }

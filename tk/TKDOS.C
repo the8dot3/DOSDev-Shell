@@ -1225,18 +1225,27 @@ int tk_plat_mkdir(const char *path)
     }
     dosmemput(path, n, __tb);
     for (;;) {
+        TK_Entry e;
         memset(&r, 0, sizeof r);
         r.x.ax = lfn ? 0x7139 : 0x3900;
+        r.x.flags = 1;                 /* carry set: a DOS without 7139h leaves it so, with AX 7100h */
         r.x.ds = (unsigned short)(__tb >> 4);
         r.x.dx = (unsigned short)(__tb & 15);
         bios(0x21, &r);
-        if (!(r.x.flags & 1))
-            return 0;
         if (lfn && r.x.ax == 0x7100) {   /* no long-name calls after all */
             lfn = 0;
             continue;
         }
-        errno = r.x.ax == 2 || r.x.ax == 3 ? ENOENT : r.x.ax == 5 || r.x.ax == 0x50 ? EEXIST : EACCES;
+        if (!(r.x.flags & 1))
+            return 0;
+        /* DOS says "access denied" (5) both for a name that is there and
+         * for a full root folder or a read-only disk: look which */
+        if (r.x.ax == 2 || r.x.ax == 3)
+            errno = ENOENT;
+        else if (r.x.ax == 0x50 || ((r.x.ax == 5) && !tk_plat_stat(path, &e)))
+            errno = EEXIST;
+        else
+            errno = EACCES;
         return -1;
     }
 }
