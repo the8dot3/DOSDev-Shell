@@ -1,7 +1,7 @@
 # DS 0.4, built
 
 These are the built files of DS 0.4, made by `make release` from this
-repository: the source as of commit 66af842, the commit before this one.
+repository: the source as of commit a4a82d7, the commit before this one.
 
 - `ds-0.4.ddev`: the package for DOSDev. In DOSDev: Modules > Add a
   package, pick this file, then type `DS` in the Workbench.
