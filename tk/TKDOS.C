@@ -18,6 +18,7 @@
 #include <ctype.h>
 #include <dir.h>
 #include <dpmi.h>
+#include <errno.h>
 #include <fcntl.h>                     /* _use_lfn */
 #include <go32.h>
 #include <io.h>
@@ -1202,7 +1203,43 @@ int tk_plat_rename(const char *from, const char *to) { return rename(from, to) ?
 
 /* ---- the file work's calls (DS's, from its DOS.C) ----------------------------------- */
 
-int tk_plat_mkdir(const char *path) { return mkdir(path, 0777) ? -1 : 0; }
+void tk_plat_say(const char *line)
+{
+    printf("%s\n", line);
+    fflush(stdout);
+}
+
+/* A folder, by DOS's own call: 7139h where long names are on, else 39h.
+ * Not C's mkdir: DJGPP's sets the new folder's attributes after making
+ * it, and DOSBox-X keeps the attributes of a folder on a mounted host
+ * folder in a file of its own beside it, .DBLOCALFILE_ATR_NAME, which
+ * then shows on the host (in a project's git status, say). */
+int tk_plat_mkdir(const char *path)
+{
+    __dpmi_regs r;
+    size_t n = strlen(path) + 1;
+    int lfn = _use_lfn(path);
+    if (n > TK_PATH) {
+        errno = ENAMETOOLONG;
+        return -1;
+    }
+    dosmemput(path, n, __tb);
+    for (;;) {
+        memset(&r, 0, sizeof r);
+        r.x.ax = lfn ? 0x7139 : 0x3900;
+        r.x.ds = (unsigned short)(__tb >> 4);
+        r.x.dx = (unsigned short)(__tb & 15);
+        bios(0x21, &r);
+        if (!(r.x.flags & 1))
+            return 0;
+        if (lfn && r.x.ax == 0x7100) {   /* no long-name calls after all */
+            lfn = 0;
+            continue;
+        }
+        errno = r.x.ax == 2 || r.x.ax == 3 ? ENOENT : r.x.ax == 5 || r.x.ax == 0x50 ? EEXIST : EACCES;
+        return -1;
+    }
+}
 int tk_plat_rmdir(const char *path) { return rmdir(path) ? -1 : 0; }
 
 int tk_plat_set_time(const char *path, long mtime)

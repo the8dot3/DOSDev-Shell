@@ -67,6 +67,22 @@ int kind_of(const char *dir, const TK_Entry *e)
     return K_OTHER;
 }
 
+int kind_is_text(const char *path)
+{
+    char b[512];
+    long n = fs_load(path, b, sizeof b, 0), i, odd = 0;
+    if (n <= 0)
+        return 0;
+    for (i = 0; i < n; i++) {
+        unsigned char c = (unsigned char)b[i];
+        if (c == 0)
+            return 0;
+        if (c < 32 && c != '\t' && c != '\r' && c != '\n' && c != '\f' && c != 0x1A)
+            odd++;
+    }
+    return odd * 20 <= n;              /* at most one in twenty */
+}
+
 const char *kind_name(int kind, const char *name)
 {
     char ext[8];

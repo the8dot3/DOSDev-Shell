@@ -115,12 +115,13 @@ void open_find_dx(void)
 /* DX on the selected file, with no pause: when DX ends, DS is back. */
 static void show_in_dx(const TK_Entry *e)
 {
-    char q[TK_PATH + 8], prog[TK_PATH + 4], cmd[2 * TK_PATH + 16], what[TK_PATH + 16], s[3 * TK_PATH + 200], name[TK_PATH];
+    char q[TK_PATH + 8], prog[TK_PATH + 4], cmd[2 * TK_PATH + 24], what[TK_PATH + 16], s[3 * TK_PATH + 200], name[TK_PATH];
     int st;
     snprintf(name, sizeof name, "%s", e->name);   /* (e goes when the folder is read again) */
     quoted_arg(e->name, q, sizeof q);
     quoted(dx_path, prog, sizeof prog);   /* (a PATH folder may have a space in its name) */
-    snprintf(cmd, sizeof cmd, "%s %s", prog, q);
+    /* a picture: /SHOW, so DX shows the picture first (DX.TXT) */
+    snprintf(cmd, sizeof cmd, "%s %s%s", prog, ext_is(name, " BMP PCX ") ? "/SHOW " : "", q);
     snprintf(what, sizeof what, "show %s", e->name);
     if (fits(cmd, what) && (st = run_in(mid.dir, cmd, 0)) > 0) {
         /* DX ends with 1 when it can't open the file; it said why on DOS's
@@ -183,6 +184,21 @@ void open_with(void)
     if (k == 0)
         edit(e);
     else if (k == 1)
+        show_in_dx(e);
+}
+
+void open_view_dx(void)
+{
+    const TK_Entry *e = panel_sel();
+    char s[TK_PATH + 120];
+    if (!e)
+        return;
+    if (e->attr & TK_FA_DIR) {
+        snprintf(s, sizeof s, "%s is a folder. F3 shows files in DX.", e->name);
+        tk_message("View in DX", s);
+    } else if (!dx_here)
+        tk_message("No DX", "DX isn't there (E:\\BIN\\DX.EXE, or DX on the PATH), so there is nothing to show this in. F4 opens it in DE.");
+    else
         show_in_dx(e);
 }
 

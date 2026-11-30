@@ -1,5 +1,5 @@
 /* Part of TK, the DOSDev Toolkit. zlib licence: see LICENSE. */
-/* TK - the DOSDev Toolkit 0.4: a small library for text-mode DOS programs
+/* TK - the DOSDev Toolkit 0.4.1: a small library for text-mode DOS programs
  * with a menu bar, windows, dialogs, a status row, a key row and a mouse,
  * in the style of DE (the editor) and DS (the file navigator).
  *
@@ -18,7 +18,7 @@
 #include <stdio.h>
 #include <stddef.h>
 
-#define TK_VERSION "0.4"
+#define TK_VERSION "0.4.1"
 #define TK_PATH    260                 /* the longest path, with its 0, TK keeps */
 
 /* ==== keys ===================================================================== */
@@ -292,7 +292,10 @@ void tk_quit(void);                    /* tk_running says 0 from now: tk_run end
  * TK_EXIT_DOS bit, which TK takes off before the program sees it). If the
  * program doesn't leave (it asked "Save changes?" and was told Cancel),
  * the choice is forgotten. A tk_quit from anywhere else ends as Alt+X
- * would. tk_check's /CHECK always ends with 0. A program run by tk_exec
+ * would. After an Exit to DOS chosen there, tk_exit_code also writes one
+ * line at the DOS prompt, once: "This is a DOS prompt: type EXIT to go
+ * back to DOSDev." (call it after tk_done, as above). tk_check's /CHECK
+ * always ends with 0. A program run by tk_exec
  * gets DOSDEV_BACK empty: it was not started by DOSDev's menu. */
 #define TK_EXIT_DOS 0x40000000
 int  tk_host_back(void);
@@ -671,6 +674,7 @@ int  tk_plat_rename(const char *from, const char *to);
  * (as tk_exec says; TK puts its shapes back itself). The exit status, or
  * -1. */
 int  tk_plat_run(const char *cmd, int flags);
+void tk_plat_say(const char *line);   /* a line at the DOS prompt, once TK has given the screen back */
 int  tk_plat_mkdir(const char *path);              /* as tk_mkdir ... */
 int  tk_plat_rmdir(const char *path);
 int  tk_plat_set_time(const char *path, long mtime);

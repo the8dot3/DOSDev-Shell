@@ -14,7 +14,7 @@
 #include "TK.H"
 
 #define DS_NAME    "DOSDev Shell"
-#define DS_VERSION "0.4"
+#define DS_VERSION "0.4.1"
 
 /* A press, single or double (TK_PRESS or TK_DOUBLE). */
 #define M_PRESSED(ev) ((ev) == TK_PRESS || (ev) == TK_DOUBLE)
@@ -114,7 +114,7 @@ enum { PR_PAUSE = TK_EXEC_PAUSE, PR_SHELL = TK_EXEC_SHELL };
 enum {
     C_NONE, C_OPEN, C_EDIT, C_RUN, C_BUILD, C_NEWDIR, C_RENAME, C_DELETE, C_EXIT,
     C_MARK, C_MARKALL, C_COPY, C_CUT, C_PASTE, C_DROP, C_UP, C_PROJECTS, C_GOTO,
-    C_SIZE, C_ICONS, C_HIDDEN, C_REREAD, C_MANUAL, C_KEYS, C_ABOUT, C_SHELL, C_OPENWITH,
+    C_SIZE, C_ICONS, C_HIDDEN, C_REREAD, C_MANUAL, C_KEYS, C_ABOUT, C_SHELL, C_OPENWITH, C_VIEWDX,
     C_CRASH,                       /* only in a build with DS_TEST_CRASH: see MAIN.C */
     C_DRIVE
 };
@@ -142,6 +142,10 @@ typedef struct {
      * anything is copied or removed (NULL: special is asked). ANS_SKIP
      * leaves it where it is, uncopied; ANS_STOP stops with nothing done. */
     int  (*original)(const char *path, int attr);
+    /* A copy into the folder its original is in: the name for each of
+     * paths (ops_here says which), or NULL for OPS's own ("Copy of NAME",
+     * NAME~1.EXT). A name that is there gets the exists question. */
+    const char *const *as;
 } OpsAsk;
 /* files: files copied, moved or deleted; folders: made or removed;
  * skipped: files and folders skipped. After a move, each of the things it
@@ -173,6 +177,7 @@ int  ops_run_states(int op, const char *const *paths, int n, const char *dest, c
                     unsigned char *state);
 int  ops_rename(const char *path, const char *new_name);     /* 0, or -1 and ops_why */
 int  ops_mkdir(const char *dir, const char *name);           /* 0, or -1 and ops_why */
+int  ops_here(const char *path, const char *dest);          /* 1: path's folder is dest (a copy needs a new name) */
 int  ops_valid_name(const char *name);                       /* no \ / : * ? " < > | , not empty, not . or .. */
 int  ops_short_name(const char *name);                       /* an 8.3 name, for a drive without long names */
 extern char ops_why[80];                                     /* why ops_rename or ops_mkdir failed */
@@ -188,6 +193,10 @@ enum { K_FOLDER, K_PROJECT, K_SOURCE, K_TEXT, K_PROGRAM, K_BATCH, K_OTHER, K_DRI
 enum { E_ENTER, E_EDIT, E_RUN, E_ASK, E_SHOW, E_DX };      /* what Enter does */
 extern int dx_here;                 /* OPEN.C: 1 when DX is there to show a file in (open_find_dx) */
 int         kind_of(const char *dir, const TK_Entry *e);
+/* 1 if the file's first 512 bytes are text (no NUL, few control
+ * characters): a file of a kind DS doesn't know by its name (.gitignore,
+ * NOTES) is then K_TEXT. Only the selected file is read so. */
+int         kind_is_text(const char *path);
 const char *kind_name(int kind, const char *name);         /* "C source", "Folder" ... */
 /* kind_name, but for the entry the preview has read: a .H whose first
  * 4 KB show C++ (lang_of_text) is a "C++ header", as DE's status line says. */
@@ -316,6 +325,7 @@ int  preview_bar(int *top, int *n);
 void open_enter(void);
 void open_find_dx(void);                    /* DX looked for: E:\BIN\DX.EXE, else on the PATH (dx_here) */
 void open_with(void);                       /* File > Open with: DE, or DX */
+void open_view_dx(void);                    /* F3, File > View in DX: the selected file in DX */
 void open_edit(void);                       /* F4 */
 void open_build(void);                      /* F9 */
 void open_leave(void);                      /* Alt+X: DOS is left in the shown folder */

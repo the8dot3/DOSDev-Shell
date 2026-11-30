@@ -326,6 +326,64 @@ static void move_report(int st, const OpsResult *res, const unsigned char *state
 
 /* ---- the commands ---------------------------------------------------------------------- */
 
+static void trim(char *s);
+
+/* A name for a copy of name in its own folder, offered in the box: the
+ * first of NAME2.EXT, NAME3.EXT ... that is free, an 8.3 name (the name
+ * cut so that the number fits in eight characters; the ending kept, up
+ * to three). A name with no part before its dot (.gitignore) is COPY2.GIT. */
+static void copy_suggest(const char *name, char *out)
+{
+    const char *dot = strrchr(name, '.');
+    const char *base = dot == name ? "COPY" : name;
+    int blen = dot == name ? 4 : dot ? (int)(dot - name) : (int)strlen(name), i;
+    char num[8], p[TK_PATH];
+    TK_Entry e;
+    for (i = 2; i < 10000; i++) {
+        int keep;
+        snprintf(num, sizeof num, "%d", i);
+        keep = 8 - (int)strlen(num);
+        snprintf(out, TK_PATH, "%.*s%s%.4s", blen < keep ? blen : keep, base, num, dot ? dot : "");
+        fs_join(mid.dir, out, p);
+        if (fs_stat(p, &e))
+            return;
+    }
+}
+
+/* The names for the copies of what is carried that go into the folder
+ * they came from (a copy beside its original needs a name of its own):
+ * asked one by one, with copy_suggest's offered. 0, or -1 when the paste
+ * is not to go on (Esc, or the original's own name). */
+static int copy_names(char (*names)[TK_PATH], const char **as)
+{
+    char label[TK_PATH + 80], s[TK_PATH + 160];
+    int i;
+    for (i = 0; i < ncarry; i++) {
+        const char *name = tk_base_name(carry[i]);
+        as[i] = NULL;
+        if (!ops_here(carry[i], mid.dir))
+            continue;
+        copy_suggest(name, names[i]);
+        snprintf(label, sizeof label, "%s is in this folder. A name for its copy:", name);
+        for (;;) {
+            if (tk_input("Copy", label, names[i], TK_PATH))
+                return -1;             /* Esc: nothing copied, still carried */
+            trim(names[i]);
+            if (tk_eq_nocase(names[i], name)) {
+                snprintf(s, sizeof s, "The copy can't have its own name, %s: that is the original. Nothing was copied.", name);
+                tk_message("Copy", s);
+                return -1;
+            }
+            if (ops_valid_name(names[i]))
+                break;
+            snprintf(s, sizeof s, "\"%s\" can't be a file's name: no \\ / : * ? \" < > | or comma.", names[i]);
+            tk_message("Copy", s);
+        }
+        as[i] = names[i];
+    }
+    return 0;
+}
+
 void work_paste(void)
 {
     OpsResult res;
@@ -357,7 +415,18 @@ void work_paste(void)
     verb = carry_move ? "Moving" : "Copying";
     total = files_in(carry, ncarry);
     if (!carry_move) {
-        st = ops_run(OP_COPY, (const char *const *)carry, ncarry, mid.dir, &asker, &res);
+        OpsAsk named = asker;
+        char (*names)[TK_PATH] = tk_alloc(NULL, ncarry * sizeof *names);
+        const char **as = tk_alloc(NULL, ncarry * sizeof *as);
+        if (copy_names(names, as)) {
+            free(names);
+            free(as);
+            return;
+        }
+        named.as = as;
+        st = ops_run(OP_COPY, (const char *const *)carry, ncarry, mid.dir, &named, &res);
+        free(names);
+        free(as);
         panel_reread();
         report(st, &res, total);
         if (st == 0 && res.skipped == 0)

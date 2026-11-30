@@ -93,6 +93,7 @@ int t_host(const char *path, char *out, size_t size);   /* the host's path for a
  * tk_plat_chdir went to, and whether the program's shapes were still on. */
 typedef struct { char cmd[256], dir[TK_PATH]; int flags, shapes_live; char back[16]; } T_Run;   /* back: DOSDEV_BACK then, or "(unset)" */
 extern T_Run t_runs[16];
+extern char t_said[200];               /* the last line tk_plat_say wrote */
 extern int t_nruns, t_run_status;
 extern char t_chdir_last[TK_PATH];
 extern void (*t_run_hook)(const char *cmd);   /* called while a program "runs" */

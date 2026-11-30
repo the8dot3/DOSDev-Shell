@@ -268,6 +268,7 @@ static int accelerator(int k)
 }
 
 static int to_dos;                     /* the last exit item chosen was "Exit to DOS" */
+static int said;                       /* tk_exit_code wrote its line at the DOS prompt */
 
 /* A command to the program. If the program is still running after it (an
  * exit it declined: "Save changes?", Cancel), the Exit to DOS chosen is
@@ -322,7 +323,7 @@ int tk_handle(int k)
 int tk_run(void)
 {
     running = 1;
-    to_dos = 0;
+    to_dos = said = 0;
     tk_paint();
     tk_show(0, 0, 0);
     while (tk_running()) {
@@ -372,7 +373,15 @@ int tk_item_cmd(int cmd)
 
 int tk_exit_code(void)
 {
-    return tk_host_back() && !to_dos ? 100 : 0;
+    if (!tk_host_back())
+        return 0;
+    if (!to_dos)
+        return 100;
+    if (!said) {                       /* DOSDev's menu started it, and the user chose the prompt */
+        said = 1;
+        tk_plat_say("This is a DOS prompt: type EXIT to go back to DOSDev.");
+    }
+    return 0;
 }
 
 int tk_running(void)

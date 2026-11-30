@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.4.1
+
+On TK 0.4.1. Fixes from two walk-throughs of DOSDev 0.21.0.
+
+- A copy put down in the folder it came from asks its name, offering a
+  free DOS name (MAIN2.C), not "Copy of MAIN.C", whose space broke a
+  project's build. Esc puts nothing down and keeps it carried.
+- A new folder no longer leaves DOSBox-X's `.DBLOCALFILE_ATR_NAME` file
+  beside it on the host (TK 0.4.1 makes folders by DOS's own call).
+- A file of a kind DS doesn't know by its name, whose first bytes are
+  text (`.gitignore`, `NOTES`), is shown and opened as text, in DE.
+- A picture goes to DX as `DX /SHOW NAME`: DX shows the picture first.
+- F3 (File > View in DX) shows the selected file in DX, whatever it is;
+  the key row says "F3 View" when DX is there.
+- After Exit to DOS, the prompt says how to go back to DOSDev (TK 0.4.1).
+
 ## 0.4
 
 On TK 0.4. Small changes from a day of real use.

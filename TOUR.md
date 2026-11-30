@@ -530,12 +530,17 @@ static int list_kind(List *l, int i)
 {
     if (l->kind[i] == 0xFF)
         l->kind[i] = (unsigned char)kind_of(l->dir, &l->e[i]);
-    return l->kind[i];
+    return l->kind[i] & 0x7F;          /* (0x80: read, see panel_sel_kind) */
 }
 ```
 
 So a folder of 5,000 entries costs at most 20 disk checks (the rows you
-see), not 5,000; files need none. The header of `PANEL.C` (`src/PANEL.C`) states the rule: a
+see), not 5,000; files need none, but one: the selected file, when its
+name says nothing DS knows (`.gitignore`, `NOTES`, `LIST.IGN`).
+`panel_sel_kind` reads its first 512 bytes once (`kind_is_text`, in
+`src/KIND.C`); if they are text it is `K_TEXT`, shown and opened as
+text. The answer is kept in the same array, with bit 0x80 set so the
+file is not read again. The header of `PANEL.C` (`src/PANEL.C`) states the rule: a
 folder is read once, keys only move the cursor, and only the rows on the
 screen are drawn.
 
@@ -979,8 +984,10 @@ folder.
 `kind_enter`: `E_EDIT` runs `DE NAME`, `E_RUN` runs the program, `E_ASK`
 asks "Run it, or open it in DE?", `E_SHOW` says what the file is, and
 `E_DX` runs DX on it (`show_in_dx`), as DE is run, with no pause. File >
-Open with (`open_with`) offers Editor (DE) or Inspector (DX) for any
-file, with different first letters, as `tk_pick` takes the first item
+F3, File > View in DX (`open_view_dx`), runs DX on the selected file
+whatever it is; a picture (`.BMP`, `.PCX`) goes as `DX /SHOW NAME`, so
+DX shows the picture first (`show_in_dx`). Open with (`open_with`)
+offers Editor (DE) or Inspector (DX) for any file, with different first letters, as `tk_pick` takes the first item
 with the letter typed. When DE or DX ends with a code other than 0, DS
 says so (`edit`, `show_in_dx`): what the program wrote went with DOS's
 screen. A name that begins with `@` or `-` goes as `.\NAME`
@@ -1346,6 +1353,9 @@ Ctrl+C and Ctrl+X copy the chosen entries' whole paths into `carry`
 (`work_pick`, `src/WORK.C`), so what you carry survives going to
 other folders. Ctrl+V (`work_paste`) drops carried paths that
 no longer exist, runs the engine, reads the folder again, and reports.
+A copy into the folder its original is in (`ops_here`) needs a name of
+its own: `copy_names` asks it, offering `copy_suggest`'s free DOS name
+(MAIN2.C), and hands the names to the engine in `OpsAsk.as`.
 `WORK.C` was split out of `PANEL.C` by the final review, because
 `PANEL.C` did two jobs (`final-findings.md` item 10). In 0.1 its
 functions kept their old `panel_...` names; in 0.2 they are `work_mark`,

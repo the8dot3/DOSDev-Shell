@@ -1,4 +1,4 @@
-# Testing DS 0.4 by hand
+# Testing DS 0.4.1 by hand
 
 These are the checks to do on a real desktop, with a real screen and a
 mouse, in DOSDev. The automatic tests can't judge how DS looks or how the
@@ -17,14 +17,38 @@ How keys are written here:
   names.
 - Type a name means type its letters, then press Enter.
 
-You need the file `ds-0.4.ddev`. Save it somewhere you can find it, such
+You need the file `ds-0.4.1.ddev`. Save it somewhere you can find it, such
 as your Downloads folder.
 
 Keep a note open beside DOSDev as you go. Write down anything that felt
 awkward, anything you had to look up in the manual, and anything that
 looks wrong.
 
-## What is new in 0.4
+## What is new in 0.4.1
+
+Do part A (add the package) first. Call these "0.4.1 step 1", and so on.
+
+1. In a project, select `MAIN.C`, press **Ctrl+C**, then **Ctrl+V**.
+   You should see a box asking the copy's name, with `MAIN2.C` in it.
+   Press **Enter**: `MAIN2.C` is there. Do it again and press **Esc**:
+   nothing is copied, and the status line still says "Carrying 1 to
+   copy". Press **Esc** again.
+2. Press **F7**, type `SRC` and **Enter**. Outside DOSDev, in the
+   project's folder on your computer, there is a folder `SRC` and no
+   file `.DBLOCALFILE_ATR_SRC`.
+3. Select a project's `.gitignore` (View > Hidden files on, if it isn't
+   shown).
+   You should see its lines in the preview and "Text" on the status
+   line. **Enter** opens it in DE.
+4. Select a `.BMP` and press **Enter**.
+   You should see the picture in DX at once. Leave DX (Alt+X).
+5. Select `MAIN.EXE` and press **F3**.
+   You should see its bytes in DX. The key row shows "F3 View".
+6. Start DS from DOSDev's menu and choose File > Exit to DOS.
+   You should see "This is a DOS prompt: type EXIT to go back to
+   DOSDev." above the prompt.
+
+## What was new in 0.4
 
 Do part A (add the package) first. Call these "0.4 step 1", and so on.
 
@@ -108,11 +132,11 @@ write one down, call it "0.3 step 3", and so on.
 ## A. Add the package
 
 1. Start DOSDev. In its menu, open **Modules**, then choose **Add a
-   package**. Pick `ds-0.4.ddev` where you saved it.
+   package**. Pick `ds-0.4.1.ddev` where you saved it.
    You should see a message: "Added DS, the DOSDev Shell."
 2. In **Modules**, look under **DOS tools**.
    You should see **DS, the DOSDev Shell**, marked "added", with version
-   0.4.
+   0.4.1.
 
 ## B. Start DS
 
@@ -160,7 +184,7 @@ write one down, call it "0.3 step 3", and so on.
     item shows its key at the right.
 14. Open the first menu, the mark at the left end of the bar: press
     **F10**, then **Left**, then **Enter**. Choose **About DS**.
-    You should see DS's version, 0.4, and its licence. Press **Enter**.
+    You should see DS's version, 0.4.1, and its licence. Press **Enter**.
 
 ## D. How it looks in each theme
 

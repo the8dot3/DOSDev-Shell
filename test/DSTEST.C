@@ -433,7 +433,17 @@ static void make_tree(void)
         fclose(f);
     }
     make_text("D/TEXTS/README", "Read this first.\n", 0, 0);
-    make_text("D/TEXTS/RO.DAT", "kept\n", 0, t_thisyear);
+    make_text("D/TEXTS/RO.DAT", "kept\n", 0, 0);
+    {                                  /* a zero byte: not text (DS 0.4.1 reads an unknown kind) */
+        FILE *f = fopen(at("D/TEXTS/RO.DAT"), "ab");
+        struct utimbuf u;
+        if (f) {
+            fputc(0, f);
+            fclose(f);
+        }
+        u.actime = u.modtime = (time_t)t_thisyear;
+        utime(at("D/TEXTS/RO.DAT"), &u);
+    }
     chmod(at("D/TEXTS/RO.DAT"), 0444);
     make_text("D/TEXTS/TAB.TXT", "\tindented\nnot\n", 0, 0);
     make_text("D/TEXTS/ZERO.TXT", "abc", 0, 0);
@@ -1054,6 +1064,7 @@ static void test_preview_facts(void)
     puts("The preview of other files");
     reset();
     t_file_reads = 0;
+    t_file_bytes = 0;
     start_in("D/PROJ", "da<Esc><Alt-X>");
     t = (time_t)t_thisyear;
     tm = localtime(&t);
@@ -1061,7 +1072,8 @@ static void test_preview_facts(void)
     CHECK(!strcmp(sel_name(), "DATA.BIN") && !strcmp(pv_row(2), "File") && !strcmp(pv_row(3), "3,145,728 bytes"),
           "a file of no known kind: its kind and its size in bytes");
     CHECK(!strcmp(pv_row(4), s), "...its date and time");
-    CHECK(!strcmp(pv_row(5), "") && t_file_reads == 0, "...no attributes when it has none; and it isn't read");
+    CHECK(!strcmp(pv_row(5), "") && t_file_reads == 1 && t_file_bytes <= 512,
+          "...no attributes when it has none; and only its first 512 bytes are read, to see it isn't text");
     reset();
     start_in("D/TEXTS", "ro<Esc><Alt-X>");
     CHECK(!strcmp(sel_name(), "RO.DAT") && !strcmp(pv_row(5), "read-only"), "attributes in words: read-only");
@@ -1409,7 +1421,7 @@ static void test_menus(void)
     CHECK(command_of("<Alt-F><End>\n") == C_EXIT && command_of("<Alt-F><Down><End><Home>\n") == C_OPEN,
           "in a menu, End lights the last item and Home the first");
     CHECK(command_of("<Alt-F><Up>\n") == C_EXIT && command_of("<Alt-F><End><Down>\n") == C_OPEN
-          && command_of("<Alt-F><Down><Down><Down><Down><Down>\n") == C_NEWDIR,
+          && command_of("<Alt-F><Down><Down><Down><Down><Down><Down>\n") == C_NEWDIR,
           "...Up from the first goes round to the last, Down from the last to the first, and Down passes over a line");
 
     reset();
@@ -1540,7 +1552,7 @@ static void test_command_work(void)
 
     reset();
     start_in("D/PROJ", "<F10><Left><Enter>a<Snap>\n<Alt-X>");
-    CHECK(snap_has(" About DS ") && snap_has("DOSDev Shell 0.4") && snap_has("GNU General Public License"),
+    CHECK(snap_has(" About DS ") && snap_has("DOSDev Shell 0.4.1") && snap_has("GNU General Public License"),
           "About DS: its name, version and licence");
     run_reset();
     unsetenv("COMSPEC");
@@ -3464,8 +3476,9 @@ static void test_work_paste(void)
 
     make_ops();
     reset();
-    start_in("D/OPS/A", "<Down><Ctrl-C><Ctrl-V><Alt-X>");
-    CHECK(holds("D/OPS/A/Copy of ONE.TXT", "hello"), "Ctrl+V in the folder it came from makes \"Copy of ONE.TXT\"");
+    start_in("D/OPS/A", "<Down><Ctrl-C><Ctrl-V>\n<Alt-X>");
+    CHECK(holds("D/OPS/A/ONE2.TXT", "hello") && !there("D/OPS/A/Copy of ONE.TXT"),
+          "Ctrl+V in the folder it came from asks the copy's name, ONE2.TXT offered (DS 0.4.1)");
     work_drop();
 
     make_ops();
@@ -4702,11 +4715,11 @@ static void test_ds04_review(void)
     make_file("D/RUNS/-CHECK.BMP", 10, 0);
     run_reset();
     start_in("D/RUNS", "@\n<Alt-X>");
-    CHECK(t_nruns == 1 && ran(0, "E:\\BIN\\DX.EXE .\\@LIST.BMP", 0, "D:\\RUNS"),
+    CHECK(t_nruns == 1 && ran(0, "E:\\BIN\\DX.EXE /SHOW .\\@LIST.BMP", 0, "D:\\RUNS"),
           "a name that begins with @ goes as .\\@LIST.BMP (DJGPP reads @NAME as a list of arguments)");
     run_reset();
     start_in("D/RUNS", "-\n<Alt-X>");
-    CHECK(t_nruns == 1 && ran(0, "E:\\BIN\\DX.EXE .\\-CHECK.BMP", 0, "D:\\RUNS"), "...and one that begins with - (an option)");
+    CHECK(t_nruns == 1 && ran(0, "E:\\BIN\\DX.EXE /SHOW .\\-CHECK.BMP", 0, "D:\\RUNS"), "...and one that begins with - (an option)");
     unlink(at("D/RUNS/@LIST.BMP"));
     unlink(at("D/RUNS/-CHECK.BMP"));
 
@@ -4746,6 +4759,97 @@ static void test_ds04_review(void)
     work_drop();
 }
 
+/* ---- DS 0.4.1: from two walk-throughs of DOSDev 0.21.0 ----------------------------- */
+
+static void test_ds041(void)
+{
+    puts("DS 0.4.1: a copy's name, text with no ending, DX shows pictures, F3");
+    make_runs();
+    mkdir(at("E/BIN"), 0755);
+    make_file("E/BIN/DX.EXE", 100, 0);
+    make_file("D/RUNS/PIC.BMP", 100, 0);
+    make_text("D/RUNS/LIST.IGN", "*.o\nbuild/\n", 0, 0);   /* (.gitignore is hidden in the stand-in) */
+    make_text("D/RUNS/NOTES", "Some words, in lines.\r\nMore words.\r\n", 0, 0);
+
+    /* 3: a text file with no ending DS knows */
+    run_reset();
+    start_in("D/RUNS", "list.<Down><Up><Snap>\n<Alt-X>");
+    t_use_snap();
+    CHECK(screen_has(23, "Text") && screen_has(23, "Enter opens it in DE") && t_nruns == 1 && ran(0, "DE LIST.IGN", 0, "D:\\RUNS"),
+          "LIST.IGN (an ending DS doesn't know) holds text: the status row says Text, Enter opens it in DE");
+    CHECK(t_snap_has("build/"), "...and the preview shows its lines");
+    run_reset();
+    start_in("D/RUNS", "notes\n<Alt-X>");
+    CHECK(t_nruns == 1 && ran(0, "DE NOTES", 0, "D:\\RUNS"), "...NOTES, no ending at all: DE too");
+    run_reset();
+    start_in("D/RUNS", "da<Down><Up><Snap>\n<Alt-X>");
+    t_use_snap();
+    CHECK(screen_has(23, "Enter shows it in DX") && ran(0, "E:\\BIN\\DX.EXE DATA.BIN", 0, "D:\\RUNS"),
+          "...a file that isn't text still goes to DX");
+
+    /* 4: a picture goes to DX with /SHOW: DX shows the picture first */
+    run_reset();
+    start_in("D/RUNS", "pic\n<Alt-X>");
+    CHECK(t_nruns == 1 && ran(0, "E:\\BIN\\DX.EXE /SHOW PIC.BMP", 0, "D:\\RUNS"), "Enter on PIC.BMP: DX /SHOW PIC.BMP");
+
+    /* 5: F3 shows the lit file in DX, whatever it is */
+    run_reset();
+    start_in("D/RUNS", "main.e<F3><Alt-X>");
+    CHECK(t_nruns == 1 && ran(0, "E:\\BIN\\DX.EXE MAIN.EXE", 0, "D:\\RUNS"), "F3 on MAIN.EXE: DX shows its bytes (Enter would run it)");
+    run_reset();
+    start_in("D/RUNS", "main.c<F3><Alt-X>");
+    CHECK(t_nruns == 1 && ran(0, "E:\\BIN\\DX.EXE MAIN.C", 0, "D:\\RUNS"), "...F3 on MAIN.C: DX too");
+    run_reset();
+    start_in("D/RUNS", "pic<F3><Alt-X>");
+    CHECK(t_nruns == 1 && ran(0, "E:\\BIN\\DX.EXE /SHOW PIC.BMP", 0, "D:\\RUNS"), "...F3 on a picture: /SHOW");
+    run_reset();
+    start_in("D/RUNS", "<Alt-F><Snap><Esc><Alt-X>");
+    CHECK(snap_has("View in DX") && snap_has("F3") && screen_has(24, "F3 View"), "File > View in DX (F3), and F3 View on the key row");
+    unlink(at("E/BIN/DX.EXE"));
+    run_reset();
+    start_in("D/RUNS", "main.e<F3><Snap>\n<Alt-X>");
+    CHECK(t_nruns == 0 && snap_has("DX isn't there"), "...without DX, F3 says so");
+    run_reset();
+    start_in("D/RUNS", "<Alt-X>");
+    CHECK(!screen_has(24, "F3 View"), "...and the key row has no F3");
+    unlink(at("D/RUNS/PIC.BMP"));
+    unlink(at("D/RUNS/LIST.IGN"));
+    unlink(at("D/RUNS/NOTES"));
+
+    /* 1: a copy into the folder it came from: its name asked, 8.3 */
+    make_ops();
+    reset();
+    start_in("D/OPS/A", "one<Ctrl-C><Ctrl-V><Snap>\n<Alt-X>");
+    CHECK(snap_has("ONE2.TXT") && holds("D/OPS/A/ONE2.TXT", "hello") && holds("D/OPS/A/ONE.TXT", "hello")
+          && !there("D/OPS/A/Copy of ONE.TXT") && !screen_has(23, "Carrying"),
+          "Ctrl+C, Ctrl+V in the same folder: the copy's name is asked, ONE2.TXT offered; Enter makes it, nothing carried");
+    reset();
+    start_in("D/OPS/A", "one<Ctrl-C><Ctrl-V><Snap>\n<Alt-X>");
+    CHECK(snap_has("ONE3.TXT") && holds("D/OPS/A/ONE3.TXT", "hello"), "...the next free number: ONE3.TXT");
+    reset();
+    start_in("D/OPS/A", "one<Ctrl-C><Ctrl-V><Esc><Alt-X>");
+    CHECK(!there("D/OPS/A/ONE4.TXT") && screen_has(23, "Carrying 1 to copy"), "...Esc: nothing copied, still carried");
+    work_drop();
+    reset();
+    start_in("D/OPS/A", "one<Ctrl-C><Ctrl-V>TWO.TXT\n<Snap>\n\n<Alt-X>");
+    CHECK(snap_has("TWO.TXT is already there.") && holds("D/OPS/A/TWO.TXT", "second"),
+          "...a name that is there: the usual question, Enter (Stop) replaces nothing");
+    work_drop();
+    reset();
+    start_in("D/OPS/A", "one<Ctrl-C><Ctrl-V>one.txt\n<Snap>\n<Alt-X>");
+    CHECK(snap_has("its own name") && holds("D/OPS/A/ONE.TXT", "hello") && screen_has(23, "Carrying 1 to copy"),
+          "...the original's own name: refused, nothing done, still carried");
+    work_drop();
+    make_text("D/OPS/A/LONGNAME.TXT", "8.3", 0, 0);
+    reset();
+    start_in("D/OPS/A", "longn<Ctrl-C><Ctrl-V><Snap>\n<Alt-X>");
+    CHECK(snap_has("LONGNAM2.TXT") && holds("D/OPS/A/LONGNAM2.TXT", "8.3"), "...LONGNAME.TXT: LONGNAM2.TXT, eight characters");
+    reset();
+    start_in("D/OPS/A", "<Home><Down>t<Ctrl-C><Ctrl-V><Snap>\n<Alt-X>");
+    CHECK(snap_has("T2") && holds("D/OPS/A/T2/U/V/deep.txt", "deep"), "...a folder T: T2");
+    work_drop();
+}
+
 /* DS /CHECK FILE, for DOSDev's build: starts and stops with no key, and
  * says so in FILE. */
 static void test_check(void)
@@ -4764,8 +4868,8 @@ static void test_check(void)
             line[0] = 0;
         fclose(f);
     }
-    CHECK(st == 0 && t_inits == 1 && t_dones == 1 && t_extra == 0 && !strcmp(line, "DS 0.4 ok\n"),
-          "DS /CHECK FILE: the screen taken and given back, no key read, \"DS 0.4 ok\" in FILE, status 0");
+    CHECK(st == 0 && t_inits == 1 && t_dones == 1 && t_extra == 0 && !strcmp(line, "DS 0.4.1 ok\n"),
+          "DS /CHECK FILE: the screen taken and given back, no key read, \"DS 0.4.1 ok\" in FILE, status 0");
     unlink(at("D/CHECKED.TXT"));
 }
 
@@ -4936,6 +5040,7 @@ int main(int argc, char **argv)
     test_key_order();
     test_ds04();
     test_ds04_review();
+    test_ds041();
     test_check();
     test_look();
     printf("\n%d passed, %d failed\n", passes, fails);

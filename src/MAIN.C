@@ -32,6 +32,7 @@ static const TK_Item m_system[] = {
 };
 static const TK_Item m_file[] = {
     { "~O~pen", "Enter", TK_ENTER, C_OPEN, NULL, NULL }, { "~E~dit", "F4", TK_F4, C_EDIT, NULL, NULL },
+    { "~V~iew in DX", "F3", TK_F3, C_VIEWDX, NULL, NULL },
     { "Open ~w~ith...", "", 0, C_OPENWITH, NULL, NULL }, { "~R~un", "", 0, C_RUN, NULL, NULL },
     { "~B~uild project", "F9", TK_F9, C_BUILD, NULL, NULL }, LINE,
     { "~N~ew folder", "F7", TK_F7, C_NEWDIR, NULL, NULL }, { "Rena~m~e", "F6", TK_F6, C_RENAME, NULL, NULL },
@@ -205,6 +206,7 @@ void do_command(int cmd)
         break;
     case C_SHELL: open_shell(); break;
     case C_OPENWITH: open_with(); break;
+    case C_VIEWDX: open_view_dx(); break;
     /* File work: WORK.C asks, OPS.C does it. */
     case C_NEWDIR: work_newdir(); break;
     case C_RENAME: work_rename(); break;
@@ -240,11 +242,12 @@ static int when_project(void)
     char p[TK_PATH];
     return open_project(p);
 }
+static int when_dx(void) { return dx_here; }
 static int when_to_preview(void) { return preview_can_scroll() && !panel_focus; }
 static int when_to_list(void) { return panel_focus; }
 
 static const TK_KeyItem key_row[] = {
-    { "F1 Help", TK_F1, NULL }, { "Enter Open", TK_ENTER, NULL }, { "F2 Drives", TK_F2, NULL },
+    { "F1 Help", TK_F1, NULL }, { "Enter Open", TK_ENTER, NULL }, { "F2 Drives", TK_F2, NULL }, { "F3 View", TK_F3, when_dx },
     { "F4 Edit", TK_F4, NULL }, { "F9 Build", TK_F9, when_project },
     { "Tab Preview", TK_TAB, when_to_preview }, { "Tab List", TK_TAB, when_to_list }, { "F10 Menu", TK_F10, NULL },
     { "Alt+X Exit", TK_ALT | 'X', NULL },

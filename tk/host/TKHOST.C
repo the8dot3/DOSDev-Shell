@@ -677,6 +677,13 @@ void tk_plat_take(void)
     t_cols = own_cols ? own_cols : dos_cols;
 }
 
+char t_said[200];
+
+void tk_plat_say(const char *line)
+{
+    snprintf(t_said, sizeof t_said, "%s", line);
+}
+
 int tk_plat_run(const char *cmd, int flags)
 {
     if (strlen(cmd) > TK_CMD_MAX)

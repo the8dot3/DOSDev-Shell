@@ -378,6 +378,13 @@ static int copy_item(Run *r, const char *src, const TK_Entry *se, const char *di
     return is_dir(se) ? copy_dir(r, src, dir, name) : copy_file(r, src, se, dir, name);
 }
 
+int ops_here(const char *path, const char *dest)
+{
+    char parent[TK_PATH];
+    fs_parent(path, parent);
+    return same_place(parent, dest);
+}
+
 /* The name a copy into the folder it came from gets: "Copy of NAME",
  * or where names are 8.3, NAME~1.EXT ... NAME~9.EXT. */
 static int copy_name(const char *dir, const char *name, char *out)
@@ -752,9 +759,11 @@ static int work_each(Run *r, int op, const char *const *paths, int n, const char
         if (fl[i] & F_HERE) {
             if (op == OP_MOVE)
                 continue;              /* it is there already */
-            if (copy_name(dest, name, cname))
+            if (r->ask->as && r->ask->as[i])
+                snprintf(cname, sizeof cname, "%s", r->ask->as[i]);
+            else if (copy_name(dest, name, cname))
                 st = fail(r, paths[i], "There is no free name for the copy.");
-            else
+            if (st == GO)
                 st = copy_item(r, paths[i], &se[i], dest, cname);
             continue;
         }
