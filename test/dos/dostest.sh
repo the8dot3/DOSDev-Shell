@@ -64,9 +64,9 @@ ARGS=""; BEFORE=""
 # DOSDEV_BACK=) or as from the prompt, then writes the exit code and the
 # screen's size to R.TXT. Here, on a virtual display, DOSBox-X now and
 # then stops part way: it hangs while changing to the VESA size (the
-# screen goes black and its log stops), or AUTOTYPE stops typing. Then
-# the program never ends, and that run is tried again, up to three
-# times. A run that ends, with any code but the one it should (1 to 99,
+# screen goes black and its log stops), or AUTOTYPE stops typing, or
+# types nothing. Then the program never ends, and that run is tried
+# again, up to five times in all (DOSTEST_TRIES). A run that ends, with any code but the one it should (1 to 99,
 # 101 and up too), or at a wrong size, fails at once. A retried run is
 # said in the result, and a program that hangs now and then would show
 # there too: read it.
@@ -110,6 +110,7 @@ EOF
 [ -n "${DOSTEST_SHOTS:-}" ] && mkdir "$W/shots"
 echo "dos-test: running $(basename "$EXE") in DOSBox-X, three times (about four minutes)"
 : > "$W/got"
+tries="${DOSTEST_TRIES:-5}"
 n=0; bad=0; again=0
 for keys in "$RUN1" "$RUN2" "$RUN3"; do
     n=$((n + 1)); try=1
@@ -119,7 +120,7 @@ for keys in "$RUN1" "$RUN2" "$RUN3"; do
         echo "run$n-$try" > "$W/tag"
         docker run --rm ${DOSBOX_LIBS:+-v "$DOSBOX_LIBS:/s:ro"} -v "$DOSBOX_X:/d:ro" -v "$W:/w" "$DOS_IMAGE" sh /w/run.sh >/dev/null 2>&1
         tr -d '\r' < "$W/c/R.TXT" > "$W/r" 2>/dev/null
-        grep -q "^run$n " "$W/r" || [ "$try" = 3 ] || { try=$((try + 1)); again=$((again + 1)); continue; }
+        grep -q "^run$n " "$W/r" || [ "$try" -ge "$tries" ] || { try=$((try + 1)); again=$((again + 1)); continue; }
         break
     done
     cat "$W/r" >> "$W/got"
