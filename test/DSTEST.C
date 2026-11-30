@@ -4637,7 +4637,7 @@ static void test_ds04(void)
     CHECK(t_nruns == 1 && ran(0, "DE MAIN.C", 0, "D:\\RUNS"), "...a source file still opens in DE");
     run_reset();
     start_in("D/RUNS", "main.e<Alt-F>w<Snap><Down>\n<Alt-X>");
-    CHECK(snap_has("DE, the editor") && snap_has("DX, the file inspector") && t_nruns == 1
+    CHECK(snap_has("Editor (DE)") && snap_has("Inspector (DX)") && t_nruns == 1
           && ran(0, "E:\\BIN\\DX.EXE MAIN.EXE", 0, "D:\\RUNS"), "File > Open with: DE or DX; DX on a program");
     run_reset();
     start_in("D/RUNS", "da<Alt-F>w\n<Alt-X>");
@@ -4653,13 +4653,96 @@ static void test_ds04(void)
     unlink(at("C/DOSDEV/DX.EXE"));
     run_reset();
     start_in("D/RUNS", "da<Alt-F>w<Snap><Esc><Alt-X>");
-    CHECK(snap_has("DE, the editor") && !snap_has("DX, the"), "without DX, Open with offers DE alone");
+    CHECK(snap_has("Editor (DE)") && !snap_has("(DX)"), "without DX, Open with offers DE alone");
 
     /* Esc drops what is carried */
     make_ops();
     reset();
     start_in("D/OPS/A", "<Down><Ctrl-C><Snap><Esc><Alt-X>");
     CHECK(snap_has("Carrying 1 to copy") && !screen_has(23, "Carrying"), "Esc drops what is carried");
+    work_drop();
+}
+
+/* ---- DS 0.4 review fixes -------------------------------------------------------------- */
+
+static void test_ds04_review(void)
+{
+    puts("DS 0.4 review: what a child gets, what it says, a skip, a big carry");
+    make_runs();
+    mkdir(at("E/BIN"), 0755);
+    make_file("E/BIN/DX.EXE", 100, 0);
+
+    /* a program DS starts doesn't get DOSDEV_BACK (TK's tk_exec) */
+    setenv("DOSDEV_BACK", "1", 1);
+    run_reset();
+    start_in("D/RUNS", "da\n<Alt-X>");
+    CHECK(t_nruns == 1 && !strcmp(t_runs[0].back, ""), "started by DOSDev's menu, DS runs DX with DOSDEV_BACK empty: DX shows one Exit");
+    run_reset();
+    start_in("D/RUNS", "main.c\n<Alt-X>");
+    CHECK(t_nruns == 1 && !strcmp(t_runs[0].back, "") && getenv("DOSDEV_BACK") && !strcmp(getenv("DOSDEV_BACK"), "1"),
+          "...DE too; and DS's own is 1 again after");
+    unsetenv("DOSDEV_BACK");
+
+    /* DX or DE that ends with an error: DS says so */
+    run_reset();
+    t_run_status = 1;
+    start_in("D/RUNS", "da\n<Snap>\n<Alt-X>");
+    CHECK(t_nruns == 1 && snap_has("DX couldn't show DATA.BIN") && snap_has("code 1"),
+          "DX ends with 1 (it couldn't open the file): DS says so, as DX's own words went with DOS's screen");
+    run_reset();
+    t_run_status = 2;
+    start_in("D/RUNS", "main.c\n<Snap>\n<Alt-X>");
+    CHECK(t_nruns == 1 && snap_has("DE ended with code 2"), "...DE too");
+    run_reset();
+    start_in("D/RUNS", "da\n<Snap><Alt-X>");
+    CHECK(t_nruns == 1 && !snap_has("couldn't show"), "...and nothing is said when it ends with 0");
+
+    /* a name DOS or DJGPP would read as something else */
+    make_file("D/RUNS/@LIST.BMP", 10, 0);
+    make_file("D/RUNS/-CHECK.BMP", 10, 0);
+    run_reset();
+    start_in("D/RUNS", "@\n<Alt-X>");
+    CHECK(t_nruns == 1 && ran(0, "E:\\BIN\\DX.EXE .\\@LIST.BMP", 0, "D:\\RUNS"),
+          "a name that begins with @ goes as .\\@LIST.BMP (DJGPP reads @NAME as a list of arguments)");
+    run_reset();
+    start_in("D/RUNS", "-\n<Alt-X>");
+    CHECK(t_nruns == 1 && ran(0, "E:\\BIN\\DX.EXE .\\-CHECK.BMP", 0, "D:\\RUNS"), "...and one that begins with - (an option)");
+    unlink(at("D/RUNS/@LIST.BMP"));
+    unlink(at("D/RUNS/-CHECK.BMP"));
+
+    /* Open with: different first letters, so each can be chosen by its letter */
+    run_reset();
+    start_in("D/RUNS", "da<Alt-F>w<Snap>i<Alt-X>");
+    CHECK(snap_has("Editor (DE)") && snap_has("Inspector (DX)") && t_nruns == 1 && ran(0, "E:\\BIN\\DX.EXE DATA.BIN", 0, "D:\\RUNS"),
+          "Open with: Editor (DE) and Inspector (DX); I takes DX");
+    run_reset();
+    start_in("D/RUNS", "da<Alt-F>we<Alt-X>");
+    CHECK(t_nruns == 1 && ran(0, "DE DATA.BIN", 0, "D:\\RUNS"), "...E takes DE");
+    unlink(at("E/BIN/DX.EXE"));
+
+    /* a copy where everything was skipped keeps what is carried */
+    make_ops();
+    make_text("D/OPS/B/ONE.TXT", "old", 0, 0);
+    reset();
+    start_in("D/OPS/A", "<Down><Ctrl-C><Alt-X>");
+    reset();
+    start_in("D/OPS/B", "<Ctrl-V>s<Alt-X>");
+    CHECK(holds("D/OPS/B/ONE.TXT", "old") && screen_has(23, "Carrying 1 to copy"),
+          "a copy you skipped: nothing copied, and the file is still carried (the manual: put down whole)");
+    work_drop();
+
+    /* Esc on a big carry says so */
+    make_text("D/OPS/A/THREE.TXT", "third", 0, 0);
+    reset();
+    start_in("D/OPS/A", "<Down><Space><Space><Space><Ctrl-C><Snap><Esc><Alt-X>");
+    t_use_snap();
+    CHECK(screen_has(23, "Carrying 3 to copy"), "(three carried)");
+    reset();
+    start_in("D/OPS/A", "<Down><Space><Space><Space><Ctrl-C><Esc><Snap><Alt-X>");
+    CHECK(snap_has("dropped") && !screen_has(23, "Carrying"), "Esc on three or more carried: the status row says they were dropped");
+    reset();
+    start_in("D/OPS/A", "<Down><Ctrl-C><Esc><Snap><Alt-X>");
+    CHECK(!snap_has("dropped"), "...one: nothing said");
     work_drop();
 }
 
@@ -4852,6 +4935,7 @@ int main(int argc, char **argv)
     test_size_rule();
     test_key_order();
     test_ds04();
+    test_ds04_review();
     test_check();
     test_look();
     printf("\n%d passed, %d failed\n", passes, fails);

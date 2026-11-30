@@ -686,6 +686,8 @@ int tk_plat_run(const char *cmd, int flags)
         snprintf(t_runs[t_nruns].dir, sizeof t_runs[t_nruns].dir, "%s", t_chdir_last);
         t_runs[t_nruns].flags = flags;
         t_runs[t_nruns].shapes_live = t_shapes_live;
+        snprintf(t_runs[t_nruns].back, sizeof t_runs[t_nruns].back, "%s",
+                 getenv("DOSDEV_BACK") ? getenv("DOSDEV_BACK") : "(unset)");
     }
     t_nruns++;
     if (t_run_hook)

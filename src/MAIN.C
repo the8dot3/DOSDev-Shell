@@ -166,6 +166,7 @@ static void crash_now(void)
 
 void do_command(int cmd)
 {
+    panel_note(NULL);
 #ifdef DS_TEST
     if (t_command_hook && t_command_hook(cmd))
         return;
@@ -280,6 +281,7 @@ void ds_paint(void)
  * items come after (TK). */
 int ds_key(int k)
 {
+    panel_note(NULL);
     if (k == TK_MOUSE) {
         if (tk_mouse.row == TK_ROW_KEYS || tk_mouse.row == TK_ROW_BAR)
             return 1;
@@ -294,7 +296,13 @@ int ds_key(int k)
         return 1;
     }
     if (k == TK_ESC && work_carrying(NULL)) {
+        int n = work_carrying(NULL);
+        char s[48];
         work_drop();                   /* Esc: nothing carried any more */
+        if (n >= 3) {                  /* (a list picked up with care: say it went) */
+            snprintf(s, sizeof s, "%d dropped: nothing carried", n);
+            panel_note(s);
+        }
         return 1;
     }
     return 0;

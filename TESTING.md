@@ -39,9 +39,11 @@ Do part A (add the package) first. Call these "0.4 step 1", and so on.
 4. Go to a folder with a picture (`.BMP` or `.PCX`; F12 then P in DOSDev
    makes a screenshot) and select it.
    You should see "Enter shows it in DX" on the status line. Press
-   **Enter**: DX shows the file; F9 in DX shows the picture. Leave DX
-   (Alt+X): you are back in DS.
-5. Select a program (`.EXE`) and choose File > Open with, then DX.
+   **Enter**: DX shows the file; F9 in DX shows the picture. Open DX's
+   File menu: you should see the one Exit (Alt+X), even though DOSDev's
+   menu started DS. Leave DX (Alt+X): you are back in DS.
+5. Select a program (`.EXE`) and choose File > Open with, then
+   Inspector (DX) (or press **I**).
    You should see the program's bytes in DX. Leave it.
 6. Select a file, press **Ctrl+C**, go to another folder and press
    **Ctrl+V**.
@@ -50,6 +52,11 @@ Do part A (add the package) first. Call these "0.4 step 1", and so on.
 7. Select a C++ header (a `.H` file with `class` in it, in a C++
    project).
    You should see "C++ header" on the status line, as DE says "C++".
+8. Mark three files with **Space**, press **Ctrl+C**, then **Esc**.
+   You should see "3 dropped: nothing carried" on the status line.
+9. Copy a file (**Ctrl+C**) into a folder that already has one of that
+   name, and answer **Skip**.
+   You should still see "Carrying 1 to copy": nothing was put down.
 
 ## What was new in 0.3
 

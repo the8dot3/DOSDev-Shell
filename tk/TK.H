@@ -279,18 +279,21 @@ int  tk_run(void);
 void tk_quit(void);                    /* tk_running says 0 from now: tk_run ends after this key */
 /* Two ways out, as DOSDev wants them. DOSDev sets DOSDEV_BACK=1 when it
  * starts a program straight from its menu, and after the program runs
- * IF ERRORLEVEL 100 EXIT: exit code 100 closes the DOS session and
- * DOSDev's menu is back; 0 leaves you at the DOS prompt. tk_host_back
- * says whether the program was started so (1), or not (0).
+ * IF ERRORLEVEL 100 IF NOT ERRORLEVEL 101 EXIT: exit code 100, exactly,
+ * closes the DOS session and DOSDev's menu is back; 0 leaves you at the
+ * DOS prompt. tk_host_back says whether the program was started so (1:
+ * DOSDEV_BACK is exactly "1"), or not (0).
  * A program puts TK_EXIT_ITEMS(CMD_EXIT) at the end of its File menu,
  * does what leaving needs on CMD_EXIT and calls tk_quit, and ends main
  * with  tk_done(); return tk_exit_code();  Started from DOSDev's menu,
  * the menu shows "Exit to DOSDev" (Alt+X: code 100) and "Exit to DOS"
  * (code 0); else the one "Exit" (Alt+X: code 0), as before. Both items
  * give the program the same command: TK notes which was chosen (the
- * TK_EXIT_DOS bit, which TK takes off before the program sees it). A
- * tk_quit from anywhere else ends as Alt+X would. tk_check's /CHECK
- * always ends with 0. */
+ * TK_EXIT_DOS bit, which TK takes off before the program sees it). If the
+ * program doesn't leave (it asked "Save changes?" and was told Cancel),
+ * the choice is forgotten. A tk_quit from anywhere else ends as Alt+X
+ * would. tk_check's /CHECK always ends with 0. A program run by tk_exec
+ * gets DOSDEV_BACK empty: it was not started by DOSDev's menu. */
 #define TK_EXIT_DOS 0x40000000
 int  tk_host_back(void);
 int  tk_exit_back_shown(int cmd);      /* the hooks TK_EXIT_ITEMS uses */
@@ -438,7 +441,8 @@ int  tk_progress(const char *text, const char *ask);
  * back." is written first, for a DOS prompt. Returns the program's exit
  * status, or -1 if it couldn't be run (also when cmd is longer than
  * TK_CMD_MAX, as DOS takes no more). The screen may come back another
- * size: the cells are made again. */
+ * size: the cells are made again. DOSDEV_BACK is empty while the program
+ * runs, and as it was after (TK.H, two ways out). */
 enum { TK_EXEC_PAUSE = 1, TK_EXEC_SHELL = 2 };
 #define TK_CMD_MAX 126
 int  tk_exec(const char *cmd, int flags);
@@ -687,7 +691,7 @@ void tk_cells_free(void);              /* TKSCREEN.C: the cells let go, when TK 
 extern int tk_given;                   /* TKSCREEN.C: between tk_screen_give and tk_screen_take */
 extern int tk_boxed;                   /* TKMAIN.C: a box or menu drawn over the program since tk_paint;
                                         * tk_progress draws the program again first */
-int  tk_menu_items(const TK_Menu *menu, TK_Item *out);
-int  tk_item_cmd(int cmd);             /* TKMAIN.C: an item's command, TK_EXIT_DOS noted and taken off */   /* TKMENU.C: its items now, TK_MENU_MAX at most */
+int  tk_menu_items(const TK_Menu *menu, TK_Item *out);   /* TKMENU.C: its items now, TK_MENU_MAX at most */
+int  tk_item_cmd(int cmd);             /* TKMAIN.C: an item's command, TK_EXIT_DOS noted and taken off */
 
 #endif

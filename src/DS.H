@@ -242,6 +242,9 @@ extern List mid, left;
 int  panel_go(const char *dir);             /* 0, or -1 with the lists unchanged */
 void panel_draw(void);                      /* the three frames, lists, scroll bars */
 void panel_status(void);                    /* the status row */
+/* A word on the status row's right, in place of the counts, until the
+ * next key ("3 dropped"); NULL takes it away. */
+void panel_note(const char *s);
 int  panel_key(int k);                      /* 1 if it used the key */
 const TK_Entry *panel_sel(void);               /* NULL in an empty folder */
 int  panel_sel_kind(void);                  /* its K_ kind; -1 in an empty folder */

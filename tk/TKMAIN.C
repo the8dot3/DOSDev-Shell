@@ -267,6 +267,20 @@ static int accelerator(int k)
     return (k & (TK_CTRL | TK_ALT)) || (base >= TK_F1 && base <= TK_F12);
 }
 
+static int to_dos;                     /* the last exit item chosen was "Exit to DOS" */
+
+/* A command to the program. If the program is still running after it (an
+ * exit it declined: "Save changes?", Cancel), the Exit to DOS chosen is
+ * forgotten, so a later tk_quit ends as Alt+X would. */
+static void give_command(int cmd)
+{
+    if (!tk_app || !tk_app->command)
+        return;
+    tk_app->command(cmd);
+    if (running)
+        to_dos = 0;
+}
+
 /* A shown item whose key is k: its command given to the program. Only
  * the menus' tables are looked in, never a build hook, so a key costs no
  * menu made (TK.H, TK_Menu). */
@@ -278,8 +292,7 @@ static int item_key(int k)
         for (i = 0; m->items && m->items[i].cmd != -1; i++) {
             const TK_Item *it = &m->items[i];
             if (it->label && it->key && it->key == k && (!it->shown || it->shown(it->cmd))) {
-                if (tk_app->command)
-                    tk_app->command(tk_item_cmd(it->cmd));
+                give_command(tk_item_cmd(it->cmd));
                 return 1;
             }
         }
@@ -292,8 +305,8 @@ int tk_handle(int k)
 {
     int cmd = tk_menu_key(k);
     if (cmd >= 0) {
-        if (cmd > 0 && tk_app && tk_app->command)
-            tk_app->command(cmd);
+        if (cmd > 0)
+            give_command(cmd);
         return 1;
     }
     if (k != TK_MOUSE && accelerator(k) && item_key(k))
@@ -309,6 +322,7 @@ int tk_handle(int k)
 int tk_run(void)
 {
     running = 1;
+    to_dos = 0;
     tk_paint();
     tk_show(0, 0, 0);
     while (tk_running()) {
@@ -327,7 +341,6 @@ void tk_quit(void)
 }
 
 /* ---- two ways out (TK.H) -------------------------------------------------------------------- */
-static int to_dos;                     /* the last exit item chosen was "Exit to DOS" */
 
 int tk_host_back(void)
 {
@@ -557,11 +570,24 @@ int tk_pick_size(void)
  * another size, and the display's shapes: tk_screen_again. */
 int tk_exec(const char *cmd, int flags)
 {
-    int st;
+    static char none[] = "DOSDEV_BACK=", back[48];
+    const char *b = getenv("DOSDEV_BACK");
+    char was[32];
+    int st, had = b != NULL && strlen(b) < sizeof was;
     if (strlen(cmd) > TK_CMD_MAX)
         return -1;
+    /* DOSDev's menu started this program, not the one it runs now: that
+     * one must show the one Exit, so DOSDEV_BACK is empty while it runs,
+     * and as it was after (putenv keeps the strings: they are static). */
+    if (had) {
+        strcpy(was, b);                /* (b may be in back itself, from the last time) */
+        snprintf(back, sizeof back, "DOSDEV_BACK=%s", was);
+        putenv(none);
+    }
     tk_plat_shapes_done();
     st = tk_plat_run(cmd, flags);
+    if (had)
+        putenv(back);
     tk_screen_again();
     return st;
 }

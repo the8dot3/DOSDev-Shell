@@ -18,6 +18,16 @@ static void quoted(const char *name, char *out, size_t n)
     snprintf(out, n, strchr(name, ' ') ? "\"%s\"" : "%s", name);
 }
 
+/* A file's name given to DE or DX: as quoted, and .\ before one that
+ * begins with @ (DJGPP's start-up reads @NAME as a file of arguments) or
+ * - (read as an option, -CHECK as /CHECK). */
+static void quoted_arg(const char *name, char *out, size_t n)
+{
+    char t[TK_PATH + 4];
+    snprintf(t, sizeof t, "%s%s", name[0] == '@' || name[0] == '-' ? ".\\" : "", name);
+    quoted(t, out, n);
+}
+
 /* Is cmd short enough for DOS? If not, a message says so, naming what
  * it was for ("open MAIN.C"). */
 static int fits(const char *cmd, const char *what)
@@ -32,8 +42,10 @@ static int fits(const char *cmd, const char *what)
 }
 
 /* Run cmd in the folder in, then read the shown folder again (keeping the
- * selection by name) and draw everything on the screen as it now is. */
-static void run_in(const char *in, const char *cmd, int flags)
+ * selection by name) and draw everything on the screen as it now is.
+ * Returns the program's exit status, -1 when it couldn't be run (DS has
+ * said so), -2 when DS couldn't go to the folder (said too). */
+static int run_in(const char *in, const char *cmd, int flags)
 {
     char s[TK_PATH + 160];
     int st;
@@ -41,7 +53,7 @@ static void run_in(const char *in, const char *cmd, int flags)
         snprintf(s, sizeof s, "DS couldn't go to %s, so nothing was run. The drive may not be ready, or the folder may be gone.", in);
         tk_message("Can't run", s);
         panel_reread();
-        return;
+        return -2;
     }
     st = tk_exec(cmd, flags);          /* TK gives it DOS's screen, and takes DS's back after */
     panel_reread();
@@ -49,21 +61,28 @@ static void run_in(const char *in, const char *cmd, int flags)
         snprintf(s, sizeof s, "%.200s couldn't be run.", cmd);
         tk_message("Can't run", s);
     }
+    return st;
 }
 
 /* DE on the selected file, with no pause: when DE ends, DS is back. */
 static void edit(const TK_Entry *e)
 {
-    char where[TK_PATH], q[TK_PATH + 4], cmd[TK_PATH + 8], what[TK_PATH + 16];
+    char where[TK_PATH], q[TK_PATH + 8], cmd[TK_PATH + 12], what[TK_PATH + 16], s[3 * TK_PATH + 200], name[TK_PATH];
+    int st;
+    snprintf(name, sizeof name, "%s", e->name);   /* (e goes when the folder is read again) */
     if (!tk_which("DE", where)) {
         tk_message("No DE", "DE isn't on the PATH, so there is nothing to open this with.");
         return;
     }
-    quoted(e->name, q, sizeof q);
+    quoted_arg(e->name, q, sizeof q);
     snprintf(cmd, sizeof cmd, "DE %s", q);
     snprintf(what, sizeof what, "open %s", e->name);
-    if (fits(cmd, what))
-        run_in(mid.dir, cmd, 0);
+    if (fits(cmd, what) && (st = run_in(mid.dir, cmd, 0)) > 0) {
+        /* what DE said went with DOS's screen, when DS took its own back */
+        snprintf(s, sizeof s, "DE ended with code %d, on %s. What it said was on DOS's screen: type DE %s at the DOS prompt (the system menu) to read it.",
+                 st, name, q);
+        tk_message("DE", s);
+    }
 }
 
 /* A program or batch file, by its name, with a pause after. */
@@ -96,12 +115,20 @@ void open_find_dx(void)
 /* DX on the selected file, with no pause: when DX ends, DS is back. */
 static void show_in_dx(const TK_Entry *e)
 {
-    char q[TK_PATH + 4], cmd[2 * TK_PATH + 8], what[TK_PATH + 16];
-    quoted(e->name, q, sizeof q);
-    snprintf(cmd, sizeof cmd, "%s %s", dx_path, q);
+    char q[TK_PATH + 8], prog[TK_PATH + 4], cmd[2 * TK_PATH + 16], what[TK_PATH + 16], s[3 * TK_PATH + 200], name[TK_PATH];
+    int st;
+    snprintf(name, sizeof name, "%s", e->name);   /* (e goes when the folder is read again) */
+    quoted_arg(e->name, q, sizeof q);
+    quoted(dx_path, prog, sizeof prog);   /* (a PATH folder may have a space in its name) */
+    snprintf(cmd, sizeof cmd, "%s %s", prog, q);
     snprintf(what, sizeof what, "show %s", e->name);
-    if (fits(cmd, what))
-        run_in(mid.dir, cmd, 0);
+    if (fits(cmd, what) && (st = run_in(mid.dir, cmd, 0)) > 0) {
+        /* DX ends with 1 when it can't open the file; it said why on DOS's
+         * screen, which DS has taken back */
+        snprintf(s, sizeof s, "DX couldn't show %s (it ended with code %d). To read what it said, type DX %s at the DOS prompt (the system menu).",
+                 name, st, q);
+        tk_message("DX", s);
+    }
 }
 
 /* A file DS has no use for: what it is, and that F4 opens it in DE. */
@@ -141,7 +168,7 @@ void open_enter(void)
  * there, whatever Enter would do with it. */
 void open_with(void)
 {
-    static const char *const both[] = { "DE, the editor", "DX, the file inspector" };
+    static const char *const both[] = { "Editor (DE)", "Inspector (DX)" };   /* first letters differ: E, I */
     const TK_Entry *e = panel_sel();
     char s[TK_PATH + 80];
     int k;

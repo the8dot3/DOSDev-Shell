@@ -29,14 +29,21 @@ sed 's/^[0-9a-f]*  //' tk/TK.SHA | LC_ALL=C sort > "$W/listed"
 check "tk/TK.SHA lists every file in tk/, and only those" cmp -s "$W/have" "$W/listed"
 commit="$(sed -n 's/^Commit: `\([0-9a-f]*\).*`$/\1/p' SHARED.md)"
 check "SHARED.md names TK's commit (a line \"Commit: \`...\`\")" [ -n "$commit" ]
-if [ -n "$TK" ]; then
+# Without TK's folder, tk/ is checked against tk/TK.SHA only, both in this
+# repository: that finds a file changed by mistake, not one changed with
+# its line in TK.SHA. With it (TK=), each file is compared with TK's own.
+if [ -z "$TK" ]; then
+    tknote="tk/ checked against tk/TK.SHA only, not against TK itself (make test TK=/path/to/dosdev-toolkit does that)"
+elif git -C "$TK" rev-parse --git-dir >/dev/null 2>&1; then
+    check "TK's commit $commit is in $TK (git fetch there?)" git -C "$TK" cat-file -e "$commit^{commit}"
     while read -r f; do
-        if git -C "$TK" cat-file -e "$commit:$f" 2>/dev/null; then
-            git -C "$TK" show "$commit:$f" > "$W/theirs"
-        else
-            cp "$TK/$f" "$W/theirs" 2>/dev/null || : > "$W/theirs"
-        fi
+        git -C "$TK" show "$commit:$f" > "$W/theirs" 2>/dev/null || : > "$W/theirs"
         check "tk/$f is TK's $f at $commit" cmp -s "$W/theirs" "tk/$f"
+    done < "$W/listed"
+else                                   # a copy of TK with no history: its files as they are
+    while read -r f; do
+        cp "$TK/$f" "$W/theirs" 2>/dev/null || : > "$W/theirs"
+        check "tk/$f is $TK's $f (no git there, so not checked against $commit)" cmp -s "$W/theirs" "tk/$f"
     done < "$W/listed"
 fi
 
@@ -80,4 +87,5 @@ done < "$W/tour"
 if [ "$bad" = 0 ]; then
     echo "files.sh: $n checks passed"
 fi
+[ -z "${tknote:-}" ] || echo "files.sh: note: $tknote"
 exit $bad

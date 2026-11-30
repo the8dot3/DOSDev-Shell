@@ -734,6 +734,13 @@ void panel_draw(void)
 /* Left: what the selection is, its size in bytes (not for a folder) and
  * what Enter does with it, "C source \xFA 9,214 bytes \xFA Enter opens it
  * in DE"; or the find text. Right: the folder's counts. */
+static char note[48];
+
+void panel_note(const char *s)
+{
+    snprintf(note, sizeof note, "%s", s ? s : "");
+}
+
 void panel_status(void)
 {
     char l[TK_PATH + 48], r[64], n[32];
@@ -753,7 +760,9 @@ void panel_status(void)
         if (kind_enter_text(k)[0])
             snprintf(l + len, sizeof l - len, " " S_DOT " %s", kind_enter_text(k));
     }
-    if (ncarry)
+    if (note[0])
+        snprintf(r, sizeof r, "%s", note);
+    else if (ncarry)
         snprintf(r, sizeof r, "Carrying %d to %s", ncarry, move ? "move" : "copy");
     else {
         int m = work_marked(), len = 0;

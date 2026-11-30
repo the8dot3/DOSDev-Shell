@@ -138,6 +138,12 @@ Enter on a folder goes into it. Enter on a file opens it, by its kind:
                    PATH), DS says what kind of file it is and how big.
                    F4 opens any file in DE.
 
+When DE or DX ends with an error (DX can't open the file, say), DS
+says so, and how to read what it said: what a program writes goes with
+DOS's screen when DS takes its own back. A program DS starts shows the
+one Exit in its File menu, even when DOSDev's menu started DS: it goes
+back to DS.
+
 A program, a batch file or DE runs in the folder you are in (a build
 runs in its project's folder: see "Building a project"). DS reads the
 folder it shows again afterwards, so it shows what the program changed.
@@ -177,8 +183,9 @@ The first menu, at the left end of the bar, has:
 
 File has Open (as Enter), Edit (F4: the selected file in DE), Open
 with, Run, Build project (F9), New folder (F7), Rename (F6), Delete
-(F8) and Exit (Alt+X). Open with offers DE or DX for the selected file,
-whatever Enter would do with it (a program's bytes in DX, say). Run
+(F8) and Exit (Alt+X). Open with offers Editor (DE) or Inspector (DX)
+for the selected file, whatever Enter would do with it (a program's
+bytes in DX, say); E or I chooses. Run
 starts the selected program or batch file, without asking about a
 batch file first. Started from DOSDev's menu, Exit is two items: Exit
 to DOSDev (Alt+X) and Exit to DOS.
@@ -218,9 +225,10 @@ as "Carrying 3 to copy", while you go to other folders and drives. In
 the folder where they should go, Ctrl+V puts them down there.
 
   - After a copy is put down whole, nothing is carried. (If it stopped
-    part way, what was carried still is, to put down again.) Esc, or
-    Edit > Drop what is being carried, stops carrying, and touches no
-    file.
+    part way, or you skipped anything, what was carried still is, to
+    put down again.) Esc, or Edit > Drop what is being carried, stops
+    carrying, and touches no file; when three or more were carried, the
+    status line says how many were dropped.
   - After a move is put down, nothing is carried. On the same drive a
     move usually only changes where the files are listed, which is
     quick. To another drive, everything is copied first; the originals

@@ -342,8 +342,8 @@ order (`tk/TKMAIN.C`):
 ```c
     int cmd = tk_menu_key(k);
     if (cmd >= 0) {
-        if (cmd > 0 && tk_app && tk_app->command)
-            tk_app->command(cmd);
+        if (cmd > 0)
+            give_command(cmd);
         return 1;
     }
     if (k != TK_MOUSE && accelerator(k) && item_key(k))
@@ -979,7 +979,12 @@ folder.
 `kind_enter`: `E_EDIT` runs `DE NAME`, `E_RUN` runs the program, `E_ASK`
 asks "Run it, or open it in DE?", `E_SHOW` says what the file is, and
 `E_DX` runs DX on it (`show_in_dx`), as DE is run, with no pause. File >
-Open with (`open_with`) offers DE or DX for any file. F9's
+Open with (`open_with`) offers Editor (DE) or Inspector (DX) for any
+file, with different first letters, as `tk_pick` takes the first item
+with the letter typed. When DE or DX ends with a code other than 0, DS
+says so (`edit`, `show_in_dx`): what the program wrote went with DOS's
+screen. A name that begins with `@` or `-` goes as `.\NAME`
+(`quoted_arg`): DJGPP's start-up reads `@NAME` as a file of arguments. F9's
 `open_build` (`src/OPEN.C`) finds the project at or above the shown
 folder (`open_project`) and runs `build` from `project.ini`
 when `build_on = dos`, else the project's `BUILD.BAT`. It reads those two

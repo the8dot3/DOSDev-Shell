@@ -83,7 +83,9 @@ such as the one in DOSDev's Terminal (Tools > Terminal):
     make test       runs the host tests
     make package    builds build/ds-0.4.ddev and build/DS.ZIP
     make dos-test   runs DS.EXE in real DOS, in DOSBox-X: menus, sizes,
-                    a dialog, both exits (test/dos/dostest.sh)
+                    a dialog, both exits (test/dos/dostest.sh; it
+                    needs DOSBOX_X and CWSDPMI set, its first lines say
+                    what else; without them it says nothing was tested)
     make release    checks the version, tests, makes dist/, prints the
                     git commands to commit and tag (tools/release.sh)
     make tk-refresh TK=/path/to/dosdev-toolkit
@@ -110,13 +112,16 @@ date.
 and undefined-behaviour sanitizers, with TK's stand-in for DOS
 (`tk/host/`), and drives it with scripted keys, at screen sizes from 80 x
 25 to 132 x 60. `TKDOS.C`, which talks to the DOS machine, is tested in
-TK's own repository. `make test` also checks that `tk/` holds TK's files
-unchanged (`test/files.sh`). The tests need only gcc and a shell, and use
+TK's own repository. `make test` also checks `tk/` against its checksum
+file, `tk/TK.SHA` (`test/files.sh`). That finds a file in `tk/` changed by
+mistake; it can't find one changed together with its line in `TK.SHA`,
+since both are in this repository, and it says so. The tests need only gcc and a shell, and use
 no network.
 
 `make test DE=/path/to/dosdev-editor TK=/path/to/dosdev-toolkit` also
-checks that `src/SYNTAX.C` is still DE's, and that `tk/` holds TK's files
-at the commit `SHARED.md` names.
+checks that `src/SYNTAX.C` is still DE's, and that each file in `tk/` is
+TK's own at the commit `SHARED.md` names (it fails when that commit is
+not in the TK folder given). Only this proves `tk/` is TK's.
 
 When `build/ds-0.4.ddev` is there, `make test` checks the package too
 (`test/package.sh`). `TESTING.md` is the list of checks to do by hand, on a

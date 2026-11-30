@@ -91,7 +91,7 @@ extern int t_rename_fail;              /* set: the next tk_plat_rename fails */
 int t_host(const char *path, char *out, size_t size);   /* the host's path for a TK path: 0, or -1 */
 /* Nothing runs: each command is kept, with its flags, the folder the last
  * tk_plat_chdir went to, and whether the program's shapes were still on. */
-typedef struct { char cmd[256], dir[TK_PATH]; int flags, shapes_live; } T_Run;
+typedef struct { char cmd[256], dir[TK_PATH]; int flags, shapes_live; char back[16]; } T_Run;   /* back: DOSDEV_BACK then, or "(unset)" */
 extern T_Run t_runs[16];
 extern int t_nruns, t_run_status;
 extern char t_chdir_last[TK_PATH];

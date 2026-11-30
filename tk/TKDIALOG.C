@@ -372,7 +372,7 @@ int tk_pick(const char *title, const char *const *items, int n, int sel, int r, 
             sel += (k == TK_PGUP ? -1 : 1) * (rows > 1 ? rows - 1 : 1);
             sel = sel < 0 ? 0 : sel > n - 1 ? n - 1 : sel;
         } else if (k == TK_MOUSE && tk_mouse.event == TK_WHEEL) {
-            sel += 3 * tk_mouse.wheel;     /* the wheel, as in a list */
+            sel += 3 * tk_mouse.wheel;     /* the wheel: the selection three items on */
             sel = sel < 0 ? 0 : sel > n - 1 ? n - 1 : sel;
         } else if (k == TK_MOUSE && tk_mouse.event == TK_PRESS) {
             int at = tk_mouse.row - r - 1;

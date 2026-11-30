@@ -14,10 +14,15 @@ On TK 0.4. Small changes from a day of real use.
   "Enter shows it in DX". Without DX, Enter says what the file is, as
   before. Text and source files still open in DE.
 - File > Open with: the selected file in DE or in DX, whatever Enter
-  would do with it.
+  would do with it ("Editor (DE)", "Inspector (DX)": E or I chooses).
+- When DE or DX ends with an error (DX can't open the file), DS says so.
+  A program DS starts shows its one Exit, also when DOSDev's menu started
+  DS (TK's `tk_exec`). A name that begins with `@` or `-` goes to DE and
+  DX as `.\NAME`.
 - "Carrying 1 to copy" goes once a copy is put down whole, and Esc stops
-  carrying (as Edit > Drop does). A copy that stopped part way is still
-  carried.
+  carrying (as Edit > Drop does; for three or more, the status line says
+  how many were dropped). A copy that stopped part way, or where you
+  skipped anything, is still carried.
 - The preview's colours are DE's current ones (`SYNTAX.C` from DE 0.10):
   functions, operators, constants and escapes have roles of their own
   there; DS shows them in the colours of text, symbols, numbers and
