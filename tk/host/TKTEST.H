@@ -1,3 +1,4 @@
+/* Part of TK, the DOSDev Toolkit. zlib licence: see LICENSE. */
 /* TK's test helpers, for TK's own tests and for any program built on TK.
  * A test program links host/TKHOST.C (the stand-in platform, and these
  * helpers) in place of TKDOS.C. It queues keys from a script, runs the

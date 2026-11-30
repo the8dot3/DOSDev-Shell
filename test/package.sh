@@ -126,6 +126,8 @@ awk '{ while (match($0, /\{ "[^"]*", "[^"]*", [^,{}]*, C_[A-Z0-9_]+, NULL, NULL 
 # Added as Go opens (MAIN.C, build_go): Up, each drive, Go to a folder by
 # name, and Your projects.
 grep -q '"~U~p"' "$R/src/MAIN.C" && echo "C_UP Up" >> "$W/items"
+# TK's two ways out (TK_EXIT_ITEMS): the manual calls them Exit.
+grep -q 'TK_EXIT_ITEMS(C_EXIT)' "$R/src/MAIN.C" && echo "C_EXIT Exit" >> "$W/items"
 grep -q '"~G~o to a folder by name"' "$R/src/MAIN.C" && echo "C_GOTO Go to a folder by name" >> "$W/items"
 grep -q '"~Y~our projects"' "$R/src/MAIN.C" && echo "C_PROJECTS Your projects" >> "$W/items"
 tr -d '\r' < "$R/DS.TXT" > "$W/ds.txt"

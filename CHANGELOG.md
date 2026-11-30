@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.4
+
+On TK 0.4. Small changes from a day of real use.
+
+- Two ways out: started from DOSDev's menu, File has Exit to DOSDev
+  (Alt+X; exit code 100, and DOSDev closes the DOS session, so its menu
+  is back) and Exit to DOS (code 0, the DOS prompt). Started any other
+  way, the one Exit (Alt+X), as before.
+- Enter on a picture (`.BMP`, `.PCX`), an archive or any other file DS
+  doesn't open itself shows it in DX, the DOSDev file inspector, when
+  `E:\BIN\DX.EXE` or DX on the PATH is there; the status row says
+  "Enter shows it in DX". Without DX, Enter says what the file is, as
+  before. Text and source files still open in DE.
+- File > Open with: the selected file in DE or in DX, whatever Enter
+  would do with it.
+- "Carrying 1 to copy" goes once a copy is put down whole, and Esc stops
+  carrying (as Edit > Drop does). A copy that stopped part way is still
+  carried.
+- The preview's colours are DE's current ones (`SYNTAX.C` from DE 0.10):
+  functions, operators, constants and escapes have roles of their own
+  there; DS shows them in the colours of text, symbols, numbers and
+  strings. A `.H` whose first 4 KB show C++ is a "C++ header" on the
+  status row and in the preview's facts, as in DE.
+- In a question, Home and End light the first and the last button; in
+  the drives list and the size list, PgUp and PgDn move a page and the
+  wheel scrolls (TK 0.4).
+- `make dos-test` runs DS in real DOS (DOSBox-X) and checks both exits;
+  `make release` checks the version and makes `dist/`.
+- The tour's code is checked against the source (`test/files.sh`).
+
 ## 0.3
 
 DS is built on TK 0.3, the DOSDev Toolkit, and has its screen sizes.

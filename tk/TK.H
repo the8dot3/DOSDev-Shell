@@ -1,4 +1,5 @@
-/* TK - the DOSDev Toolkit 0.3: a small library for text-mode DOS programs
+/* Part of TK, the DOSDev Toolkit. zlib licence: see LICENSE. */
+/* TK - the DOSDev Toolkit 0.4: a small library for text-mode DOS programs
  * with a menu bar, windows, dialogs, a status row, a key row and a mouse,
  * in the style of DE (the editor) and DS (the file navigator).
  *
@@ -17,7 +18,7 @@
 #include <stdio.h>
 #include <stddef.h>
 
-#define TK_VERSION "0.3"
+#define TK_VERSION "0.4"
 #define TK_PATH    260                 /* the longest path, with its 0, TK keeps */
 
 /* ==== keys ===================================================================== */
@@ -255,7 +256,7 @@ int  tk_init(const TK_App *app);
  * 0, or 1 (a small screen, no FILE, a FILE that can't be written; it
  * says why on stderr). Otherwise it returns -1 and does nothing. First
  * thing in main:
- *     int st = tk_check(argc, argv, "HELLO 0.3");
+ *     int st = tk_check(argc, argv, "HELLO 0.4");
  *     if (st >= 0)
  *         return st;                                                      */
 int  tk_check(int argc, char **argv, const char *name_and_version);
@@ -276,6 +277,29 @@ void tk_done(void);
  *     } */
 int  tk_run(void);
 void tk_quit(void);                    /* tk_running says 0 from now: tk_run ends after this key */
+/* Two ways out, as DOSDev wants them. DOSDev sets DOSDEV_BACK=1 when it
+ * starts a program straight from its menu, and after the program runs
+ * IF ERRORLEVEL 100 EXIT: exit code 100 closes the DOS session and
+ * DOSDev's menu is back; 0 leaves you at the DOS prompt. tk_host_back
+ * says whether the program was started so (1), or not (0).
+ * A program puts TK_EXIT_ITEMS(CMD_EXIT) at the end of its File menu,
+ * does what leaving needs on CMD_EXIT and calls tk_quit, and ends main
+ * with  tk_done(); return tk_exit_code();  Started from DOSDev's menu,
+ * the menu shows "Exit to DOSDev" (Alt+X: code 100) and "Exit to DOS"
+ * (code 0); else the one "Exit" (Alt+X: code 0), as before. Both items
+ * give the program the same command: TK notes which was chosen (the
+ * TK_EXIT_DOS bit, which TK takes off before the program sees it). A
+ * tk_quit from anywhere else ends as Alt+X would. tk_check's /CHECK
+ * always ends with 0. */
+#define TK_EXIT_DOS 0x40000000
+int  tk_host_back(void);
+int  tk_exit_back_shown(int cmd);      /* the hooks TK_EXIT_ITEMS uses */
+int  tk_exit_plain_shown(int cmd);
+#define TK_EXIT_ITEMS(cmd) \
+    { "E~x~it to DOSDev", "Alt+X", TK_ALT | 'X', (cmd), NULL, tk_exit_back_shown }, \
+    { "Exit to DO~S~", "", 0, (cmd) | TK_EXIT_DOS, NULL, tk_exit_back_shown }, \
+    { "E~x~it", "Alt+X", TK_ALT | 'X', (cmd), NULL, tk_exit_plain_shown }
+int  tk_exit_code(void);               /* 100 or 0, as above: what main returns */
 int  tk_running(void);                 /* 1 from tk_init (and tk_run) until tk_quit */
 /* Draw everything into the cells: the bar, the desktop, the program
  * (draw), the status row and the key row. Every dialog calls it, so the
@@ -663,6 +687,7 @@ void tk_cells_free(void);              /* TKSCREEN.C: the cells let go, when TK 
 extern int tk_given;                   /* TKSCREEN.C: between tk_screen_give and tk_screen_take */
 extern int tk_boxed;                   /* TKMAIN.C: a box or menu drawn over the program since tk_paint;
                                         * tk_progress draws the program again first */
-int  tk_menu_items(const TK_Menu *menu, TK_Item *out);   /* TKMENU.C: its items now, TK_MENU_MAX at most */
+int  tk_menu_items(const TK_Menu *menu, TK_Item *out);
+int  tk_item_cmd(int cmd);             /* TKMAIN.C: an item's command, TK_EXIT_DOS noted and taken off */   /* TKMENU.C: its items now, TK_MENU_MAX at most */
 
 #endif

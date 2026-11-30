@@ -5,6 +5,12 @@
 #                 ... and checks that SYNTAX.C is still DE's (test/shared.sh)
 #                 and that tk/ holds TK's files at the commit SHARED.md
 #                 names (test/files.sh, which make test always runs)
+#   make dos-test DS.EXE in real DOS (DOSBox-X): menus, sizes, a dialog,
+#                 both exits and their codes (test/dos/dostest.sh says what
+#                 it needs; skipped, saying why, without it)
+#   make release  the versions checked, the tests, the packages, and
+#                 dist/ made from them; prints the git commands to commit
+#                 and tag (tools/release.sh)
 #   make tk-refresh TK=/path/to/dosdev-toolkit
 #                 copies TK's files into tk/ again, from that folder as it
 #                 is, with new checksums, and puts TK's commit in SHARED.md
@@ -131,4 +137,10 @@ clean:
 > rm -rf $(OUT)
 # src/MANUAL.H stays: BUILD.BAT needs it, and the build makes it again when DS.TXT changes.
 
-.PHONY: all test package tk-refresh clean
+dos-test: $(OUT)/DS.EXE
+> sh test/dos/dostest.sh $(OUT)/DS.EXE
+
+release:
+> sh tools/release.sh $(OUT)
+
+.PHONY: all test package dos-test release tk-refresh clean

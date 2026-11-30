@@ -1,3 +1,4 @@
+/* Part of TK, the DOSDev Toolkit. zlib licence: see LICENSE. */
 /* TK - taking the screen and giving it back on every way out, the main
  * loop, the status row and the key row, running another program, and
  * small helpers the other files share.
@@ -278,7 +279,7 @@ static int item_key(int k)
             const TK_Item *it = &m->items[i];
             if (it->label && it->key && it->key == k && (!it->shown || it->shown(it->cmd))) {
                 if (tk_app->command)
-                    tk_app->command(it->cmd);
+                    tk_app->command(tk_item_cmd(it->cmd));
                 return 1;
             }
         }
@@ -323,6 +324,42 @@ int tk_run(void)
 void tk_quit(void)
 {
     running = 0;
+}
+
+/* ---- two ways out (TK.H) -------------------------------------------------------------------- */
+static int to_dos;                     /* the last exit item chosen was "Exit to DOS" */
+
+int tk_host_back(void)
+{
+    const char *s = getenv("DOSDEV_BACK");
+    return s && s[0] == '1' && !s[1];
+}
+
+int tk_exit_back_shown(int cmd)
+{
+    (void)cmd;
+    return tk_host_back();
+}
+
+int tk_exit_plain_shown(int cmd)
+{
+    (void)cmd;
+    return !tk_host_back();
+}
+
+/* An item's command, as the program sees it: the TK_EXIT_DOS bit noted
+ * and taken off. */
+int tk_item_cmd(int cmd)
+{
+    if (cmd <= 0)
+        return cmd;
+    to_dos = (cmd & TK_EXIT_DOS) != 0;
+    return cmd & ~TK_EXIT_DOS;
+}
+
+int tk_exit_code(void)
+{
+    return tk_host_back() && !to_dos ? 100 : 0;
 }
 
 int tk_running(void)

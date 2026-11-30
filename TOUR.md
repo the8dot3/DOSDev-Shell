@@ -1,12 +1,12 @@
-# A tour of DS 0.3
+# A tour of DS 0.4
 
 This tour is for reading beside the source. It explains what each part of
 DS does, how it does it, and why it is done that way. Where a decision came
 from a review of the code, the tour says so, because those are often the
 best lessons: the first design looked right and was not.
 
-It describes DS 0.3, on the branch `claude/charming-turing-ul7ctz`. DS
-0.3 is built on TK, the DOSDev Toolkit, whose files are in `tk/`
+It describes DS 0.4, on the branch `claude/charming-turing-ul7ctz`. DS
+is built on TK, the DOSDev Toolkit, whose files are in `tk/`
 (`SHARED.md` names TK's commit). The screen, the keys, the mouse, the
 menus, the dialogs, the manual viewer, `.ini` files and every call to DOS
 are TK's now, and TK has its own tour, `TOUR.md` in TK's repository
@@ -82,10 +82,11 @@ DS came from DE, the DOSDev Editor: its screen, menu, dialog and platform
 code began as copies of DE's. In DS 0.2.1 that code was taken out of DS
 to make TK, the DOSDev Toolkit, and DS 0.3 is built on TK, with TK's
 files copied unchanged into `tk/`. `SYNTAX.C`, the preview's colours, is
-still DE's file, byte for byte (DE 0.7's, at DE's commit `c328330`), in
+still DE's file, byte for byte (DE 0.10's, at DE's commit `8f557f6`), in
 which C++ is a language of its own. `DE.H` is one line that includes
 `DS.H`, and `DS.H` declares what `SYNTAX.C` needs, as its first comment
-lists: DE's colour role names (TK's roles under DE's names), `xrealloc`
+lists: DE's colour role names (TK's roles under DE's names; the four TK
+has no roles for in the nearest of TK's), `xrealloc`
 and `base_name` (TK's `tk_alloc` and `tk_base_name`), and the language
 declarations. `SHARED.md` lists exactly what came from where.
 
@@ -701,7 +702,14 @@ extension with a space before and after it, so `C` does not match inside
 `CPP`. An extension that holds a space matches nothing (a fix in 0.2,
 chapter 7.3). The kind then answers three questions in three small `switch`es:
 its name (`kind_name`), what Enter does (`kind_enter`, one of `E_ENTER`,
-`E_EDIT`, `E_RUN`, `E_ASK`, `E_SHOW`), and its colour (`kind_attr`).
+`E_EDIT`, `E_RUN`, `E_ASK`, `E_SHOW`, `E_DX`), and its colour
+(`kind_attr`). Since 0.4 a file of no other kind is `E_DX` when DX, the
+file inspector, is there (`dx_here`, which `open_find_dx` sets once at
+the start), else `E_SHOW`:
+
+```c
+    default: return dx_here ? E_DX : E_SHOW;   /* a picture, an archive, any other file */
+```
 
 The status row joins these (`panel_status`, `src/PANEL.C`):
 `C source · 9,214 bytes · Enter opens it in DE`. The thousands tk_commas come
@@ -969,7 +977,9 @@ folder.
 
 **How: choosing.** `open_enter` (`src/OPEN.C`) switches on
 `kind_enter`: `E_EDIT` runs `DE NAME`, `E_RUN` runs the program, `E_ASK`
-asks "Run it, or open it in DE?", `E_SHOW` says what the file is. F9's
+asks "Run it, or open it in DE?", `E_SHOW` says what the file is, and
+`E_DX` runs DX on it (`show_in_dx`), as DE is run, with no pause. File >
+Open with (`open_with`) offers DE or DX for any file. F9's
 `open_build` (`src/OPEN.C`) finds the project at or above the shown
 folder (`open_project`) and runs `build` from `project.ini`
 when `build_on = dos`, else the project's `BUILD.BAT`. It reads those two
@@ -1014,7 +1024,14 @@ program that left another size, DS 0.2.1 drew on the program's size when
 the display could not set lines; TK always sets DS's own size again.
 
 `open_leave` (`OPEN.C`) is Alt+X's last step: a `tk_chdir` to the shown
-folder, so the DOS prompt is where you were in DS.
+folder, so the DOS prompt is where you were in DS. Since 0.4 the File
+menu ends with TK's `TK_EXIT_ITEMS(C_EXIT)`: started from DOSDev's menu,
+Exit to DOSDev (Alt+X) and Exit to DOS, else the one Exit; all give
+`C_EXIT`, and `ds_main` ends with TK's choice of exit code:
+
+```c
+    return tk_exit_code();             /* 100: back to DOSDev's menu (it started DS); 0: DOS */
+```
 
 ### 3.7 Menus, dialogs and the mouse
 
@@ -1452,14 +1469,14 @@ its own saved size wins; else DOSDev's (`tk_size_default`, which reads
 formed and a size this display offers); else DOS's own:
 
 ```c
-    if (cfg_cols)
-        tk_set_size(cfg_cols, cfg_rows);
-    else if (!tk_size_default(&cols, &rows))
-        tk_set_size(cols, rows);
+    if ((!cfg_cols || tk_set_size(cfg_cols, cfg_rows)) && !tk_size_default(&cols, &rows))
+        tk_set_size(cols, rows);       /* DS's own size, else DOSDev's, else DOS's */
 ```
 
-A size the display can't set leaves DOS's, and nothing is said: DS is
-still usable, and the size list shows what there is. DOS gets its own
+Read it as: when DS has no size of its own, or the display refuses it
+(`tk_set_size` answers -1), take DOSDev's if it set one. A size the
+display can't set leaves DOS's, and nothing is said: DS is still
+usable, and the size list shows what there is. DOS gets its own
 size back when DS ends and around a program (TK's tour, chapter 8).
 
 **How: putting everything back, on every way out.** That is TK's whole

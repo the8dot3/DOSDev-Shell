@@ -8,7 +8,8 @@
 #     DS no longer has;
 #   - BUILD.BAT and FILES.RSP have CR LF line ends, and BUILD.BAT's lines
 #     fit in DOS's 126 characters;
-#   - the files DOS sees have 8.3 names in capitals.
+#   - the files DOS sees have 8.3 names in capitals;
+#   - every line of code TOUR.md quotes is in DS's or TK's files.
 #   sh test/files.sh [/path/to/dosdev-toolkit]      (or: make test [TK=...])
 T="$(cd "$(dirname "$0")" && pwd)"; R="$(cd "$T/.." && pwd)"; TK="$1"
 W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT
@@ -65,6 +66,16 @@ for f in $(find . src tk tk/host test -maxdepth 1 -type f \( -name '*.[CcHh]' -o
     b="$(basename "$f")"
     check "$f has an 8.3 name in capitals" sh -c "echo '$b' | grep -qE '^[A-Z0-9_\$-]{1,8}\.[A-Z0-9]{1,3}\$'"
 done
+
+# ---- the tour's code ----------------------------------------------------------------
+# Every line of code in TOUR.md (in ```c blocks, but "...") is a line of
+# DS's files or TK's, as it is: the tour can't drift from the code.
+cat src/*.C src/*.H tk/*.C tk/*.H tk/host/* test/DSTEST.C > "$W/code"
+awk '/^```c$/ { on = 1; next } /^```$/ { on = 0 } on && $0 !~ /^ *\.\.\.$/' TOUR.md > "$W/tour"
+check "TOUR.md has code to check" [ -s "$W/tour" ]
+while IFS= read -r line; do
+    check "TOUR.md's line is in DS's or TK's files: $line" grep -qxF -- "$line" "$W/code"
+done < "$W/tour"
 
 if [ "$bad" = 0 ]; then
     echo "files.sh: $n checks passed"

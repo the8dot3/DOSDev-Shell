@@ -1,4 +1,4 @@
-# Testing DS 0.3 by hand
+# Testing DS 0.4 by hand
 
 These are the checks to do on a real desktop, with a real screen and a
 mouse, in DOSDev. The automatic tests can't judge how DS looks or how the
@@ -17,14 +17,41 @@ How keys are written here:
   names.
 - Type a name means type its letters, then press Enter.
 
-You need the file `ds-0.3.ddev`. Save it somewhere you can find it, such
+You need the file `ds-0.4.ddev`. Save it somewhere you can find it, such
 as your Downloads folder.
 
 Keep a note open beside DOSDev as you go. Write down anything that felt
 awkward, anything you had to look up in the manual, and anything that
 looks wrong.
 
-## What is new in 0.3
+## What is new in 0.4
+
+Do part A (add the package) first. Call these "0.4 step 1", and so on.
+
+1. In DOSDev's menu, in Projects, start DS with F9. In DS, open the
+   File menu.
+   You should see Exit to DOSDev (Alt+X) and Exit to DOS at its end.
+   Press **Alt+X**: the DOS window closes, and DOSDev's menu is back.
+2. Start DS with F9 again, and choose File > Exit to DOS.
+   You should be at the DOS prompt, in the folder DS showed. Type `EXIT`.
+3. In the Workbench, type `DS` and open the File menu.
+   You should see the one Exit (Alt+X), as before.
+4. Go to a folder with a picture (`.BMP` or `.PCX`; F12 then P in DOSDev
+   makes a screenshot) and select it.
+   You should see "Enter shows it in DX" on the status line. Press
+   **Enter**: DX shows the file; F9 in DX shows the picture. Leave DX
+   (Alt+X): you are back in DS.
+5. Select a program (`.EXE`) and choose File > Open with, then DX.
+   You should see the program's bytes in DX. Leave it.
+6. Select a file, press **Ctrl+C**, go to another folder and press
+   **Ctrl+V**.
+   You should see "Carrying 1 to copy" go from the status line once the
+   copy is made. Press **Ctrl+C** again, then **Esc**: it goes too.
+7. Select a C++ header (a `.H` file with `class` in it, in a C++
+   project).
+   You should see "C++ header" on the status line, as DE says "C++".
+
+## What was new in 0.3
 
 DS 0.3 is built on TK, the DOSDev Toolkit, and can use every screen size
 the display has. Nothing else should look or work differently. Do part A
@@ -74,11 +101,11 @@ write one down, call it "0.3 step 3", and so on.
 ## A. Add the package
 
 1. Start DOSDev. In its menu, open **Modules**, then choose **Add a
-   package**. Pick `ds-0.3.ddev` where you saved it.
+   package**. Pick `ds-0.4.ddev` where you saved it.
    You should see a message: "Added DS, the DOSDev Shell."
 2. In **Modules**, look under **DOS tools**.
    You should see **DS, the DOSDev Shell**, marked "added", with version
-   0.3.
+   0.4.
 
 ## B. Start DS
 
@@ -126,7 +153,7 @@ write one down, call it "0.3 step 3", and so on.
     item shows its key at the right.
 14. Open the first menu, the mark at the left end of the bar: press
     **F10**, then **Left**, then **Enter**. Choose **About DS**.
-    You should see DS's version, 0.3, and its licence. Press **Enter**.
+    You should see DS's version, 0.4, and its licence. Press **Enter**.
 
 ## D. How it looks in each theme
 

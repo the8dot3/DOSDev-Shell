@@ -1,0 +1,19 @@
+# DS's keys for test/dos/dostest.sh's three runs, as DOSBox-X's AUTOTYPE
+# names them (kept short: each run has its own AUTOTYPE line, and
+# DOSBox-X cuts a long line). F10 then a menu's letter opens it. Each
+# run opens View > Screen size and takes 80x50 (the list: the default
+# first, then 80x25, 80x43, 80x50 ...), then 132x43 (from the end:
+# 132x60, 132x50, 132x43), opens the system menu's About DS (left of
+# File) and closes it, and leaves by File: x is Exit (run 1) or Exit to
+# DOSDev (run 2), s is Exit to DOS (run 3).
+# A key is typed every 1.2 seconds, and each "," is one more such pause,
+# after a change of screen size: a key typed while the display changes
+# mode can be lost. The whole AUTOTYPE line must stay under DOS's 127
+# characters, or its end, the exit, is cut off.
+SIZES="f10 v s home down down down enter , , f10 v s end up up enter , ,"
+ABOUT="f10 left enter a enter"
+RUN1="$SIZES $ABOUT f10 f x"
+RUN2="$SIZES $ABOUT f10 f x"
+RUN3="$SIZES $ABOUT f10 f s"
+# Before each run, DS.INI goes: each run starts at the same size.
+BEFORE="IF EXIST DS.INI DEL DS.INI"

@@ -1,3 +1,4 @@
+/* Part of TK, the DOSDev Toolkit. zlib licence: see LICENSE. */
 /* TK - .ini files, read and written line by line. Every line is kept as
  * it was: a line TK does not understand (a comment, an odd line) is
  * written back unchanged, in its place.

@@ -1,3 +1,4 @@
+/* Part of TK, the DOSDev Toolkit. zlib licence: see LICENSE. */
 /* TK - the screen: an array of cells drawn into and then shown at once,
  * the colour roles and themes, and character shapes. A cell is a
  * character and its colour (an attribute: foreground + background * 16),

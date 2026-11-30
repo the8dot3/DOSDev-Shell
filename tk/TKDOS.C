@@ -1,3 +1,4 @@
+/* Part of TK, the DOSDev Toolkit. zlib licence: see LICENSE. */
 /* TK - the DOS side, for DJGPP: the text screen, the keyboard, the mouse,
  * the colours, the character shapes and the number of lines, through the
  * PC BIOS (interrupts 10h and 16h), the VGA's registers and the mouse

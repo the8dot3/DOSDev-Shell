@@ -360,6 +360,8 @@ void work_paste(void)
         st = ops_run(OP_COPY, (const char *const *)carry, ncarry, mid.dir, &asker, &res);
         panel_reread();
         report(st, &res, total);
+        if (st == 0)
+            carry_free();              /* put down whole: nothing carried now */
         return;
     }
     state = tk_alloc(NULL, ncarry);

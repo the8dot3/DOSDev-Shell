@@ -454,6 +454,18 @@ static void make_tree(void)
 }
 
 /* Start DS in a folder of the tree (DS starts in the current folder). */
+static int start(const char *script);
+
+/* start_in, and DS's exit status. */
+static int start_in_st(const char *rel, const char *script)
+{
+    if (chdir(at(rel))) {
+        perror(at(rel));
+        exit(2);
+    }
+    return start(script);
+}
+
 static void start_in(const char *rel, const char *script)
 {
     if (chdir(at(rel))) {
@@ -1397,7 +1409,7 @@ static void test_menus(void)
     CHECK(command_of("<Alt-F><End>\n") == C_EXIT && command_of("<Alt-F><Down><End><Home>\n") == C_OPEN,
           "in a menu, End lights the last item and Home the first");
     CHECK(command_of("<Alt-F><Up>\n") == C_EXIT && command_of("<Alt-F><End><Down>\n") == C_OPEN
-          && command_of("<Alt-F><Down><Down><Down><Down>\n") == C_NEWDIR,
+          && command_of("<Alt-F><Down><Down><Down><Down><Down>\n") == C_NEWDIR,
           "...Up from the first goes round to the last, Down from the last to the first, and Down passes over a line");
 
     reset();
@@ -1528,7 +1540,7 @@ static void test_command_work(void)
 
     reset();
     start_in("D/PROJ", "<F10><Left><Enter>a<Snap>\n<Alt-X>");
-    CHECK(snap_has(" About DS ") && snap_has("DOSDev Shell 0.3") && snap_has("GNU General Public License"),
+    CHECK(snap_has(" About DS ") && snap_has("DOSDev Shell 0.4") && snap_has("GNU General Public License"),
           "About DS: its name, version and licence");
     run_reset();
     unsetenv("COMSPEC");
@@ -2241,7 +2253,7 @@ static void test_preview_cpp(void)
     reset();
     start_in("D/CPP", "vi<Alt-X>");
     CHECK(!strcmp(sel_name(), "VIEW.CPP") && !strcmp(pv_row(2), "class View;") && pv_attr(2, 0, 5, TK_A_KEYWORD)
-          && pv_attr(2, 6, 10, TK_A_TEXT), "a .CPP file: class is a keyword");
+          && pv_attr(2, 6, 10, TK_A_TYPE), "a .CPP file: class is a keyword, and the name after it a type (DE's colours)");
     CHECK(!strcmp(pv_row(3), "template <class T> T f(T a);") && pv_attr(3, 0, 8, TK_A_KEYWORD) && pv_attr(3, 10, 15, TK_A_KEYWORD),
           "...and so is template");
     reset();
@@ -2256,6 +2268,14 @@ static void test_preview_cpp(void)
     start_in("D/CPP", "ut<Alt-X>");
     CHECK(!strcmp(sel_name(), "UTIL.H") && !strcmp(pv_row(3), "struct s { int class; };") && pv_attr(3, 15, 20, TK_A_TEXT)
           && pv_attr(4, 0, 5, TK_A_TEXT), "...a .H with class only further on in a line is C");
+    reset();
+    start_in("D/CPP", "sh<Down><Up><Snap><Alt-X>");
+    t_use_snap();
+    CHECK(screen_has(23, "C++ header"), "...a .H that is C++ is a \"C++ header\" on the status row, as in DE's status line (DS 0.4)");
+    reset();
+    start_in("D/CPP", "ut<Down><Up><Snap><Alt-X>");
+    t_use_snap();
+    CHECK(screen_has(23, "C header") && !screen_has(23, "C++"), "...one that is C stays a \"C header\"");
     reset();
     start_in("D/CPP", "la<Alt-X>");
     CHECK(!strcmp(sel_name(), "LATE.H") && !strcmp(pv_row(2), "using count = int;") && pv_attr(2, 0, 5, TK_A_KEYWORD),
@@ -3421,8 +3441,10 @@ static void test_work_paste(void)
     CHECK(col_of(1, " D:\\OPS\\B ") == 17 && holds("D/OPS/B/ONE.TXT", "hello") && holds("D/OPS/A/ONE.TXT", "hello"),
           "Space, Ctrl+C, another folder, Ctrl+V: the file is copied there");
     CHECK(mid_row("ONE.TXT") > 0 && !screen_has(23, "Copying"), "...the folder shows it, and the progress line is gone");
-    CHECK(screen_has(23, "Carrying 1 to copy"), "...and a copy stays carried, to put down again");
+    CHECK(!screen_has(23, "Carrying"), "...and once it is put down whole, nothing is carried (DS 0.4)");
     make_text("D/OPS/B/ONE.TXT", "old", 0, 0);
+    reset();
+    start_in("D/OPS/A", "<Down><Ctrl-C><Alt-X>");   /* ONE.TXT picked up again */
     reset();
     start_in("D/OPS/B", "<Ctrl-V><Snap>\n\n<Alt-X>");
     CHECK(snap_has("ONE.TXT is already there.") && snap_has(" Replace ") && snap_has(" Skip ") && snap_has(" Replace all ")
@@ -4582,6 +4604,65 @@ static int record_and_do(int cmd)
     return 0;
 }
 
+/* ---- DS 0.4: two ways out, DX for what DS can't open, Esc drops ------------------ */
+
+static void test_ds04(void)
+{
+    puts("DS 0.4: two ways out, DX, carrying");
+    reset();
+    unsetenv("DOSDEV_BACK");
+    CHECK(start_in_st("D/PROJ", "<Alt-F><Snap><Esc><Alt-X>") == 0 && snap_has(" Exit ") && !snap_has("Exit to DOS"),
+          "from a DOS prompt: File > Exit (Alt+X), exit code 0");
+    setenv("DOSDEV_BACK", "1", 1);
+    reset();
+    CHECK(start_in_st("D/PROJ", "<Alt-F><Snap><Esc><Alt-X>") == 100 && snap_has("Exit to DOSDev") && snap_has("Exit to DOS "),
+          "started by DOSDev's menu: Exit to DOSDev (Alt+X) ends with 100, so DOSDev's menu is back");
+    reset();
+    CHECK(start_in_st("D/PROJ", "<Alt-F>s") == 0, "...File > Exit to DOS ends with 0, at the DOS prompt");
+    unsetenv("DOSDEV_BACK");
+
+    /* DX for a file DS can't open */
+    make_runs();
+    mkdir(at("E/BIN"), 0755);
+    run_reset();
+    start_in("D/RUNS", "da\n<Snap>\n<Alt-X>");
+    CHECK(t_nruns == 0 && snap_has("F4 opens it in DE"), "without DX: Enter on DATA.BIN says what it is, as before");
+    make_file("E/BIN/DX.EXE", 100, 0);
+    run_reset();
+    start_in("D/RUNS", "da\n<Snap><Alt-X>");
+    CHECK(snap_has("Enter shows it in DX") && t_nruns == 1 && ran(0, "E:\\BIN\\DX.EXE DATA.BIN", 0, "D:\\RUNS"),
+          "with E:\\BIN\\DX.EXE: the status row says Enter shows it in DX, and Enter runs DX on it, no pause");
+    run_reset();
+    start_in("D/RUNS", "main.c\n<Alt-X>");
+    CHECK(t_nruns == 1 && ran(0, "DE MAIN.C", 0, "D:\\RUNS"), "...a source file still opens in DE");
+    run_reset();
+    start_in("D/RUNS", "main.e<Alt-F>w<Snap><Down>\n<Alt-X>");
+    CHECK(snap_has("DE, the editor") && snap_has("DX, the file inspector") && t_nruns == 1
+          && ran(0, "E:\\BIN\\DX.EXE MAIN.EXE", 0, "D:\\RUNS"), "File > Open with: DE or DX; DX on a program");
+    run_reset();
+    start_in("D/RUNS", "da<Alt-F>w\n<Alt-X>");
+    CHECK(t_nruns == 1 && ran(0, "DE DATA.BIN", 0, "D:\\RUNS"), "...DE on any file");
+    run_reset();
+    start_in("D/RUNS", "da<Alt-F>w<Esc><Alt-X>");
+    CHECK(t_nruns == 0, "...Esc opens nothing");
+    unlink(at("E/BIN/DX.EXE"));
+    make_file("C/DOSDEV/DX.EXE", 100, 0);
+    run_reset();
+    start_in("D/RUNS", "da\n<Alt-X>");
+    CHECK(t_nruns == 1 && ran(0, "C:\\DOSDEV\\DX.EXE DATA.BIN", 0, "D:\\RUNS"), "...or DX found on the PATH");
+    unlink(at("C/DOSDEV/DX.EXE"));
+    run_reset();
+    start_in("D/RUNS", "da<Alt-F>w<Snap><Esc><Alt-X>");
+    CHECK(snap_has("DE, the editor") && !snap_has("DX, the"), "without DX, Open with offers DE alone");
+
+    /* Esc drops what is carried */
+    make_ops();
+    reset();
+    start_in("D/OPS/A", "<Down><Ctrl-C><Snap><Esc><Alt-X>");
+    CHECK(snap_has("Carrying 1 to copy") && !screen_has(23, "Carrying"), "Esc drops what is carried");
+    work_drop();
+}
+
 /* DS /CHECK FILE, for DOSDev's build: starts and stops with no key, and
  * says so in FILE. */
 static void test_check(void)
@@ -4600,8 +4681,8 @@ static void test_check(void)
             line[0] = 0;
         fclose(f);
     }
-    CHECK(st == 0 && t_inits == 1 && t_dones == 1 && t_extra == 0 && !strcmp(line, "DS 0.3 ok\n"),
-          "DS /CHECK FILE: the screen taken and given back, no key read, \"DS 0.3 ok\" in FILE, status 0");
+    CHECK(st == 0 && t_inits == 1 && t_dones == 1 && t_extra == 0 && !strcmp(line, "DS 0.4 ok\n"),
+          "DS /CHECK FILE: the screen taken and given back, no key read, \"DS 0.4 ok\" in FILE, status 0");
     unlink(at("D/CHECKED.TXT"));
 }
 
@@ -4770,6 +4851,7 @@ int main(int argc, char **argv)
     test_sizes();
     test_size_rule();
     test_key_order();
+    test_ds04();
     test_check();
     test_look();
     printf("\n%d passed, %d failed\n", passes, fails);

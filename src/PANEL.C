@@ -745,7 +745,7 @@ void panel_status(void)
         l[0] = 0;
     else {
         int k = panel_sel_kind();
-        size_t len = (size_t)snprintf(l, sizeof l, "%s", kind_name(k, e->name));
+        size_t len = (size_t)snprintf(l, sizeof l, "%s", kind_name_of(k, e));
         if (!(e->attr & TK_FA_DIR)) {
             tk_commas(e->size, n);
             len += (size_t)snprintf(l + len, sizeof l - len, " " S_DOT " %s byte%s", n, e->size == 1 ? "" : "s");

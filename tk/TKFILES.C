@@ -1,3 +1,4 @@
+/* Part of TK, the DOSDev Toolkit. zlib licence: see LICENSE. */
 /* TK - paths, reading a folder, the drives, files, and the file picker.
  * It is plain C: the platform (TKDOS.C, or host/TKHOST.C) reads a folder
  * an entry at a time, and this file keeps, filters and sorts them.

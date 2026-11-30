@@ -76,6 +76,34 @@ static void run_file(const TK_Entry *e)
         run_in(mid.dir, cmd, PR_PAUSE);
 }
 
+/* DX, the file inspector, for a file DS doesn't open itself: a picture
+ * (BMP, PCX), an archive, a program's bytes, any other file. It is
+ * looked for once, when DS starts: E:\BIN\DX.EXE (DOSDev's), else DX on
+ * the PATH. */
+int dx_here;
+static char dx_path[TK_PATH];
+
+void open_find_dx(void)
+{
+    TK_Entry e;
+    if (!fs_stat("E:\\BIN\\DX.EXE", &e))
+        strcpy(dx_path, "E:\\BIN\\DX.EXE");
+    else if (!tk_which("DX", dx_path))
+        dx_path[0] = 0;
+    dx_here = dx_path[0] != 0;
+}
+
+/* DX on the selected file, with no pause: when DX ends, DS is back. */
+static void show_in_dx(const TK_Entry *e)
+{
+    char q[TK_PATH + 4], cmd[2 * TK_PATH + 8], what[TK_PATH + 16];
+    quoted(e->name, q, sizeof q);
+    snprintf(cmd, sizeof cmd, "%s %s", dx_path, q);
+    snprintf(what, sizeof what, "show %s", e->name);
+    if (fits(cmd, what))
+        run_in(mid.dir, cmd, 0);
+}
+
 /* A file DS has no use for: what it is, and that F4 opens it in DE. */
 static void show_facts(const TK_Entry *e, int kind)
 {
@@ -104,8 +132,31 @@ void open_enter(void)
         }
         break;
     case E_SHOW: show_facts(e, kind); break;
+    case E_DX: show_in_dx(e); break;
     default: break;                    /* a folder: the columns go in */
     }
+}
+
+/* File > Open with: the selected file in DE, or in DX when DX is
+ * there, whatever Enter would do with it. */
+void open_with(void)
+{
+    static const char *const both[] = { "DE, the editor", "DX, the file inspector" };
+    const TK_Entry *e = panel_sel();
+    char s[TK_PATH + 80];
+    int k;
+    if (!e)
+        return;
+    if (e->attr & TK_FA_DIR) {
+        snprintf(s, sizeof s, "%s is a folder: Enter goes into it.", e->name);
+        tk_message("Open with", s);
+        return;
+    }
+    k = tk_pick("Open with", both, dx_here ? 2 : 1, 0, -1, -1);
+    if (k == 0)
+        edit(e);
+    else if (k == 1)
+        show_in_dx(e);
 }
 
 void open_edit(void)

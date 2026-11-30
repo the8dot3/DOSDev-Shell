@@ -1,13 +1,13 @@
 #!/bin/sh
 # DS keeps SYNTAX.C, DE's (the DOSDev Editor's), identical to DE's at
-# commit c328330 (DE 0.7). This compares it with DE's and fails when it
+# commit 8f557f6 (DE 0.10). This compares it with DE's and fails when it
 # differs, unless SHARED.md lists it as changed (and says why).
 #   sh test/shared.sh /path/to/dosdev-editor
 #   (or: make test DE=/path/to/dosdev-editor)
 # When the DE folder is a git repository, the files are taken from that
 # commit; otherwise the files in the folder are used as they are.
 set -e
-T="$(cd "$(dirname "$0")" && pwd)"; R="$T/.."; DE="$1"; BASE=c328330
+T="$(cd "$(dirname "$0")" && pwd)"; R="$T/.."; DE="$1"; BASE=8f557f6
 if [ -z "$DE" ] || [ ! -d "$DE/src" ]; then
     echo "shared.sh: give the DE folder, the one with src/ in it" >&2
     exit 2

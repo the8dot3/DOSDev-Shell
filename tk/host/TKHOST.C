@@ -1,3 +1,4 @@
+/* Part of TK, the DOSDev Toolkit. zlib licence: see LICENSE. */
 /* TK on Linux, for tests: the stand-in platform, in place of TKDOS.C, and
  * the helpers of TKTEST.H. It plays keys from a script, keeps the last
  * screen shown, maps drives to folders, and counts what the program asked

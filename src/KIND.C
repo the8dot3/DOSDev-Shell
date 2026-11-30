@@ -105,7 +105,7 @@ int kind_enter(int kind)
     case K_SOURCE: case K_TEXT: return E_EDIT;
     case K_PROGRAM: return E_RUN;
     case K_BATCH: return E_ASK;
-    default: return E_SHOW;
+    default: return dx_here ? E_DX : E_SHOW;   /* a picture, an archive, any other file */
     }
 }
 
@@ -116,6 +116,7 @@ const char *kind_enter_text(int kind)
     case E_EDIT: return "Enter opens it in DE";
     case E_RUN: return "Enter runs it";
     case E_ASK: return "Enter asks: run or edit";
+    case E_DX: return "Enter shows it in DX";
     default: return "";
     }
 }

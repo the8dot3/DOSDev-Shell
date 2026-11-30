@@ -11,7 +11,7 @@ does. `SYNTAX.C`, the preview's colouring, is still DE's.
 TK's files are copied into `tk/` unchanged, from one commit of TK's
 repository (DOSDev-Toolkit):
 
-Commit: `895ee83f39fb19057e543e90debe6834f1d4684b`
+Commit: `fd985b35d525f38c1efc9e54848e29a4048172f7`
 
 | File in DS | TK's file | Changed? |
 | --- | --- | --- |
@@ -49,15 +49,15 @@ lists what went where.
 ## DE
 
 `src/SYNTAX.C` is kept identical to DE's, the DOSDev Editor's, at commit
-`c328330` (DE 0.7). `test/shared.sh` compares it with DE's at that commit
+`8f557f6` (DE 0.10). `test/shared.sh` compares it with DE's at that commit
 (`make test DE=/path/to/dosdev-editor`) and fails if it differs, unless
 the table below says `changed` for it and why.
 
 | File | Came from (DE's file) | Identical or changed | What changed and why |
 | --- | --- | --- | --- |
-| `src/SYNTAX.C` | `src/SYNTAX.C` at `c328330` (DE 0.7) | identical | DE 0.7 made C++ a language of its own (`L_CPP`), with raw strings over lines; a `.H` is C++ when its first 4 KB show it (`lang_of_text`). |
+| `src/SYNTAX.C` | `src/SYNTAX.C` at `8f557f6` (DE 0.10) | identical | DE 0.7 made C++ a language of its own (`L_CPP`), with raw strings over lines; a `.H` is C++ when its first 4 KB show it (`lang_of_text`). Since then DE colours functions, operators, constants and escapes with roles of their own, and more of the library's types (DS 0.4 took it). |
 | `src/DE.H` | (new) | new | One line, `#include "DS.H"`, so that `SYNTAX.C` compiles unchanged. |
-| `src/DS.H` | `src/DE.H` | changed | DS's own declarations, on TK's. For `SYNTAX.C` it keeps what that file's first comment asks of its host: DE's colour role names (`A_TEXT` and the rest, as TK's `TK_A_` roles), `xrealloc` and `base_name` (TK's `tk_alloc` and `tk_base_name`), the `L_` languages and the prototypes DE.H has for them. |
+| `src/DS.H` | `src/DE.H` | changed | DS's own declarations, on TK's. For `SYNTAX.C` it keeps what that file's first comment asks of its host: DE's colour role names (`A_TEXT` and the rest, as TK's `TK_A_` roles; DE's `A_FUNCTION`, `A_OPERATOR`, `A_CONSTANT` and `A_ESCAPE`, which TK has no roles for, as text, symbol, number and string), `xrealloc` and `base_name` (TK's `tk_alloc` and `tk_base_name`), the `L_` languages and the prototypes DE.H has for them. |
 | `DS.TXT`, `src/MANUAL.H` | `DE.TXT`, `src/MANUAL.H` | changed | DS's own manual. `MANUAL.H` is made from it by DE's Makefile rule, unchanged but for the name, and kept in the repository for `BUILD.BAT`. TK's manual viewer shows it. |
 | `test/DSTEST.C` | `test/DETEST.C` | changed | The harness is DE's idea, rewritten: keys come from a script string, and the screen is read by row and by search. Since DS 0.3 it runs on TK's stand-in (`tk/host/`). |
 | `Makefile`, `BUILD.BAT`, `project.ini` | the same names | changed | DS's files and names. The source files are listed in `FILES.RSP`, which `BUILD.BAT` gives GCC. The Makefile makes `src/MANUAL.H` from `DS.TXT` with DE's rule. Its `package` target makes `DS.ZIP` as DE's makes `DE.ZIP`, and `ds-VERSION.ddev`, which DE's Makefile doesn't. |

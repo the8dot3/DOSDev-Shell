@@ -14,7 +14,7 @@
 #include "TK.H"
 
 #define DS_NAME    "DOSDev Shell"
-#define DS_VERSION "0.3"
+#define DS_VERSION "0.4"
 
 /* A press, single or double (TK_PRESS or TK_DOUBLE). */
 #define M_PRESSED(ev) ((ev) == TK_PRESS || (ev) == TK_DOUBLE)
@@ -31,7 +31,11 @@
  * so on; SYNTAX.C gives each character of a line one of them. */
 enum {
     A_TEXT = TK_A_TEXT, A_KEYWORD = TK_A_KEYWORD, A_TYPE = TK_A_TYPE, A_COMMENT = TK_A_COMMENT,
-    A_STRING = TK_A_STRING, A_NUMBER = TK_A_NUMBER, A_PREPROC = TK_A_PREPROC, A_SYMBOL = TK_A_SYMBOL
+    A_STRING = TK_A_STRING, A_NUMBER = TK_A_NUMBER, A_PREPROC = TK_A_PREPROC, A_SYMBOL = TK_A_SYMBOL,
+    /* DE has four roles more; DS shows them in the colours they had before:
+     * a function's name as text, an operator as a symbol, a constant as a
+     * number, an escape in a string as the string. */
+    A_FUNCTION = TK_A_TEXT, A_OPERATOR = TK_A_SYMBOL, A_CONSTANT = TK_A_NUMBER, A_ESCAPE = TK_A_STRING
 };
 #define xrealloc  tk_alloc
 #define base_name tk_base_name
@@ -110,7 +114,7 @@ enum { PR_PAUSE = TK_EXEC_PAUSE, PR_SHELL = TK_EXEC_SHELL };
 enum {
     C_NONE, C_OPEN, C_EDIT, C_RUN, C_BUILD, C_NEWDIR, C_RENAME, C_DELETE, C_EXIT,
     C_MARK, C_MARKALL, C_COPY, C_CUT, C_PASTE, C_DROP, C_UP, C_PROJECTS, C_GOTO,
-    C_SIZE, C_ICONS, C_HIDDEN, C_REREAD, C_MANUAL, C_KEYS, C_ABOUT, C_SHELL,
+    C_SIZE, C_ICONS, C_HIDDEN, C_REREAD, C_MANUAL, C_KEYS, C_ABOUT, C_SHELL, C_OPENWITH,
     C_CRASH,                       /* only in a build with DS_TEST_CRASH: see MAIN.C */
     C_DRIVE
 };
@@ -181,9 +185,13 @@ extern void (*ops_test_before_removal)(void);                /* a move has copie
 /* A kind comes from the name alone, but for K_PROJECT: a folder that
  * holds a project.ini. K_DRIVE is a drive in the drives list ("C:"). */
 enum { K_FOLDER, K_PROJECT, K_SOURCE, K_TEXT, K_PROGRAM, K_BATCH, K_OTHER, K_DRIVE, K_COUNT };
-enum { E_ENTER, E_EDIT, E_RUN, E_ASK, E_SHOW };            /* what Enter does */
+enum { E_ENTER, E_EDIT, E_RUN, E_ASK, E_SHOW, E_DX };      /* what Enter does */
+extern int dx_here;                 /* OPEN.C: 1 when DX is there to show a file in (open_find_dx) */
 int         kind_of(const char *dir, const TK_Entry *e);
 const char *kind_name(int kind, const char *name);         /* "C source", "Folder" ... */
+/* kind_name, but for the entry the preview has read: a .H whose first
+ * 4 KB show C++ (lang_of_text) is a "C++ header", as DE's status line says. */
+const char *kind_name_of(int kind, const TK_Entry *e);
 int         kind_enter(int kind);
 const char *kind_enter_text(int kind);                     /* "Enter opens it in DE" ... */
 /* The colour an entry's name is drawn in, when it isn't lit: folders and
@@ -303,6 +311,8 @@ int  preview_bar(int *top, int *n);
  * project. Each goes to the shown folder (DOS's current folder) first, and
  * reads it again after. */
 void open_enter(void);
+void open_find_dx(void);                    /* DX looked for: E:\BIN\DX.EXE, else on the PATH (dx_here) */
+void open_with(void);                       /* File > Open with: DE, or DX */
 void open_edit(void);                       /* F4 */
 void open_build(void);                      /* F9 */
 void open_leave(void);                      /* Alt+X: DOS is left in the shown folder */

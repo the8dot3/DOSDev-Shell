@@ -1,3 +1,4 @@
+/* Part of TK, the DOSDev Toolkit. zlib licence: see LICENSE. */
 /* TK - dialogs: a message, a question with buttons, a line to type, a
  * short list, a manual, and the parts they are made of (a frame, a
  * button, a field), and a list in a window.
@@ -236,6 +237,8 @@ static int box_run(const char *title, const char *msg, const char *const *button
             sel = (sel + nb - 1) % nb;
         else if (k == TK_RIGHT || k == TK_TAB)
             sel = (sel + 1) % nb;
+        else if (k == TK_HOME || k == TK_END)  /* as in a list or a menu */
+            sel = k == TK_HOME ? 0 : nb - 1;
         else if (k == TK_MOUSE) {
             if (tk_mouse.event == TK_PRESS)
                 for (i = 0; i < nb; i++)
@@ -361,11 +364,17 @@ int tk_pick(const char *title, const char *const *items, int n, int sel, int r, 
             sel--;
         else if (k == TK_DOWN && sel < n - 1)
             sel++;
-        else if (k == TK_HOME || k == TK_PGUP)
+        else if (k == TK_HOME)
             sel = 0;
-        else if (k == TK_END || k == TK_PGDN)
+        else if (k == TK_END)
             sel = n - 1;
-        else if (k == TK_MOUSE && tk_mouse.event == TK_PRESS) {
+        else if (k == TK_PGUP || k == TK_PGDN) {   /* a page, as in a list */
+            sel += (k == TK_PGUP ? -1 : 1) * (rows > 1 ? rows - 1 : 1);
+            sel = sel < 0 ? 0 : sel > n - 1 ? n - 1 : sel;
+        } else if (k == TK_MOUSE && tk_mouse.event == TK_WHEEL) {
+            sel += 3 * tk_mouse.wheel;     /* the wheel, as in a list */
+            sel = sel < 0 ? 0 : sel > n - 1 ? n - 1 : sel;
+        } else if (k == TK_MOUSE && tk_mouse.event == TK_PRESS) {
             int at = tk_mouse.row - r - 1;
             if (at >= 0 && at < rows && tk_mouse.col > c && tk_mouse.col < c + w - 1)
                 return top + at;

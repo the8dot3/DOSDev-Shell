@@ -102,6 +102,14 @@ static void forget(void)
     pv.valid = 0;
 }
 
+const char *kind_name_of(int kind, const TK_Entry *e)
+{
+    if (kind == K_SOURCE && pv.valid && pv.what == P_TEXT && pv.lang == L_CPP && ext_is(e->name, " H ")
+        && !strcmp(tk_base_name(pv.path), e->name) && pv.size == e->size && pv.mtime == e->mtime)
+        return "C++ header";
+    return kind_name(kind, e->name);
+}
+
 /* Is this what was read, for at least this many lines? */
 static int kept(const char *path, const TK_Entry *e, int lines)
 {
@@ -347,7 +355,7 @@ static void draw_facts(int r, int c, int h, int w, const TK_Entry *e)
     int row = 0, a = tk_attr[TK_A_TEXT];
     time_t t = (time_t)e->mtime;
     struct tm *tm = localtime(&t);
-    tk_text(r + row++, c, kind_name(pv.kind, e->name), a, w);
+    tk_text(r + row++, c, kind_name_of(pv.kind, e), a, w);
     tk_commas(e->size, n);
     snprintf(s, sizeof s, "%s byte%s", n, e->size == 1 ? "" : "s");
     tk_text(r + row++, c, s, a, w);

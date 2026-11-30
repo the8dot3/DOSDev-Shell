@@ -32,9 +32,10 @@ static const TK_Item m_system[] = {
 };
 static const TK_Item m_file[] = {
     { "~O~pen", "Enter", TK_ENTER, C_OPEN, NULL, NULL }, { "~E~dit", "F4", TK_F4, C_EDIT, NULL, NULL },
-    { "~R~un", "", 0, C_RUN, NULL, NULL }, { "~B~uild project", "F9", TK_F9, C_BUILD, NULL, NULL }, LINE,
+    { "Open ~w~ith...", "", 0, C_OPENWITH, NULL, NULL }, { "~R~un", "", 0, C_RUN, NULL, NULL },
+    { "~B~uild project", "F9", TK_F9, C_BUILD, NULL, NULL }, LINE,
     { "~N~ew folder", "F7", TK_F7, C_NEWDIR, NULL, NULL }, { "Rena~m~e", "F6", TK_F6, C_RENAME, NULL, NULL },
-    { "~D~elete", "F8", TK_F8, C_DELETE, NULL, NULL }, LINE, { "E~x~it", "Alt+X", TK_ALT | 'X', C_EXIT, NULL, NULL }, END
+    { "~D~elete", "F8", TK_F8, C_DELETE, NULL, NULL }, LINE, TK_EXIT_ITEMS(C_EXIT), END
 };
 static const TK_Item m_edit[] = {
     { "~M~ark", "Space", ' ', C_MARK, NULL, NULL }, { "Mark ~a~ll", "", 0, C_MARKALL, NULL, NULL }, LINE,
@@ -202,6 +203,7 @@ void do_command(int cmd)
                    "\n\nFree software under the GNU General Public License, version 2 or later.");
         break;
     case C_SHELL: open_shell(); break;
+    case C_OPENWITH: open_with(); break;
     /* File work: WORK.C asks, OPS.C does it. */
     case C_NEWDIR: work_newdir(); break;
     case C_RENAME: work_rename(); break;
@@ -291,6 +293,10 @@ int ds_key(int k)
         do_command(C_DELETE);
         return 1;
     }
+    if (k == TK_ESC && work_carrying(NULL)) {
+        work_drop();                   /* Esc: nothing carried any more */
+        return 1;
+    }
     return 0;
 }
 
@@ -346,11 +352,12 @@ int ds_main(int argc, char **argv)
     if ((!cfg_cols || tk_set_size(cfg_cols, cfg_rows)) && !tk_size_default(&cols, &rows))
         tk_set_size(cols, rows);       /* DS's own size, else DOSDev's, else DOS's */
     icons_set(cfg_icons);
+    open_find_dx();
     panel_focus = 0;                   /* DS starts in the file list */
     start_folder();
     tk_run();
     tk_done();
-    return 0;
+    return tk_exit_code();             /* 100: back to DOSDev's menu (it started DS); 0: DOS */
 }
 
 #ifndef DS_NO_MAIN

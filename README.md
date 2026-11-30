@@ -5,7 +5,7 @@ full screen with menus, in the style of the Borland IDEs. It is part of
 DOSDev, a DOS development environment for Linux, and it also works on its
 own in any DOS system with a 386 or newer and a DPMI server (CWSDPMI).
 
-This is DS 0.3. The manual is `DS.TXT`. It is also inside DS: press F1.
+This is DS 0.4. The manual is `DS.TXT`. It is also inside DS: press F1.
 
 ## What it does
 
@@ -23,8 +23,10 @@ and what Enter will do with it.
   finds it. F2 picks a drive.
 - Opening: Enter on a source or text file opens it in DE, the DOSDev
   Editor. A program (`.EXE`, `.COM`) runs, and its output stays on the
-  screen until a key. A batch file asks whether to run it or edit it. F4
-  opens any file in DE.
+  screen until a key. A batch file asks whether to run it or edit it. A
+  picture (`.BMP`, `.PCX`), an archive or any other file opens in DX, the
+  DOSDev file inspector, when DX is there. F4 opens any file in DE;
+  File > Open with offers DE or DX.
 - Building: F9 builds the DOSDev project you are in, with the `build`
   command from `project.ini` when its `build_on` is `dos`, else with the
   project's `BUILD.BAT`.
@@ -36,7 +38,9 @@ and what Enter will do with it.
   nothing. A copy is written under a temporary name and renamed only
   when it is whole.
 - Menus: F10, or Alt with a menu's letter, opens them. File > Exit
-  (Alt+X) ends DS and leaves DOS in the folder DS showed.
+  (Alt+X) ends DS and leaves DOS in the folder DS showed. Started from
+  DOSDev's menu, File has Exit to DOSDev (Alt+X: DOSDev's menu is back)
+  and Exit to DOS.
 - The mouse selects and opens entries, scrolls the column it is over
   with a wheel where the mouse driver has one (CuteMouse), and works the
   menus, the key row and the scroll bars. DS draws the pointer itself, so
@@ -50,7 +54,7 @@ and what Enter will do with it.
   the screen size and turns the icons and hidden files on or off; DS
   keeps these in `DS.INI`, beside `DS.EXE`.
 
-## What 0.3 does not do
+## What 0.4 does not do
 
 - It doesn't look inside ZIP files.
 - It doesn't search across folders: typing finds a name in the folder
@@ -77,13 +81,17 @@ such as the one in DOSDev's Terminal (Tools > Terminal):
 
     make            builds build/DS.EXE
     make test       runs the host tests
-    make package    builds build/ds-0.3.ddev and build/DS.ZIP
+    make package    builds build/ds-0.4.ddev and build/DS.ZIP
+    make dos-test   runs DS.EXE in real DOS, in DOSBox-X: menus, sizes,
+                    a dialog, both exits (test/dos/dostest.sh)
+    make release    checks the version, tests, makes dist/, prints the
+                    git commands to commit and tag (tools/release.sh)
     make tk-refresh TK=/path/to/dosdev-toolkit
                     copies TK's files into tk/ again
     make clean      removes the output folder
 
 `DS /CHECK FILE` starts and stops DS without a keyboard and writes
-"DS 0.3 ok" in FILE: a check that a built DS.EXE starts.
+"DS 0.4 ok" in FILE: a check that a built DS.EXE starts.
 
 `make CC=...` names another compiler. `make OUT=...` names another output
 folder (`build` by default).
@@ -110,7 +118,7 @@ no network.
 checks that `src/SYNTAX.C` is still DE's, and that `tk/` holds TK's files
 at the commit `SHARED.md` names.
 
-When `build/ds-0.3.ddev` is there, `make test` checks the package too
+When `build/ds-0.4.ddev` is there, `make test` checks the package too
 (`test/package.sh`). `TESTING.md` is the list of checks to do by hand, on a
 real screen, in DOSDev.
 
@@ -118,7 +126,7 @@ real screen, in DOSDev.
 
 `make package` makes two files in `build`:
 
-- `ds-0.3.ddev`, the package for DOSDev. Add it with Modules > Add a
+- `ds-0.4.ddev`, the package for DOSDev. Add it with Modules > Add a
   package. It puts `DS.EXE` in `E:\BIN`, which is on the Workbench's PATH,
   so `DS` starts it there. The manual, the licence and the source go to
   Folders > Docs & sources in DOSDev's menu (`~/DOSDev/docs`). It is
@@ -136,7 +144,7 @@ The names in the `.ddev` are sorted, and its owners, modes and times are
 fixed, so two packages made from the same `DS.EXE` and source are the
 same, byte for byte. To see what is in one before adding it:
 
-    dosdev inspect build/ds-0.3.ddev
+    dosdev inspect build/ds-0.4.ddev
 
 ## Layout
 
