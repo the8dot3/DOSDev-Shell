@@ -36,9 +36,6 @@ Do part A (add the package) first. Call these "0.4.2 step 1", and so on.
    DX (Alt+X).
 3. Select a `.BMP` and press **Enter**: the picture. Press **Esc**.
    You should be back in DS.
-4. Press **F7** and type `old`, then **Enter**.
-   You should see a folder `OLD`. Press **F6** on a file and type
-   `backup.c`: it is now `BACKUP.C`.
 
 ## What was new in 0.4.1
 

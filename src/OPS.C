@@ -982,37 +982,6 @@ int ops_same_file(const char *a, const char *b)
     return same_place(a, b);
 }
 
-void ops_name_case(const char *dir, char *name, const char *except)
-{
-    TK_Entry *e;
-    char part[TK_PATH], other[TK_PATH];
-    size_t len = strlen(name);
-    int n, i, exact = 0, others = 0;
-    if (!len || fs_read(dir, &e, &n, 1))
-        return;                        /* N5: as typed */
-    for (i = 0; i < n; i++) {
-        if (except && !strcmp(e[i].name, except))
-            continue;
-        if (strlen(e[i].name) == len && tk_eq_nocase(e[i].name, name)) {
-            if (!strcmp(e[i].name, name))
-                exact = 1;
-            else if (others++ == 0)
-                snprintf(other, sizeof other, "%s", e[i].name);
-        }
-    }
-    free(e);
-    if (exact || others > 1)
-        return;                        /* N1, N3 */
-    if (others == 1) {
-        memcpy(name, other, len);      /* N2: the folder's spelling (the same length) */
-        return;
-    }
-    snprintf(part, sizeof part, "%.*s", (int)strcspn(name, "."), name);
-    if (ops_short_name(name) && !tk_eq_nocase(part, "makefile"))
-        for (i = 0; name[i]; i++)      /* N4 */
-            name[i] = (char)toupper((unsigned char)name[i]);
-}
-
 int ops_name_problem(const char *dir, const char *name)
 {
     return bad_name(dir, name);

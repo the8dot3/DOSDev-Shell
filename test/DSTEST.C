@@ -9,7 +9,6 @@
  * (tk/host/TKTEST.H): t_keys, t_row, t_has ... Then one section of tests
  * for each part of DS, each a function main() calls. */
 #include <fcntl.h>
-#include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -4934,27 +4933,9 @@ static void test_ds041_review(void)
 
 /* ---- DS 0.4.2: from the second round of walk-throughs ---------------------------- */
 
-static int on_disk(const char *rel)            /* the exact spelling on the host */
-{
-    char d[TK_PATH], *slash;
-    struct dirent *e;
-    DIR *dir;
-    int found = 0;
-    snprintf(d, sizeof d, "%s", at(rel));
-    slash = strrchr(d, '/');
-    *slash = 0;
-    dir = opendir(d);
-    while (dir && (e = readdir(dir)) != NULL)
-        if (!strcmp(e->d_name, slash + 1))
-            found = 1;
-    if (dir)
-        closedir(dir);
-    return found;
-}
-
 static void test_ds042(void)
 {
-    puts("DS 0.4.2: DOSBox-X's folder lists, DX's text view, names in capitals, devices");
+    puts("DS 0.4.2: DOSBox-X's folder lists, DX's text view, devices");
 
     /* 1: Ctrl+R, and coming back from a program, have DOSBox-X read the drive again */
     make_runs();
@@ -4997,38 +4978,11 @@ static void test_ds042(void)
     unlink(at("E/BIN/DX.EXE"));
     unlink(at("D/RUNS/LIST.IGN"));
 
-    /* 4: a new 8.3 name typed is stored in capitals, as DE 0.10.1 does */
     make_ops();
-    reset();
-    start_in("D/OPS/A", "<F7>old\n<Alt-X>");
-    CHECK(on_disk("D/OPS/A/OLD") && !on_disk("D/OPS/A/old"), "New folder old: OLD");
-    reset();
-    start_in("D/OPS/A", "one<F6>backup.c\n<Alt-X>");
-    CHECK(on_disk("D/OPS/A/BACKUP.C") && !there("D/OPS/A/ONE.TXT"), "Rename to backup.c: BACKUP.C");
-    reset();
-    start_in("D/OPS/A", "two<Ctrl-C><Ctrl-V>copy2.txt\n<Alt-X>");
-    CHECK(on_disk("D/OPS/A/COPY2.TXT") && holds("D/OPS/A/COPY2.TXT", "second"), "the copy box, copy2.txt: COPY2.TXT");
-    reset();
-    start_in("D/OPS/A", "<F7>makefile.d\n<Alt-X>");
-    CHECK(on_disk("D/OPS/A/makefile.d"), "...a name whose name part is makefile, in any case: as typed (make looks for it so)");
-    reset();
-    start_in("D/OPS/A", "<F7>long_name.dir\n<Alt-X>");
-    CHECK(on_disk("D/OPS/A/long_name.dir"), "...a name longer than 8.3: as typed");
-    make_text("D/OPS/A/notes.txt", "mine", 0, 0);
-    reset();
-    start_in("D/OPS/A", "two<F6>NOTES.TXT\n<Snap>\n<Alt-X>");
-    CHECK(on_disk("D/OPS/A/notes.txt") && holds("D/OPS/A/notes.txt", "mine") && there("D/OPS/A/TWO.TXT") && snap_has("notes.txt"),
-          "...a name the folder has in another case: the folder's spelling, and DS still says it is there (nothing replaced)");
-    reset();
-    start_in("D/OPS/A", "two<Ctrl-C><Ctrl-V>Notes.Txt\n<Snap>\n\n<Alt-X>");
-    CHECK(snap_has("notes.txt is already there") && holds("D/OPS/A/notes.txt", "mine"),
-          "...the copy box: the folder's spelling, and the usual \"already there\" question (Stop lit)");
-    work_drop();
-
     /* 5: devices, as DOS has them; the name's validity before "is it the original" */
     reset();
-    start_in("D/OPS/A", "<F7>com9\n<Alt-X>");
-    CHECK(there("D/OPS/A/COM9"), "COM9 is no device in DOS: New folder makes it (as COM9)");
+    start_in("D/OPS/A", "<F7>COM9\n<Alt-X>");
+    CHECK(there("D/OPS/A/COM9"), "COM9 is no device in DOS: New folder makes it");
     reset();
     start_in("D/OPS/A", "<F7>lpt3\n<Snap>\n<Alt-X>");
     CHECK(snap_has("DOS keeps") && !there("D/OPS/A/LPT3"), "...LPT3 is, and is refused");

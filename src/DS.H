@@ -185,16 +185,7 @@ int  ops_here(const char *path, const char *dest);          /* 1: path's folder 
  * on a drive without long names. Rename and New folder use it too. */
 int  ops_name_problem(const char *dir, const char *name);
 int  ops_same_file(const char *a, const char *b);
-/* The spelling a name typed for something new in dir is stored in, as DE
- * 0.10.1 spells a name typed (its rules N1-N4): the folder has it exactly:
- * as typed; it has it in one other case only: that spelling; in two or
- * more: as typed; not at all: an 8.3 name in capitals (NOTES.C, OLD),
- * unless its name part is makefile, in any case (make looks for it as
- * written); any other as typed. except: an entry to leave out of the
- * folder (the one being renamed), or NULL. A folder that can't be read:
- * as typed. It only chooses a spelling: every "already there" question
- * and refusal still comes after it, by DOS's own look. */
-void ops_name_case(const char *dir, char *name, const char *except);            /* the same file under two names (DOS's true names) */
+           /* the same file under two names (DOS's true names) */
 int  ops_valid_name(const char *name);                       /* no \ / : * ? " < > | , not empty, not . or .. */
 int  ops_short_name(const char *name);                       /* an 8.3 name, for a drive without long names */
 extern char ops_why[80];                                     /* why ops_rename or ops_mkdir failed */
