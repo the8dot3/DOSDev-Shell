@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.4.2
+
+On TK 0.4.2. Fixes from a second round of walk-throughs.
+
+- In DOSDev, Ctrl+R has DOSBox-X look at the drive again (RESCAN) before
+  DS reads the folder, and so does coming back from DE, DX or a program:
+  a file put into the folder from Linux is seen. (DOSBox-X keeps its own
+  list of each folder; tried in DOSBox-X.)
+- F3 on a text file starts `DX /TEXT NAME`: its text, not its bytes.
+  Esc on a picture opened with Enter (`DX /SHOW`) comes back to DS
+  (DX 0.3.2).
+- A name typed in Rename, New folder or the copy box is spelled as DE
+  0.10.1 spells one: a new 8.3 name in capitals (old is OLD), a name the
+  folder has in one other case in the folder's spelling, `makefile` and
+  long names as typed. Every question and refusal comes after it, as
+  before.
+- The devices refused are DOS's own: CON, NUL, PRN, AUX, CLOCK$, COM1 to
+  COM4, LPT1 to LPT3 (COM9 is a name like any other).
+- The copy box looks at the name (a path, a device) before asking
+  whether it is the original: a path to the original asks again.
+
 ## 0.4.1
 
 On TK 0.4.1. Fixes from two walk-throughs of DOSDev 0.21.0.

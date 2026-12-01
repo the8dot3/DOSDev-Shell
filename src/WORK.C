@@ -371,6 +371,12 @@ static int copy_names(char (*names)[TK_PATH], const char **as)
             if (tk_input("Copy", label, names[i], TK_PATH))
                 return -1;             /* Esc: nothing copied, still carried */
             trim(names[i]);
+            if (ops_name_problem(mid.dir, names[i])) {   /* first: a path, a device ... asks again */
+                snprintf(s, sizeof s, "\"%s\" can't be the copy's name. %s", names[i], ops_why);
+                tk_message("Copy", s);
+                continue;
+            }
+            ops_name_case(mid.dir, names[i], NULL);      /* copy2.txt: COPY2.TXT (only a spelling) */
             fs_join(mid.dir, names[i], p);
             if (tk_eq_nocase(names[i], name) || (!fs_stat(p, &e) && ops_same_file(p, carry[i]))) {
                 /* its own name, or another name of the same file (its
@@ -378,11 +384,6 @@ static int copy_names(char (*names)[TK_PATH], const char **as)
                 snprintf(s, sizeof s, "The copy can't be called %s: that is the original. Nothing was copied.", names[i]);
                 tk_message("Copy", s);
                 return -1;
-            }
-            if (ops_name_problem(mid.dir, names[i])) {
-                snprintf(s, sizeof s, "\"%s\" can't be the copy's name. %s", names[i], ops_why);
-                tk_message("Copy", s);
-                continue;
             }
             if (!fs_stat(carry[i], &orig) && (orig.attr & TK_FA_DIR) && !fs_stat(p, &e)) {
                 /* a folder's copy onto something there would be merged into it */
@@ -552,6 +553,8 @@ void work_rename(void)
     trim(buf);
     if (entry_path(old, p))
         return;
+    if (!ops_name_problem(mid.dir, buf))
+        ops_name_case(mid.dir, buf, old);   /* backup.c: BACKUP.C, as DE writes it (only a spelling) */
     if (ops_rename(p, buf)) {
         snprintf(s, sizeof s, "%s can't be renamed to %s.\n%s", old, buf, ops_why);
         tk_message("Can't rename", s);
@@ -567,6 +570,8 @@ void work_newdir(void)
     if (tk_input("New folder", "The new folder's name:", buf, sizeof buf))
         return;
     trim(buf);
+    if (!ops_name_problem(mid.dir, buf))
+        ops_name_case(mid.dir, buf, NULL);  /* old: OLD, as DE writes a new name */
     if (ops_mkdir(mid.dir, buf)) {
         snprintf(s, sizeof s, "A folder called \"%s\" can't be made.\n%s", buf, ops_why);
         tk_message("Can't make the folder", s);

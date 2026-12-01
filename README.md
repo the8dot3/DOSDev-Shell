@@ -5,7 +5,7 @@ full screen with menus, in the style of the Borland IDEs. It is part of
 DOSDev, a DOS development environment for Linux, and it also works on its
 own in any DOS system with a 386 or newer and a DPMI server (CWSDPMI).
 
-This is DS 0.4.1. The manual is `DS.TXT`. It is also inside DS: press F1.
+This is DS 0.4.2. The manual is `DS.TXT`. It is also inside DS: press F1.
 
 ## What it does
 
@@ -54,7 +54,7 @@ and what Enter will do with it.
   the screen size and turns the icons and hidden files on or off; DS
   keeps these in `DS.INI`, beside `DS.EXE`.
 
-## What 0.4.1 does not do
+## What 0.4.2 does not do
 
 - It doesn't look inside ZIP files.
 - It doesn't search across folders: typing finds a name in the folder
@@ -81,7 +81,7 @@ such as the one in DOSDev's Terminal (Tools > Terminal):
 
     make            builds build/DS.EXE
     make test       runs the host tests
-    make package    builds build/ds-0.4.1.ddev and build/DS.ZIP
+    make package    builds build/ds-0.4.2.ddev and build/DS.ZIP
     make dos-test   runs DS.EXE in real DOS, in DOSBox-X: menus, sizes,
                     a dialog, both exits (test/dos/dostest.sh; it
                     needs DOSBOX_X and CWSDPMI set, its first lines say
@@ -93,7 +93,7 @@ such as the one in DOSDev's Terminal (Tools > Terminal):
     make clean      removes the output folder
 
 `DS /CHECK FILE` starts and stops DS without a keyboard and writes
-"DS 0.4.1 ok" in FILE: a check that a built DS.EXE starts.
+"DS 0.4.2 ok" in FILE: a check that a built DS.EXE starts.
 
 `make CC=...` names another compiler. `make OUT=...` names another output
 folder (`build` by default).
@@ -123,7 +123,7 @@ checks that `src/SYNTAX.C` is still DE's, and that each file in `tk/` is
 TK's own at the commit `SHARED.md` names (it fails when that commit is
 not in the TK folder given). Only this proves `tk/` is TK's.
 
-When `build/ds-0.4.1.ddev` is there, `make test` checks the package too
+When `build/ds-0.4.2.ddev` is there, `make test` checks the package too
 (`test/package.sh`). `TESTING.md` is the list of checks to do by hand, on a
 real screen, in DOSDev.
 
@@ -131,7 +131,7 @@ real screen, in DOSDev.
 
 `make package` makes two files in `build`:
 
-- `ds-0.4.1.ddev`, the package for DOSDev. Add it with Modules > Add a
+- `ds-0.4.2.ddev`, the package for DOSDev. Add it with Modules > Add a
   package. It puts `DS.EXE` in `E:\BIN`, which is on the Workbench's PATH,
   so `DS` starts it there. The manual, the licence and the source go to
   Folders > Docs & sources in DOSDev's menu (`~/DOSDev/docs`). It is
@@ -149,7 +149,7 @@ The names in the `.ddev` are sorted, and its owners, modes and times are
 fixed, so two packages made from the same `DS.EXE` and source are the
 same, byte for byte. To see what is in one before adding it:
 
-    dosdev inspect build/ds-0.4.1.ddev
+    dosdev inspect build/ds-0.4.2.ddev
 
 ## Layout
 

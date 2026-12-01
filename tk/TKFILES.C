@@ -124,6 +124,12 @@ int tk_long_names(const char *path) { return tk_plat_long_names(path); }
 void tk_drive_dir(int letter, char *out) { tk_plat_drive_dir(letter, out); }
 int tk_which(const char *program, char *out) { return tk_plat_which(program, out); }
 
+void tk_rescan(const char *path)
+{
+    if (tk_in_dosdev() && isalpha((unsigned char)path[0]) && path[1] == ':')
+        tk_plat_rescan(toupper((unsigned char)path[0]));
+}
+
 int tk_true_name(const char *path, char *out)
 {
     if (!tk_plat_true_name(path, out))

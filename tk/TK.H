@@ -1,5 +1,5 @@
 /* Part of TK, the DOSDev Toolkit. zlib licence: see LICENSE. */
-/* TK - the DOSDev Toolkit 0.4.1: a small library for text-mode DOS programs
+/* TK - the DOSDev Toolkit 0.4.2: a small library for text-mode DOS programs
  * with a menu bar, windows, dialogs, a status row, a key row and a mouse,
  * in the style of DE (the editor) and DS (the file navigator).
  *
@@ -18,7 +18,7 @@
 #include <stdio.h>
 #include <stddef.h>
 
-#define TK_VERSION "0.4.1"
+#define TK_VERSION "0.4.2"
 #define TK_PATH    260                 /* the longest path, with its 0, TK keeps */
 
 /* ==== keys ===================================================================== */
@@ -572,6 +572,13 @@ void tk_drive_dir(int letter, char *out);          /* that drive's current folde
 /* A program on DOS's PATH: 1 and its path in out (TK_PATH bytes) for the
  * first PROGRAM.COM, .EXE or .BAT found, else 0 and out empty. */
 int  tk_which(const char *program, char *out);
+/* DOSBox-X keeps the list of each folder it has read from a host folder,
+ * and doesn't see a file put there from outside (from Linux) until told
+ * to read it again. Inside DOSDev (tk_in_dosdev), this has it read the
+ * drive of path (a whole path, "D:\\PROJ") again, by its RESCAN command,
+ * quietly: call it before reading a folder the user asked to see afresh.
+ * Outside DOSDev it does nothing. */
+void tk_rescan(const char *path);
 /* The file picker: a box listing a folder (dir; NULL or empty: the
  * current one), its folders first, ".." to go up, and at a drive's root
  * ".." for the list of drives. Enter (or a double press) on a folder goes
@@ -674,7 +681,8 @@ int  tk_plat_rename(const char *from, const char *to);
  * (as tk_exec says; TK puts its shapes back itself). The exit status, or
  * -1. */
 int  tk_plat_run(const char *cmd, int flags);
-void tk_plat_say(const char *line);   /* a line at the DOS prompt, once TK has given the screen back */
+void tk_plat_say(const char *line);
+void tk_plat_rescan(int letter);       /* DOSBox-X's RESCAN for that drive, quietly */   /* a line at the DOS prompt, once TK has given the screen back */
 int  tk_plat_mkdir(const char *path);              /* as tk_mkdir ... */
 int  tk_plat_rmdir(const char *path);
 int  tk_plat_set_time(const char *path, long mtime);

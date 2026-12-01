@@ -1363,7 +1363,19 @@ name goes through `ops_name_problem`, as Rename's and New folder's do
 (valid, no device's name, 8.3 where long names are off); the original
 under any of its names (`ops_same_file`, DOS's true names: its short
 alias too) is refused; and a folder's copy is never given a name that
-is there, which would merge it into that folder.
+is there, which would merge it into that folder. Before any of the
+checks that follow it, `ops_name_case` chooses the spelling, by DE
+0.10.1's rules N1-N4 (`src/DS.H` lists them): a new 8.3 name in
+capitals, a name the folder has in one other case in the folder's
+spelling. Rename and New folder use it too. It only spells: the
+questions and refusals come after it, by DOS's own look.
+
+Ctrl+R and the folder read again after DE, DX or a program first call
+TK's `tk_rescan` for the shown folder's drive: in DOSDev that runs
+DOSBox-X's `RESCAN X: /Q`, without which DOSBox-X's own list of a host
+folder hides a file put there from Linux (a lookup by its exact name
+too). DS's own file work needs none: DOSBox-X keeps its list right for
+what DOS does.
 `WORK.C` was split out of `PANEL.C` by the final review, because
 `PANEL.C` did two jobs (`final-findings.md` item 10). In 0.1 its
 functions kept their old `panel_...` names; in 0.2 they are `work_mark`,

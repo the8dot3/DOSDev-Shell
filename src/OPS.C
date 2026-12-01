@@ -954,12 +954,12 @@ int ops_short_name(const char *name)
     return !dot || (ext && !strchr(dot + 1, '.'));
 }
 
-/* CON, NUL, PRN, AUX, CLOCK$, COM1 to COM9, LPT1 to LPT9, with any
+/* CON, NUL, PRN, AUX, CLOCK$, COM1 to COM4, LPT1 to LPT3, with any
  * ending: DOS's devices. A file can't have such a name; DOS opens the
  * device instead. */
 static int device_name(const char *name)
 {
-    static const char *const dev[] = { "CON", "NUL", "PRN", "AUX", "CLOCK$" };
+    static const char *const dev[] = { "CON", "NUL", "PRN", "AUX", "CLOCK$" };   /* and COM1-4, LPT1-3 */
     char base[16];
     size_t n = strcspn(name, ".");
     int i;
@@ -971,7 +971,8 @@ static int device_name(const char *name)
     for (i = 0; i < 5; i++)
         if (!strcmp(base, dev[i]))
             return 1;
-    return n == 4 && (!strncmp(base, "COM", 3) || !strncmp(base, "LPT", 3)) && base[3] >= '1' && base[3] <= '9';
+    return n == 4 && ((!strncmp(base, "COM", 3) && base[3] >= '1' && base[3] <= '4')
+                      || (!strncmp(base, "LPT", 3) && base[3] >= '1' && base[3] <= '3'));   /* DOS's own; COM9 isn't one */
 }
 
 static int bad_name(const char *dir, const char *name);
@@ -979,6 +980,37 @@ static int bad_name(const char *dir, const char *name);
 int ops_same_file(const char *a, const char *b)
 {
     return same_place(a, b);
+}
+
+void ops_name_case(const char *dir, char *name, const char *except)
+{
+    TK_Entry *e;
+    char part[TK_PATH], other[TK_PATH];
+    size_t len = strlen(name);
+    int n, i, exact = 0, others = 0;
+    if (!len || fs_read(dir, &e, &n, 1))
+        return;                        /* N5: as typed */
+    for (i = 0; i < n; i++) {
+        if (except && !strcmp(e[i].name, except))
+            continue;
+        if (strlen(e[i].name) == len && tk_eq_nocase(e[i].name, name)) {
+            if (!strcmp(e[i].name, name))
+                exact = 1;
+            else if (others++ == 0)
+                snprintf(other, sizeof other, "%s", e[i].name);
+        }
+    }
+    free(e);
+    if (exact || others > 1)
+        return;                        /* N1, N3 */
+    if (others == 1) {
+        memcpy(name, other, len);      /* N2: the folder's spelling (the same length) */
+        return;
+    }
+    snprintf(part, sizeof part, "%.*s", (int)strcspn(name, "."), name);
+    if (ops_short_name(name) && !tk_eq_nocase(part, "makefile"))
+        for (i = 0; name[i]; i++)      /* N4 */
+            name[i] = (char)toupper((unsigned char)name[i]);
 }
 
 int ops_name_problem(const char *dir, const char *name)

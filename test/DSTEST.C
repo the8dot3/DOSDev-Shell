@@ -9,6 +9,7 @@
  * (tk/host/TKTEST.H): t_keys, t_row, t_has ... Then one section of tests
  * for each part of DS, each a function main() calls. */
 #include <fcntl.h>
+#include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1552,7 +1553,7 @@ static void test_command_work(void)
 
     reset();
     start_in("D/PROJ", "<F10><Left><Enter>a<Snap>\n<Alt-X>");
-    CHECK(snap_has(" About DS ") && snap_has("DOSDev Shell 0.4.1") && snap_has("GNU General Public License"),
+    CHECK(snap_has(" About DS ") && snap_has("DOSDev Shell 0.4.2") && snap_has("GNU General Public License"),
           "About DS: its name, version and licence");
     run_reset();
     unsetenv("COMSPEC");
@@ -4798,7 +4799,7 @@ static void test_ds041(void)
     CHECK(t_nruns == 1 && ran(0, "E:\\BIN\\DX.EXE MAIN.EXE", 0, "D:\\RUNS"), "F3 on MAIN.EXE: DX shows its bytes (Enter would run it)");
     run_reset();
     start_in("D/RUNS", "main.c<F3><Alt-X>");
-    CHECK(t_nruns == 1 && ran(0, "E:\\BIN\\DX.EXE MAIN.C", 0, "D:\\RUNS"), "...F3 on MAIN.C: DX too");
+    CHECK(t_nruns == 1 && ran(0, "E:\\BIN\\DX.EXE /TEXT MAIN.C", 0, "D:\\RUNS"), "...F3 on MAIN.C: DX too, in its text view (DS 0.4.2)");
     run_reset();
     start_in("D/RUNS", "pic<F3><Alt-X>");
     CHECK(t_nruns == 1 && ran(0, "E:\\BIN\\DX.EXE /SHOW PIC.BMP", 0, "D:\\RUNS"), "...F3 on a picture: /SHOW");
@@ -4931,6 +4932,113 @@ static void test_ds041_review(void)
     }
 }
 
+/* ---- DS 0.4.2: from the second round of walk-throughs ---------------------------- */
+
+static int on_disk(const char *rel)            /* the exact spelling on the host */
+{
+    char d[TK_PATH], *slash;
+    struct dirent *e;
+    DIR *dir;
+    int found = 0;
+    snprintf(d, sizeof d, "%s", at(rel));
+    slash = strrchr(d, '/');
+    *slash = 0;
+    dir = opendir(d);
+    while (dir && (e = readdir(dir)) != NULL)
+        if (!strcmp(e->d_name, slash + 1))
+            found = 1;
+    if (dir)
+        closedir(dir);
+    return found;
+}
+
+static void test_ds042(void)
+{
+    puts("DS 0.4.2: DOSBox-X's folder lists, DX's text view, names in capitals, devices");
+
+    /* 1: Ctrl+R, and coming back from a program, have DOSBox-X read the drive again */
+    make_runs();
+    setenv("DOSDEV_THEME", "midnight", 1);
+    run_reset();
+    t_rescans = 0;
+    start_in("D/RUNS", "<Ctrl-R><Alt-X>");
+    CHECK(t_rescans == 1 && t_rescan_drive == 'D', "in DOSDev, Ctrl+R has DOSBox-X read drive D again first (a file put in from Linux)");
+    run_reset();
+    t_rescans = 0;
+    start_in("D/RUNS", "main.c\n<Alt-X>");
+    CHECK(t_nruns == 1 && t_rescans == 1, "...and so does coming back from DE (or DX, or a program)");
+    run_reset();
+    t_rescans = 0;
+    start_in("D/RUNS", "<F7>NEWDIR\n<Alt-X>");
+    CHECK(t_rescans == 0, "...not DS's own file work: DOSBox-X knows what DOS did");
+    unsetenv("DOSDEV_THEME");
+    rmdir(at("D/RUNS/NEWDIR"));
+
+    /* 3: F3 on a text file: DX's text view */
+    mkdir(at("E/BIN"), 0755);
+    make_file("E/BIN/DX.EXE", 100, 0);
+    make_text("D/RUNS/LIST.IGN", "*.o\n", 0, 0);
+    run_reset();
+    start_in("D/RUNS", "main.c<F3><Alt-X>");
+    CHECK(t_nruns == 1 && ran(0, "E:\\BIN\\DX.EXE /TEXT MAIN.C", 0, "D:\\RUNS"), "F3 on MAIN.C: DX /TEXT MAIN.C, its text");
+    run_reset();
+    start_in("D/RUNS", "list.<F3><Alt-X>");
+    CHECK(t_nruns == 1 && ran(0, "E:\\BIN\\DX.EXE /TEXT LIST.IGN", 0, "D:\\RUNS"), "...a file read as text, too");
+    run_reset();
+    start_in("D/RUNS", "main.e<F3><Alt-X>");
+    CHECK(t_nruns == 1 && ran(0, "E:\\BIN\\DX.EXE MAIN.EXE", 0, "D:\\RUNS"), "...a program: its bytes, no switch");
+    run_reset();
+    t_run_hook = hook_old_dx;
+    start_in("D/RUNS", "main.c<F3><Snap><Alt-X>");
+    t_run_hook = NULL;
+    CHECK(t_nruns == 1 && !snap_has("couldn't show"), "(an older DX's answer to /SHOW only is looked at: /TEXT ends with 0 here)");
+    run_reset();
+    t_run_status = 0;
+    unlink(at("E/BIN/DX.EXE"));
+    unlink(at("D/RUNS/LIST.IGN"));
+
+    /* 4: a new 8.3 name typed is stored in capitals, as DE 0.10.1 does */
+    make_ops();
+    reset();
+    start_in("D/OPS/A", "<F7>old\n<Alt-X>");
+    CHECK(on_disk("D/OPS/A/OLD") && !on_disk("D/OPS/A/old"), "New folder old: OLD");
+    reset();
+    start_in("D/OPS/A", "one<F6>backup.c\n<Alt-X>");
+    CHECK(on_disk("D/OPS/A/BACKUP.C") && !there("D/OPS/A/ONE.TXT"), "Rename to backup.c: BACKUP.C");
+    reset();
+    start_in("D/OPS/A", "two<Ctrl-C><Ctrl-V>copy2.txt\n<Alt-X>");
+    CHECK(on_disk("D/OPS/A/COPY2.TXT") && holds("D/OPS/A/COPY2.TXT", "second"), "the copy box, copy2.txt: COPY2.TXT");
+    reset();
+    start_in("D/OPS/A", "<F7>makefile.d\n<Alt-X>");
+    CHECK(on_disk("D/OPS/A/makefile.d"), "...a name whose name part is makefile, in any case: as typed (make looks for it so)");
+    reset();
+    start_in("D/OPS/A", "<F7>long_name.dir\n<Alt-X>");
+    CHECK(on_disk("D/OPS/A/long_name.dir"), "...a name longer than 8.3: as typed");
+    make_text("D/OPS/A/notes.txt", "mine", 0, 0);
+    reset();
+    start_in("D/OPS/A", "two<F6>NOTES.TXT\n<Snap>\n<Alt-X>");
+    CHECK(on_disk("D/OPS/A/notes.txt") && holds("D/OPS/A/notes.txt", "mine") && there("D/OPS/A/TWO.TXT") && snap_has("notes.txt"),
+          "...a name the folder has in another case: the folder's spelling, and DS still says it is there (nothing replaced)");
+    reset();
+    start_in("D/OPS/A", "two<Ctrl-C><Ctrl-V>Notes.Txt\n<Snap>\n\n<Alt-X>");
+    CHECK(snap_has("notes.txt is already there") && holds("D/OPS/A/notes.txt", "mine"),
+          "...the copy box: the folder's spelling, and the usual \"already there\" question (Stop lit)");
+    work_drop();
+
+    /* 5: devices, as DOS has them; the name's validity before "is it the original" */
+    reset();
+    start_in("D/OPS/A", "<F7>com9\n<Alt-X>");
+    CHECK(there("D/OPS/A/COM9"), "COM9 is no device in DOS: New folder makes it (as COM9)");
+    reset();
+    start_in("D/OPS/A", "<F7>lpt3\n<Snap>\n<Alt-X>");
+    CHECK(snap_has("DOS keeps") && !there("D/OPS/A/LPT3"), "...LPT3 is, and is refused");
+    reset();
+    start_in("D/OPS/A", "two<Ctrl-C><Ctrl-V>..\\A\\TWO.TXT\n<Snap>\n<Esc><Alt-X>");
+    CHECK(snap_has("can't be the copy's name") && !snap_has("Nothing was copied") && screen_has(23, "Carrying 1 to copy"),
+          "the copy box: a path that leads to the original (..\\A\\TWO.TXT) is no name: said so first, and asked again");
+    work_drop();
+}
+
 /* DS /CHECK FILE, for DOSDev's build: starts and stops with no key, and
  * says so in FILE. */
 static void test_check(void)
@@ -4949,8 +5057,8 @@ static void test_check(void)
             line[0] = 0;
         fclose(f);
     }
-    CHECK(st == 0 && t_inits == 1 && t_dones == 1 && t_extra == 0 && !strcmp(line, "DS 0.4.1 ok\n"),
-          "DS /CHECK FILE: the screen taken and given back, no key read, \"DS 0.4.1 ok\" in FILE, status 0");
+    CHECK(st == 0 && t_inits == 1 && t_dones == 1 && t_extra == 0 && !strcmp(line, "DS 0.4.2 ok\n"),
+          "DS /CHECK FILE: the screen taken and given back, no key read, \"DS 0.4.2 ok\" in FILE, status 0");
     unlink(at("D/CHECKED.TXT"));
 }
 
@@ -5123,6 +5231,7 @@ int main(int argc, char **argv)
     test_ds04_review();
     test_ds041();
     test_ds041_review();
+    test_ds042();
     test_check();
     test_look();
     printf("\n%d passed, %d failed\n", passes, fails);

@@ -678,6 +678,14 @@ void tk_plat_take(void)
 }
 
 char t_said[200];
+int t_rescans;
+char t_rescan_drive;
+
+void tk_plat_rescan(int letter)
+{
+    t_rescans++;
+    t_rescan_drive = (char)letter;
+}
 
 void tk_plat_say(const char *line)
 {

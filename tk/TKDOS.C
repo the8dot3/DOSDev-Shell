@@ -1203,6 +1203,14 @@ int tk_plat_rename(const char *from, const char *to) { return rename(from, to) ?
 
 /* ---- the file work's calls (DS's, from its DOS.C) ----------------------------------- */
 
+void tk_plat_rescan(int letter)
+{
+    char cmd[32];
+    snprintf(cmd, sizeof cmd, "RESCAN %c: /Q >NUL", toupper(letter));
+    if (system(cmd) != 0)              /* (DOSBox-X's own command: tried, about 20 ms at 486 speed) */
+        return;                        /* (nothing to do about it: the folder is read as it is) */
+}
+
 void tk_plat_say(const char *line)
 {
     printf("%s\n", line);
@@ -1232,7 +1240,7 @@ int tk_plat_mkdir(const char *path)
         r.x.ds = (unsigned short)(__tb >> 4);
         r.x.dx = (unsigned short)(__tb & 15);
         bios(0x21, &r);
-        if (lfn && r.x.ax == 0x7100) {   /* no long-name calls after all */
+        if (lfn && (r.x.flags & 1) && r.x.ax == 0x7100) {   /* no long-name calls after all */
             lfn = 0;
             continue;
         }

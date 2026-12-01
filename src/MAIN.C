@@ -197,7 +197,10 @@ void do_command(int cmd)
             panel_visit(p);
         break;
     }
-    case C_REREAD: panel_reread(); break;
+    case C_REREAD:
+        tk_rescan(mid.dir);            /* in DOSDev: DOSBox-X reads the drive again (a file put in from Linux) */
+        panel_reread();
+        break;
     case C_MANUAL: ds_manual(NULL); break;
     case C_KEYS: ds_manual("The keys"); break;
     case C_ABOUT:

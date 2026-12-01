@@ -1,4 +1,4 @@
-# Testing DS 0.4.1 by hand
+# Testing DS 0.4.2 by hand
 
 These are the checks to do on a real desktop, with a real screen and a
 mouse, in DOSDev. The automatic tests can't judge how DS looks or how the
@@ -17,14 +17,30 @@ How keys are written here:
   names.
 - Type a name means type its letters, then press Enter.
 
-You need the file `ds-0.4.1.ddev`. Save it somewhere you can find it, such
+You need the file `ds-0.4.2.ddev`. Save it somewhere you can find it, such
 as your Downloads folder.
 
 Keep a note open beside DOSDev as you go. Write down anything that felt
 awkward, anything you had to look up in the manual, and anything that
 looks wrong.
 
-## What is new in 0.4.1
+## What is new in 0.4.2
+
+Do part A (add the package) first. Call these "0.4.2 step 1", and so on.
+
+1. Start DS in a project. On your computer (outside DOSDev), copy a file
+   into the project's folder. In DS press **Ctrl+R**.
+   You should see the new file in the list.
+2. Select a `.C` file and press **F3**.
+   You should see its text in DX (the key row says "F4 Bytes"). Leave
+   DX (Alt+X).
+3. Select a `.BMP` and press **Enter**: the picture. Press **Esc**.
+   You should be back in DS.
+4. Press **F7** and type `old`, then **Enter**.
+   You should see a folder `OLD`. Press **F6** on a file and type
+   `backup.c`: it is now `BACKUP.C`.
+
+## What was new in 0.4.1
 
 Do part A (add the package) first. Call these "0.4.1 step 1", and so on.
 
@@ -132,11 +148,11 @@ write one down, call it "0.3 step 3", and so on.
 ## A. Add the package
 
 1. Start DOSDev. In its menu, open **Modules**, then choose **Add a
-   package**. Pick `ds-0.4.1.ddev` where you saved it.
+   package**. Pick `ds-0.4.2.ddev` where you saved it.
    You should see a message: "Added DS, the DOSDev Shell."
 2. In **Modules**, look under **DOS tools**.
    You should see **DS, the DOSDev Shell**, marked "added", with version
-   0.4.1.
+   0.4.2.
 
 ## B. Start DS
 
@@ -184,7 +200,7 @@ write one down, call it "0.3 step 3", and so on.
     item shows its key at the right.
 14. Open the first menu, the mark at the left end of the bar: press
     **F10**, then **Left**, then **Enter**. Choose **About DS**.
-    You should see DS's version, 0.4.1, and its licence. Press **Enter**.
+    You should see DS's version, 0.4.2, and its licence. Press **Enter**.
 
 ## D. How it looks in each theme
 

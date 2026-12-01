@@ -56,6 +56,7 @@ static int run_in(const char *in, const char *cmd, int flags)
         return -2;
     }
     st = tk_exec(cmd, flags);          /* TK gives it DOS's screen, and takes DS's back after */
+    tk_rescan(mid.dir);                /* in DOSDev: what changed from Linux meanwhile is seen too */
     panel_reread();
     if (st == -1) {
         snprintf(s, sizeof s, "%.200s couldn't be run.", cmd);
@@ -112,8 +113,9 @@ void open_find_dx(void)
     dx_here = dx_path[0] != 0;
 }
 
-/* DX on the selected file, with no pause: when DX ends, DS is back. */
-static void show_in_dx(const TK_Entry *e)
+/* DX on the selected file, with no pause: when DX ends, DS is back.
+ * text: the file is text (F3 on it): DX /TEXT NAME, its text view. */
+static void show_in_dx(const TK_Entry *e, int text)
 {
     char q[TK_PATH + 8], prog[TK_PATH + 4], cmd[2 * TK_PATH + 24], what[TK_PATH + 16], s[3 * TK_PATH + 200], name[TK_PATH];
     int st;
@@ -121,14 +123,14 @@ static void show_in_dx(const TK_Entry *e)
     quoted_arg(e->name, q, sizeof q);
     quoted(dx_path, prog, sizeof prog);   /* (a PATH folder may have a space in its name) */
     /* a picture: /SHOW, so DX shows the picture first (DX.TXT) */
-    snprintf(cmd, sizeof cmd, "%s %s%s", prog, ext_is(name, " BMP PCX ") ? "/SHOW " : "", q);
+    snprintf(cmd, sizeof cmd, "%s %s%s", prog, ext_is(name, " BMP PCX ") ? "/SHOW " : text ? "/TEXT " : "", q);
     snprintf(what, sizeof what, "show %s", e->name);
     if (!fits(cmd, what))
         return;
     st = run_in(mid.dir, cmd, 0);
-    if (st == 1 && strstr(cmd, " /SHOW ")) {
-        /* DX 0.3 and older don't know /SHOW, and end with 1: as they
-         * want it, then (F9 there shows the picture) */
+    if (st == 1 && (strstr(cmd, " /SHOW ") || strstr(cmd, " /TEXT "))) {
+        /* DX 0.3 and older don't know /SHOW (0.3.1, /TEXT), and end with
+         * 1: as they want it, then (F9 there shows the picture, F4 the text) */
         snprintf(cmd, sizeof cmd, "%s %s", prog, q);
         st = run_in(mid.dir, cmd, 0);
     }
@@ -169,7 +171,7 @@ void open_enter(void)
         }
         break;
     case E_SHOW: show_facts(e, kind); break;
-    case E_DX: show_in_dx(e); break;
+    case E_DX: show_in_dx(e, 0); break;
     default: break;                    /* a folder: the columns go in */
     }
 }
@@ -193,7 +195,7 @@ void open_with(void)
     if (k == 0)
         edit(e);
     else if (k == 1)
-        show_in_dx(e);
+        show_in_dx(e, 0);
 }
 
 void open_view_dx(void)
@@ -208,7 +210,7 @@ void open_view_dx(void)
     } else if (!dx_here)
         tk_message("No DX", "DX isn't there (E:\\BIN\\DX.EXE, or DX on the PATH), so there is nothing to show this in. F4 opens it in DE.");
     else
-        show_in_dx(e);
+        show_in_dx(e, panel_sel_kind() == K_SOURCE || panel_sel_kind() == K_TEXT);
 }
 
 void open_edit(void)
