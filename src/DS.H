@@ -184,8 +184,7 @@ int  ops_here(const char *path, const char *dest);          /* 1: path's folder 
  * why: not a valid name, a device's name (CON, NUL, COM1 ...), or not 8.3
  * on a drive without long names. Rename and New folder use it too. */
 int  ops_name_problem(const char *dir, const char *name);
-int  ops_same_file(const char *a, const char *b);
-           /* the same file under two names (DOS's true names) */
+int  ops_same_file(const char *a, const char *b);            /* the same file under two names (DOS's true names) */
 int  ops_valid_name(const char *name);                       /* no \ / : * ? " < > | , not empty, not . or .. */
 int  ops_short_name(const char *name);                       /* an 8.3 name, for a drive without long names */
 extern char ops_why[80];                                     /* why ops_rename or ops_mkdir failed */

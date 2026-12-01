@@ -681,8 +681,8 @@ int  tk_plat_rename(const char *from, const char *to);
  * (as tk_exec says; TK puts its shapes back itself). The exit status, or
  * -1. */
 int  tk_plat_run(const char *cmd, int flags);
-void tk_plat_say(const char *line);
-void tk_plat_rescan(int letter);       /* DOSBox-X's RESCAN for that drive, quietly */   /* a line at the DOS prompt, once TK has given the screen back */
+void tk_plat_say(const char *line);    /* a line at the DOS prompt, once TK has given the screen back */
+void tk_plat_rescan(int letter);       /* DOSBox-X's RESCAN for that drive, quietly */
 int  tk_plat_mkdir(const char *path);              /* as tk_mkdir ... */
 int  tk_plat_rmdir(const char *path);
 int  tk_plat_set_time(const char *path, long mtime);
