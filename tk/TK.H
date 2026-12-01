@@ -1,5 +1,5 @@
 /* Part of TK, the DOSDev Toolkit. zlib licence: see LICENSE. */
-/* TK - the DOSDev Toolkit 0.4.2: a small library for text-mode DOS programs
+/* TK - the DOSDev Toolkit 0.4.3: a small library for text-mode DOS programs
  * with a menu bar, windows, dialogs, a status row, a key row and a mouse,
  * in the style of DE (the editor) and DS (the file navigator).
  *
@@ -18,7 +18,7 @@
 #include <stdio.h>
 #include <stddef.h>
 
-#define TK_VERSION "0.4.2"
+#define TK_VERSION "0.4.3"
 #define TK_PATH    260                 /* the longest path, with its 0, TK keeps */
 
 /* ==== keys ===================================================================== */
@@ -314,7 +314,7 @@ void tk_paint(void);
 /* The next key or mouse event, waiting for one. A single press on an item
  * of the key row is returned as that item's key. */
 int  tk_key(void);
-int  tk_pending(void);                 /* 1 if a key is waiting already */
+int  tk_pending(void);                 /* 1 if a key (or a wheel step) is waiting already */
 /* The key that is waiting, left waiting (the next tk_key returns it), or
  * TK_NONE if none is. A long job can look for Esc this way without taking
  * the other keys typed meanwhile:
@@ -641,7 +641,7 @@ int  tk_plat_rows(void);
 int  tk_plat_cols(void);
 void tk_plat_show(const unsigned short *cells, int row, int col, int cursor);
 int  tk_plat_key(void);                /* waits for a key or a mouse event (tk_mouse) */
-int  tk_plat_pending(void);            /* 1 if a key is waiting */
+int  tk_plat_pending(void);            /* 1 if a key or a wheel step is waiting */
 int  tk_plat_peek(void);               /* that key, not taken, or TK_NONE */
 /* One cell straight to the screen, outside tk_plat_show: the mouse
  * pointer as it moves, and the cell it leaves. */

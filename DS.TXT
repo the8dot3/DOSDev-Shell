@@ -1,7 +1,7 @@
 DS, the DOSDev Shell
 ====================
 
-Version 0.4.2. DS shows the folders and files of your disks on a full
+Version 0.4.3. DS shows the folders and files of your disks on a full
 text screen, in three columns, with menus in the style of the Borland
 IDEs. It opens files in DE, the DOSDev Editor, runs programs, and builds
 DOSDev projects.
@@ -16,12 +16,12 @@ Type DS at the DOS prompt. DS starts in the folder you are in. If that
 folder can't be read, it starts at the root of its drive, or else on the
 first drive that can be read.
 
-In DOSDev, add the package ds-0.4.2.ddev (Modules > Add a package),
+In DOSDev, add the package ds-0.4.3.ddev (Modules > Add a package),
 then type DS in the Workbench. DS.EXE is in E:\BIN, which is on its
 PATH.
 
 DS /CHECK FILE starts DS and stops it at once, with no key, and writes
-"DS 0.4.2 ok" in FILE. DOSDev's build uses it to see that a DS.EXE it made
+"DS 0.4.3 ok" in FILE. DOSDev's build uses it to see that a DS.EXE it made
 starts.
 
 DS needs a 386 or newer, a text screen of at least 80 columns and 25
@@ -454,10 +454,10 @@ The keys
 
 Ctrl+Break doesn't stop DS, and Ctrl+C is Copy.
 
-What 0.4.2 does not do
+What 0.4.3 does not do
 ----------------------
 
-DS 0.4.2 is an early version. These are things it does not do:
+DS 0.4.3 is an early version. These are things it does not do:
 
   - It doesn't look inside ZIP files. A ZIP file is a file like any
     other: DS can copy, move or delete it, and Enter shows it in DX.

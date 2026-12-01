@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.3
+
+On TK 0.4.3.
+
+- The wheel is smooth: a quick turn of several steps draws the screen
+  once, not once a step (TK's fix). The lists were sluggish under it.
+
 ## 0.4.2
 
 On TK 0.4.2. Fixes from a second round of walk-throughs.

@@ -901,9 +901,11 @@ int tk_plat_peek(void)
     return TK_NONE;
 }
 
+/* (Wheel steps not yet given count as waiting too: the screen is drawn
+ * once for a turn of the wheel, not once for each step of it.) */
 int tk_plat_pending(void)
 {
-    return tk_plat_peek() != TK_NONE;
+    return wheel_left != 0 || tk_plat_peek() != TK_NONE;
 }
 
 int tk_plat_key(void)

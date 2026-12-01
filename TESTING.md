@@ -1,4 +1,4 @@
-# Testing DS 0.4.2 by hand
+# Testing DS 0.4.3 by hand
 
 These are the checks to do on a real desktop, with a real screen and a
 mouse, in DOSDev. The automatic tests can't judge how DS looks or how the
@@ -17,7 +17,7 @@ How keys are written here:
   names.
 - Type a name means type its letters, then press Enter.
 
-You need the file `ds-0.4.2.ddev`. Save it somewhere you can find it, such
+You need the file `ds-0.4.3.ddev`. Save it somewhere you can find it, such
 as your Downloads folder.
 
 Keep a note open beside DOSDev as you go. Write down anything that felt
@@ -145,7 +145,7 @@ write one down, call it "0.3 step 3", and so on.
 ## A. Add the package
 
 1. Start DOSDev. In its menu, open **Modules**, then choose **Add a
-   package**. Pick `ds-0.4.2.ddev` where you saved it.
+   package**. Pick `ds-0.4.3.ddev` where you saved it.
    You should see a message: "Added DS, the DOSDev Shell."
 2. In **Modules**, look under **DOS tools**.
    You should see **DS, the DOSDev Shell**, marked "added", with version
@@ -197,7 +197,7 @@ write one down, call it "0.3 step 3", and so on.
     item shows its key at the right.
 14. Open the first menu, the mark at the left end of the bar: press
     **F10**, then **Left**, then **Enter**. Choose **About DS**.
-    You should see DS's version, 0.4.2, and its licence. Press **Enter**.
+    You should see DS's version, 0.4.3, and its licence. Press **Enter**.
 
 ## D. How it looks in each theme
 
