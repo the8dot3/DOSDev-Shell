@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.0
+
+On TK 0.4.3.
+
+- File > Open with offers DOSDev Paint (DP) for a sprite file, HERO.SPR,
+  when DP is there, beside DE and DX. Coming back from the program it
+  started, DS is still on the file it was on.
+
 ## 0.4.3
 
 On TK 0.4.3.
