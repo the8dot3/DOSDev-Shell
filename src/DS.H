@@ -331,7 +331,7 @@ int  preview_bar(int *top, int *n);
  * reads it again after. */
 void open_enter(void);
 void open_find_dx(void);                    /* DX looked for: E:\BIN\DX.EXE, else on the PATH (dx_here) */
-void open_with(void);                       /* File > Open with: DE, or DX */
+void open_with(void);                       /* File > Open with: DE, DX or DP */
 void open_view_dx(void);                    /* F3, File > View in DX: the selected file in DX */
 void open_edit(void);                       /* F4 */
 void open_build(void);                      /* F9 */

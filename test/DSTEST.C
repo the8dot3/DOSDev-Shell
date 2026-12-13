@@ -4731,7 +4731,30 @@ static void test_ds04_review(void)
     run_reset();
     start_in("D/RUNS", "da<Alt-F>we<Alt-X>");
     CHECK(t_nruns == 1 && ran(0, "DE DATA.BIN", 0, "D:\\RUNS"), "...E takes DE");
+    make_file("D/RUNS/HERO.SPR", 266, 0);
+    make_file("E/BIN/DP.EXE", 100, 0);
+    run_reset();
+    start_in("D/RUNS", "hero<Alt-F>w<Snap>p<Alt-X>");
+    CHECK(snap_has("Paint (DP)") && t_nruns == 1 && ran(0, "E:\\BIN\\DP.EXE", 0, "D:\\RUNS")
+          && !strcmp(sel_name(), "HERO.SPR"), "Paint runs in the project and restores the selected sprite");
+    run_reset();
+    start_in("D/RUNS", "hero\n<Alt-X>");
+    CHECK(t_nruns == 1 && ran(0, "E:\\BIN\\DX.EXE HERO.SPR", 0, "D:\\RUNS"), "Enter still inspects a sprite");
+    make_file("D/RUNS/OTHER.SPR", 266, 0);
+    run_reset();
+    start_in("D/RUNS", "other<Alt-F>w<Snap><Esc><Alt-X>");
+    CHECK(!snap_has("Paint (DP)") && !t_nruns, "DP cannot open arbitrary names yet");
     unlink(at("E/BIN/DX.EXE"));
+    run_reset();
+    start_in("D/RUNS", "hero<Alt-F>wp<Alt-X>");
+    CHECK(t_nruns == 1 && ran(0, "E:\\BIN\\DP.EXE", 0, "D:\\RUNS"), "Paint works without DX");
+    unlink(at("E/BIN/DP.EXE"));
+    run_reset();
+    start_in("D/RUNS", "hero<Alt-F>w<Snap><Esc><Alt-X>");
+    CHECK(!snap_has("Paint (DP)") && !t_nruns, "without Paint, Escape launches nothing");
+    unlink(at("D/RUNS/HERO.SPR"));
+    unlink(at("D/RUNS/OTHER.SPR"));
+
 
     /* a copy where everything was skipped keeps what is carried */
     make_ops();

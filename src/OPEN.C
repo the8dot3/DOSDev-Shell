@@ -176,14 +176,24 @@ void open_enter(void)
     }
 }
 
-/* File > Open with: the selected file in DE, or in DX when DX is
- * there, whatever Enter would do with it. */
+/* Paint currently edits only HERO.SPR in its working folder. Never
+ * offer it for another sprite: that would edit the wrong drawing. */
+static int find_paint(char *path)
+{
+    TK_Entry file;
+    if (!fs_stat("E:\\BIN\\DP.EXE", &file) && !(file.attr & TK_FA_DIR)) {
+        strcpy(path, "E:\\BIN\\DP.EXE");
+        return 1;
+    }
+    return tk_which("DP", path) && ext_is(path, " EXE ");
+}
+
 void open_with(void)
 {
-    static const char *const both[] = { "Editor (DE)", "Inspector (DX)" };   /* first letters differ: E, I */
+    const char *choices[3] = { "Editor (DE)" };
     const TK_Entry *e = panel_sel();
-    char s[TK_PATH + 80];
-    int k;
+    char s[TK_PATH + 80], path[TK_PATH], command[TK_PATH + 4];
+    int k, count = 1, paint = -1;
     if (!e)
         return;
     if (e->attr & TK_FA_DIR) {
@@ -191,10 +201,22 @@ void open_with(void)
         tk_message("Open with", s);
         return;
     }
-    k = tk_pick("Open with", both, dx_here ? 2 : 1, 0, -1, -1);
+    if (dx_here)
+        choices[count++] = "Inspector (DX)";
+    if (tk_eq_nocase(e->name, "HERO.SPR") && find_paint(path)) {
+        paint = count;
+        choices[count++] = "Paint (DP)";
+    }
+    k = tk_pick("Open with", choices, count, 0, -1, -1);
+    if (k < 0)
+        return;
     if (k == 0)
         edit(e);
-    else if (k == 1)
+    else if (k == paint) {
+        quoted(path, command, sizeof command);
+        if (fits(command, "start Paint") && run_in(mid.dir, command, 0) > 0)
+            tk_message("Paint", "DP could not open HERO.SPR. Run DP at the DOS prompt for details.");
+    } else if (k == 1)
         show_in_dx(e, 0);
 }
 
