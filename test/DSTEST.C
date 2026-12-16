@@ -1553,7 +1553,7 @@ static void test_command_work(void)
 
     reset();
     start_in("D/PROJ", "<F10><Left><Enter>a<Snap>\n<Alt-X>");
-    CHECK(snap_has(" About DS ") && snap_has("DOSDev Shell 0.6.0") && snap_has("GNU General Public License"),
+    CHECK(snap_has(" About DS ") && snap_has("DOSDev Shell 0.6.1") && snap_has("GNU General Public License"),
           "About DS: its name, version and licence");
     run_reset();
     unsetenv("COMSPEC");
@@ -5035,8 +5035,8 @@ static void test_check(void)
             line[0] = 0;
         fclose(f);
     }
-    CHECK(st == 0 && t_inits == 1 && t_dones == 1 && t_extra == 0 && !strcmp(line, "DS 0.6.0 ok\n"),
-          "DS /CHECK FILE: the screen taken and given back, no key read, \"DS 0.6.0 ok\" in FILE, status 0");
+    CHECK(st == 0 && t_inits == 1 && t_dones == 1 && t_extra == 0 && !strcmp(line, "DS 0.6.1 ok\n"),
+          "DS /CHECK FILE: the screen taken and given back, no key read, \"DS 0.6.1 ok\" in FILE, status 0");
     unlink(at("D/CHECKED.TXT"));
 }
 

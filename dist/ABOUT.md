@@ -1,9 +1,9 @@
-# DS 0.6.0, built
+# DS 0.6.1, built
 
-These are the built files of DS 0.6.0, made by `make release` from this
-repository: the source as of commit 3a0ec0a, the commit before this one.
+These are the built files of DS 0.6.1, made by `make release` from this
+repository: the source as of commit d6d2223, the commit before this one.
 
-- `ds-0.6.0.ddev`: the package for DOSDev. In DOSDev: Modules > Add a
+- `ds-0.6.1.ddev`: the package for DOSDev. In DOSDev: Modules > Add a
   package, pick this file, then type `DS` in the Workbench.
 - `DS.ZIP`: the same program laid out as a FreeDOS package, for use
   outside DOSDev.

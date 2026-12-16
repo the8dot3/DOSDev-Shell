@@ -14,7 +14,7 @@
 #include "TK.H"
 
 #define DS_NAME    "DOSDev Shell"
-#define DS_VERSION "0.6.0"
+#define DS_VERSION "0.6.1"
 
 /* A press, single or double (TK_PRESS or TK_DOUBLE). */
 #define M_PRESSED(ev) ((ev) == TK_PRESS || (ev) == TK_DOUBLE)

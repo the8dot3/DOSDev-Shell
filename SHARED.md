@@ -53,7 +53,7 @@ lists what went where.
 DL, the DOSDev Learner (Alt+L), is copied into `dl/` unchanged, from
 one commit of its repository (DOSDev-Learner):
 
-DL's commit: `f3e24ce2563207f6fa5361b35b815eea1c4a5037`
+DL's commit: `626ef1312080976ee2d7089fd256cbbe59f44e92`
 
 | File in DS | DL's file | Changed? |
 | --- | --- | --- |
