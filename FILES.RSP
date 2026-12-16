@@ -9,6 +9,8 @@ src/OPS.C
 src/ICONS.C
 src/CONFIG.C
 src/SYNTAX.C
+dl/DL.C
+dl/DLTK.C
 tk/TKSCREEN.C
 tk/TKMAIN.C
 tk/TKMENU.C

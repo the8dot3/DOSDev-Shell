@@ -52,7 +52,7 @@ tr -d '\r' < FILES.RSP > "$W/rsp"
 while read -r f; do
     check "FILES.RSP's $f is a file, with that exact name" [ -f "$f" ]
 done < "$W/rsp"
-for f in src/*.C tk/TK*.C; do
+for f in src/*.C tk/TK*.C dl/*.C; do
     check "FILES.RSP lists $f" grep -qxF "$f" "$W/rsp"
 done
 
@@ -68,7 +68,7 @@ check "BUILD.BAT gives GCC the list in FILES.RSP" grep -q '@FILES.RSP' BUILD.BAT
 
 # ---- names ------------------------------------------------------------------------------
 # DS's files, TK's and the tests' C files are seen by DOS: 8.3, capitals.
-for f in $(find . src tk tk/host test -maxdepth 1 -type f \( -name '*.[CcHh]' -o -name '*.[Bb][Aa][Tt]' \
+for f in $(find . src tk tk/host dl test -maxdepth 1 -type f \( -name '*.[CcHh]' -o -name '*.[Bb][Aa][Tt]' \
            -o -name '*.[Tt][Xx][Tt]' -o -name '*.[Rr][Ss][Pp]' -o -name '*.[Ll][Ss][Mm]' -o -name '*.SHA' \) | sort -u); do
     b="$(basename "$f")"
     check "$f has an 8.3 name in capitals" sh -c "echo '$b' | grep -qE '^[A-Z0-9_\$-]{1,8}\.[A-Z0-9]{1,3}\$'"

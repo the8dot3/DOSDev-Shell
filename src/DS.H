@@ -14,7 +14,7 @@
 #include "TK.H"
 
 #define DS_NAME    "DOSDev Shell"
-#define DS_VERSION "0.5.0"
+#define DS_VERSION "0.6.0"
 
 /* A press, single or double (TK_PRESS or TK_DOUBLE). */
 #define M_PRESSED(ev) ((ev) == TK_PRESS || (ev) == TK_DOUBLE)
@@ -114,7 +114,7 @@ enum { PR_PAUSE = TK_EXEC_PAUSE, PR_SHELL = TK_EXEC_SHELL };
 enum {
     C_NONE, C_OPEN, C_EDIT, C_RUN, C_BUILD, C_NEWDIR, C_RENAME, C_DELETE, C_EXIT,
     C_MARK, C_MARKALL, C_COPY, C_CUT, C_PASTE, C_DROP, C_UP, C_PROJECTS, C_GOTO,
-    C_SIZE, C_ICONS, C_HIDDEN, C_REREAD, C_MANUAL, C_KEYS, C_ABOUT, C_SHELL, C_OPENWITH, C_VIEWDX,
+    C_SIZE, C_ICONS, C_HIDDEN, C_REREAD, C_MANUAL, C_KEYS, C_ABOUT, C_SHELL, C_OPENWITH, C_VIEWDX, C_LEARNER,
     C_CRASH,                       /* only in a build with DS_TEST_CRASH: see MAIN.C */
     C_DRIVE
 };

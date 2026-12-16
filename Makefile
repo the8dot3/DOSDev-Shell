@@ -19,7 +19,7 @@
 #   make clean    removes the output folder
 # The compiler is found on PATH; name another with CC=. The output folder
 # is OUT (build by default): make OUT=/tmp/ds-out. The source files are
-# the ones FILES.RSP lists (DS's in src/, TK's in tk/), as BUILD.BAT reads
+# the ones FILES.RSP lists (DS's in src/, TK's in tk/, DL's in dl/), as BUILD.BAT reads
 # them in DOS.
 # GCC takes .C for C++, so -x c says the sources are C.
 .RECIPEPREFIX = >
@@ -30,13 +30,13 @@ OUT    = build
 DE     =
 TK     =
 SRC   := $(shell tr -d '\r' < FILES.RSP)
-HDR    = src/DS.H src/DE.H tk/TK.H
+HDR    = src/DS.H src/DE.H tk/TK.H dl/DL.H dl/DLTK.H
 # The version is DS.H's; the packages' files carry DS.LSM's date.
 VERSION := $(shell sed -n 's/^.define DS_VERSION "\(.*\)"/\1/p' src/DS.H)
 DATE    := $(shell tr -d '\r' < DS.LSM | awk '$$1 == "Entered-date:" { print $$2; exit }')
 # What goes in the packages as DS's source: enough to build it and test it.
-PKGSRC  = src tk test FILES.RSP Makefile BUILD.BAT DS.LSM DS.TXT project.ini README.md SHARED.md LICENSE
-PKGDEPS = $(SRC) $(HDR) src/MANUAL.H $(wildcard tk/* tk/host/* test/*) \
+PKGSRC  = src tk dl test FILES.RSP Makefile BUILD.BAT DS.LSM DS.TXT project.ini README.md SHARED.md LICENSE
+PKGDEPS = $(SRC) $(HDR) src/MANUAL.H $(wildcard tk/* tk/host/* dl/* test/*) \
           FILES.RSP Makefile BUILD.BAT DS.LSM DS.TXT project.ini README.md SHARED.md LICENSE
 DDEV    = $(OUT)/ds-$(VERSION).ddev
 
@@ -45,7 +45,7 @@ all: $(OUT)/DS.EXE
 $(OUT)/DS.EXE: $(SRC) $(HDR) $(OUT)/MANUAL.H FILES.RSP
 > mkdir -p $(OUT)
 > cmp -s $(OUT)/MANUAL.H src/MANUAL.H || cp $(OUT)/MANUAL.H src/MANUAL.H
-> $(CC) $(CFLAGS) -Itk -o $@ -x c $(SRC)
+> $(CC) $(CFLAGS) -Itk -Idl -o $@ -x c $(SRC)
 
 # The manual inside DS (F1) is DS.TXT, as C strings, as DE does it.
 # src/MANUAL.H is kept in the repository, so BUILD.BAT, in DOS, has it

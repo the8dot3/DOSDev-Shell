@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.6.0
+
+On TK 0.4.3 and DL 0.3.0. The Learner comes to DS.
+
+- Alt+L (Help > The Learner) opens the Learner over DS: the lesson of
+  the project DS is in, or of the project selected, a step at a time;
+  or its list, with the folder's README and notes and, in DOSDev, every
+  tutorial, guide and manual. The same keys as in DE, and the same
+  places: a lesson left at step 4 in DE opens at step 4 here.
+- DL, the DOSDev Learner, is in `dl/` (DL.C, DLTK.C and their headers),
+  unchanged from its own repository, as TK is in `tk/`.
+
 ## 0.5.0
 
 On TK 0.4.3.

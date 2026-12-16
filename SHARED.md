@@ -1,4 +1,4 @@
-# What DS shares with TK and DE
+# What DS shares with TK, DL and DE
 
 Since DS 0.3, DS is built on TK, the DOSDev Toolkit: the screen, keys,
 mouse, colours, menus, dialogs, the manual viewer, the settings file and
@@ -47,6 +47,24 @@ own (file attributes, free space, true names, each drive's current
 folder, the PATH, the progress line, menus made as they open, the text at
 an item's right). DS 0.3 removed those files. `docs/superpowers/records/ds-0.3-report.md`
 lists what went where.
+
+## DL
+
+DL, the DOSDev Learner (Alt+L), is copied into `dl/` unchanged, from
+one commit of its repository (DOSDev-Learner):
+
+DL's commit: `f3e24ce2563207f6fa5361b35b815eea1c4a5037`
+
+| File in DS | DL's file | Changed? |
+| --- | --- | --- |
+| `dl/DL.H`, `dl/DL.C` | `DL.H`, `DL.C` | No. Byte for byte the same. |
+| `dl/DLTK.H`, `dl/DLTK.C` | `tk/DLTK.H`, `tk/DLTK.C` | No. Byte for byte the same. |
+| `dl/DLLICENS.TXT` | `LICENSE` | The same words, under a name DOS can hold. |
+
+`DL.C` reads documents and holds the Learner's behaviour; `DLTK.C`
+draws it as a window with TK's calls. A fix to DL belongs in DL's
+repository, never in `dl/`: copy the four files in again afterwards and
+put the new commit on the line above.
 
 ## DE
 

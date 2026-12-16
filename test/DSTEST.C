@@ -20,6 +20,7 @@
 #include <unistd.h>
 #include <utime.h>
 #include "DS.H"
+#include "DLTK.H"
 #include "host/TKTEST.H"
 
 extern int (*t_command_hook)(int cmd);     /* MAIN.C, in the tests: sees each command first */
@@ -1482,7 +1483,7 @@ static void test_commands(void)
         { "<Alt-H>m", C_MANUAL }, { "<Alt-H>k", C_KEYS },
         { "<F10><Left><Enter>a", C_ABOUT }, { "<F10><Left><Enter>d", C_SHELL },
         { "<F10><Enter><Up><Enter>", C_EXIT }, { "<F10><Right><Right><Enter><Enter>", C_UP },
-        { "<Alt-G><Down><Down><Enter>", C_DRIVE + 3 }, { "<Alt-H><End><Enter>", C_KEYS },
+        { "<Alt-G><Down><Down><Enter>", C_DRIVE + 3 }, { "<Alt-H><End><Enter>", C_LEARNER }, { "<Alt-H>l", C_LEARNER }, { "<Alt-L>", C_LEARNER },
         /* the keys beside the items */
         { "gf\n", C_OPEN }, { "<F4>", C_EDIT }, { "<F9>", C_BUILD }, { "<F7>", C_NEWDIR }, { "<F6>", C_RENAME },
         { "<F8>", C_DELETE }, { "<Space>", C_MARK }, { "<Ctrl-C>", C_COPY }, { "<Ctrl-X>", C_CUT },
@@ -1552,7 +1553,7 @@ static void test_command_work(void)
 
     reset();
     start_in("D/PROJ", "<F10><Left><Enter>a<Snap>\n<Alt-X>");
-    CHECK(snap_has(" About DS ") && snap_has("DOSDev Shell 0.5.0") && snap_has("GNU General Public License"),
+    CHECK(snap_has(" About DS ") && snap_has("DOSDev Shell 0.6.0") && snap_has("GNU General Public License"),
           "About DS: its name, version and licence");
     run_reset();
     unsetenv("COMSPEC");
@@ -5034,8 +5035,8 @@ static void test_check(void)
             line[0] = 0;
         fclose(f);
     }
-    CHECK(st == 0 && t_inits == 1 && t_dones == 1 && t_extra == 0 && !strcmp(line, "DS 0.5.0 ok\n"),
-          "DS /CHECK FILE: the screen taken and given back, no key read, \"DS 0.5.0 ok\" in FILE, status 0");
+    CHECK(st == 0 && t_inits == 1 && t_dones == 1 && t_extra == 0 && !strcmp(line, "DS 0.6.0 ok\n"),
+          "DS /CHECK FILE: the screen taken and given back, no key read, \"DS 0.6.0 ok\" in FILE, status 0");
     unlink(at("D/CHECKED.TXT"));
 }
 
@@ -5135,6 +5136,57 @@ static void test_look(void)
     CHECK(r > 0 && !screen_has(r, "F2") && !screen_has(screen_find(" D: "), "F2"), "Go's drives show no key");
 }
 
+/* The Learner (DL), over DS: Alt+L, and Help's item. */
+static void test_learner(void)
+{
+    puts("The Learner");
+    mkdir(at("D/LRN"), 0755);
+    mkdir(at("D/LRN/SHELF"), 0755);
+    mkdir(at("D/LRN/EMPTY"), 0755);
+    make_text("D/LRN/project.ini", "[project]\nname=Learning\n", 0, 0);
+    make_text("D/LRN/LESSON.MD", "# Drawing lines\n\n## Idea: What a line is\n\nThe pixels closest to it.\n\n"
+              "## Build: The loop\n\n```c file=MAIN.C\nint x;\n```\n", 0, 0);
+    make_text("D/LRN/SHELF/D001.TXT", "The manual's words.\n", 0, 0);
+    make_text("D/LRN/SHELF/INDEX.DL", "Manuals\tA manual\tD001.TXT\tmanual:one\n", 0, 0);
+    setenv("DOSDEV_LEARN", at("D/LRN/SHELF"), 1);
+
+    dl_tk_done();
+    reset();
+    start_in("D/LRN", "<Alt-L><Snap><Esc><Alt-X>");
+    CHECK(snap_has(" Drawing lines ") && snap_has("Idea") && snap_has("What a line is")
+          && snap_has("The pixels closest to it.") && snap_has(" 1/2 "), "Alt+L shows the lesson of the project DS is in");
+    reset();
+    start_in("D/LRN", "<Alt-L><Right><Snap><Alt-L><Alt-X>");
+    CHECK(snap_has("Build") && snap_has("MAIN.C") && snap_has("int x;") && snap_has(" 2/2 "), "Right turns to the next step");
+    reset();
+    start_in("D/LRN", "<Alt-L><Snap><Esc><Alt-X>");
+    CHECK(snap_has(" 2/2 "), "...and the place is kept");
+    reset();
+    start_in("D/LRN", "<Alt-L>c<Snap><Down><Down>\n<Snap><Esc><Alt-X>");
+    CHECK(snap_has("The manual's words."), "C shows the list, and Enter reads the document lit");
+    reset();
+    start_in("D/LRN", "<Alt-L>c<Snap><Esc><Esc><Alt-X>");
+    CHECK(snap_has(" Learner ") && snap_has("This project") && snap_has("Its lesson") && snap_has("Manuals")
+          && snap_has("A manual"), "...the list has the project's own and the shelf's");
+    reset();
+    ncmds = 0;
+    t_command_hook = record_command;
+    start_in("D/LRN", "<Alt-H>l<Alt-X>");
+    t_command_hook = NULL;
+    CHECK(ncmds >= 1 && cmds[0] == C_LEARNER, "Help > The Learner is the same command");
+
+    dl_tk_done();
+    unsetenv("DOSDEV_LEARN");
+    reset();
+    start_in("D/LRN/EMPTY", "<Alt-L><Snap><Esc><Alt-X>");
+    CHECK(snap_has("Drawing lines"), "in a folder of a project, the project's lesson");
+    dl_tk_done();
+    reset();
+    start_in("D", "<Alt-L><Snap><Esc><Alt-X>");
+    CHECK(snap_has("nothing to read"), "with nothing to read, the Learner says so");
+    dl_tk_done();
+}
+
 int main(int argc, char **argv)
 {
     setvbuf(stdout, NULL, _IOLBF, 0);  /* what passed is seen even if a test stops the run */
@@ -5211,6 +5263,7 @@ int main(int argc, char **argv)
     test_ds042();
     test_check();
     test_look();
+    test_learner();
     printf("\n%d passed, %d failed\n", passes, fails);
     return fails != 0;
 }

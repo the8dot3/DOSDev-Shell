@@ -8,6 +8,7 @@
 #include <string.h>
 #include "DS.H"
 #include "MANUAL.H"
+#include "DLTK.H"
 
 void ds_manual(const char *topic)
 {
@@ -45,7 +46,8 @@ static const TK_Item m_edit[] = {
     END
 };
 static const TK_Item m_help[] = {
-    { "The ~m~anual", "F1", TK_F1, C_MANUAL, NULL, NULL }, { "The ~k~eys", "", 0, C_KEYS, NULL, NULL }, END
+    { "The ~m~anual", "F1", TK_F1, C_MANUAL, NULL, NULL }, { "The ~k~eys", "", 0, C_KEYS, NULL, NULL }, LINE,
+    { "The ~L~earner", "Alt+L", TK_ALT | 'L', C_LEARNER, NULL, NULL }, END
 };
 
 /* Go: Up, the drives, each with its letter (unless an item of Go has that
@@ -203,6 +205,22 @@ void do_command(int cmd)
         break;
     case C_MANUAL: ds_manual(NULL); break;
     case C_KEYS: ds_manual("The keys"); break;
+    case C_LEARNER: {
+        /* The Learner (DL): the lesson of the project this folder is in,
+         * or this folder's own README and notes, and DOSDev's shelf. */
+        char p[TK_PATH];
+        if (!open_project(p))
+            snprintf(p, sizeof p, "%s", mid.dir);
+#ifdef DS_TEST
+        {   /* in the tests a drive is a folder of Linux's: DL opens files by their real names */
+            char h[TK_PATH];
+            if (!t_host(p, h, sizeof h))
+                snprintf(p, sizeof p, "%s", h);
+        }
+#endif
+        dl_tk_learner(p);
+        break;
+    }
     case C_ABOUT:
         tk_message("About DS", DS_NAME " " DS_VERSION "\n\nA text-mode file navigator for DOS, part of DOSDev."
                    "\n\nFree software under the GNU General Public License, version 2 or later.");
